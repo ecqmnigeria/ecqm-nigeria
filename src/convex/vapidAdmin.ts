@@ -1,18 +1,37 @@
 "use node";
 
-import { v } from "convex/values";
 import { action } from "./_generated/server";
-import { api } from "./_generated/api";
+import { internal } from "./_generated/api";
 import webpush from "web-push";
 
-/** One-off VAPID key generation — run once from the dashboard, results are
- *  printed to Convex logs. Keys go into VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY. */
-export const generateVapidKeys = action({
+/**
+ * One-click VAPID provisioning for Web Push:
+ *  1. VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY env vars win when present.
+ *  2. Otherwise a keypair is generated once and persisted in the pushKeys
+ *     table, so push works without any manual secret management.
+ *
+ * Safe to call repeatedly — returns the existing keypair when configured.
+ */
+export const ensureKeys = action({
   args: {},
-  handler: async () => {
+  handler: async (
+    ctx,
+  ): Promise<{ source: "env" | "db"; publicKey: string }> => {
+    if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
+      return {
+        source: "env" as const,
+        publicKey: process.env.VAPID_PUBLIC_KEY,
+      };
+    }
+    const existing = await ctx.runQuery(internal.notifications.getDbPushKeys, {});
+    if (existing) {
+      return { source: "db" as const, publicKey: existing.publicKey };
+    }
     const keys = webpush.generateVAPIDKeys();
-    console.log("VAPID_PUBLIC_KEY=", keys.publicKey);
-    console.log("VAPID_PRIVATE_KEY=", keys.privateKey);
-    return { publicKey: keys.publicKey };
+    await ctx.runMutation(internal.notifications.saveDbPushKeys, {
+      publicKey: keys.publicKey,
+      privateKey: keys.privateKey,
+    });
+    return { source: "db" as const, publicKey: keys.publicKey };
   },
 });

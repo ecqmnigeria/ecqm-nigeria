@@ -28,6 +28,7 @@ import {
   dateKeyOffset,
   fmtCountdown,
   fmtDateKey,
+  fmtHm12,
   fmtTime,
   useNow,
 } from "./useDayKey";
@@ -259,7 +260,7 @@ function ChargePanel() {
               </CardTitle>
               <p className="mt-1 text-sm text-muted-foreground">
                 {settings
-                  ? `Station open ${settings.openingTime}–${settings.closingTime} UTC`
+                  ? `Station open ${fmtHm12(settings.openingTime)}–${fmtHm12(settings.closingTime)} (UTC)`
                   : "Loading…"}
               </p>
             </div>
@@ -364,7 +365,11 @@ function ChargePanel() {
               You already have a booking today — cancel it above to rebook.
             </p>
           )}
-          {slots !== undefined && slots.every((s) => s.status === "full") && dayOffset === 0 && (
+          {slots !== undefined &&
+            slots.every(
+              (s: { status: string }) => s.status === "full",
+            ) &&
+            dayOffset === 0 && (
             <Button
               className="glow-lime-sm mt-4 gap-2"
               onClick={handleJoinQueue}

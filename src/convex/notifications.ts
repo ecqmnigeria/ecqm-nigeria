@@ -1,9 +1,38 @@
 import { v } from "convex/values";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { requireAdminId, requireUserId, getSettingsOrDefault } from "./helpers";
 import { notificationTypeValidator } from "./schema";
+
+/** Stored (self-provisioned) VAPID keypair, used when env vars are absent. */
+export const storedPushKeys = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const row = await ctx.db.query("pushKeys").first();
+    return row ? { publicKey: row.publicKey, privateKey: row.privateKey } : null;
+  },
+});
+
+/** Read stored VAPID keys for the provisioning action ("use node" can't query). */
+export const getDbPushKeys = internalQuery({
+  args: {},
+  handler: async (ctx) => await ctx.db.query("pushKeys").first(),
+});
+
+/** Persist a freshly generated VAPID keypair (no-op if one already exists). */
+export const saveDbPushKeys = internalMutation({
+  args: { publicKey: v.string(), privateKey: v.string() },
+  handler: async (ctx, args) => {
+    const existing = await ctx.db.query("pushKeys").first();
+    if (existing) return existing._id;
+    return await ctx.db.insert("pushKeys", {
+      publicKey: args.publicKey,
+      privateKey: args.privateKey,
+      createdAt: Date.now(),
+    });
+  },
+});
 
 /** Create a notification log row and kick off delivery (n8n → push → email). */
 export const logNotification = internalMutation({

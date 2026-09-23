@@ -13,9 +13,27 @@ export function fmtDateKey(dateKey: string): string {
   });
 }
 
+const timeFmt = new Intl.DateTimeFormat("en-US", {
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+  timeZone: "UTC",
+});
+
 export function fmtTime(ts: number | null): string {
   if (ts === null) return "—";
-  return new Date(ts).toISOString().slice(11, 16) + " UTC";
+  return timeFmt.format(new Date(ts)) + " UTC";
+}
+
+/** "H:MM AM/PM" for a "HH:MM" 24-hour settings string (UTC). */
+export function fmtHm12(hm: string): string {
+  const [hStr, mStr] = hm.split(":");
+  let h = Number(hStr);
+  if (Number.isNaN(h)) return hm;
+  const m = String(Number(mStr) || 0).padStart(2, "0");
+  const ampm = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  return `${h}:${m} ${ampm}`;
 }
 
 export function fmtCountdown(target: number, now: number): string {

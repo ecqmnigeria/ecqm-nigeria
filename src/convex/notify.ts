@@ -36,15 +36,14 @@ async function sendPush(
   sub: { endpoint: string; p256dh: string; auth: string },
   title: string,
   body: string,
+  keys: { publicKey: string; privateKey: string } | null,
 ): Promise<"sent" | "failed" | "skipped"> {
-  const publicKey = process.env.VAPID_PUBLIC_KEY;
-  const privateKey = process.env.VAPID_PRIVATE_KEY;
-  if (!publicKey || !privateKey) return "skipped";
+  if (!keys) return "skipped";
   try {
     webpush.setVapidDetails(
       process.env.VAPID_EMAIL || "mailto:admin@example.com",
-      publicKey,
-      privateKey,
+      keys.publicKey,
+      keys.privateKey,
     );
     await webpush.sendNotification(
       { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
@@ -219,6 +218,21 @@ export const dispatch = internalAction({
   handler: async (ctx, args) => {
     const results: { channel: string; status: string }[] = [];
 
+    // Resolve VAPID keys: env override first, then self-provisioned DB keys.
+    let pushKeys: { publicKey: string; privateKey: string } | null = null;
+    if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
+      pushKeys = {
+        "publicKey": process.env.VAPID_PUBLIC_KEY,
+        "privateKey": process.env.VAPID_PRIVATE_KEY,
+      };
+    } else {
+      try {
+        pushKeys = await ctx.runQuery(internal.notifications.storedPushKeys, {});
+      } catch {
+        pushKeys = null;
+      }
+    }
+
     const eventPayload: Record<string, unknown> = {
       event_type: args.type,
       user: {
@@ -239,7 +253,7 @@ export const dispatch = internalAction({
 
     // 2. Web Push
     if (args.pushEnabled && args.pushSubscription) {
-      const status = await sendPush(args.pushSubscription, args.title, args.message);
+      const status = await sendPush(args.pushSubscription, args.title, args.message, pushKeys);
       results.push({ channel: "push", status });
       if (args.removeSubscription && status === "failed") {
         await ctx.runMutation(internal.notifications.removeBadSubscription, {

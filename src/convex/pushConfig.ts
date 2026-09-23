@@ -1,11 +1,19 @@
-import { v } from "convex/values";
-import { query, mutation } from "./_generated/server";
+import { query } from "./_generated/server";
 import { requireUserId } from "./helpers";
 
-/** Expose the VAPID public key so the client can subscribe to Web Push. */
+/**
+ * The VAPID public key for Web Push — resolved in this order:
+ *   1. VAPID_PUBLIC_KEY env var (manual override)
+ *   2. pushKeys table (self-provisioned via vapidAdmin.ensureKeys action)
+ * Returns null when neither is configured → UI shows "not configured".
+ */
 export const vapidPublicKey = query({
   args: {},
-  handler: async () => process.env.VAPID_PUBLIC_KEY ?? null,
+  handler: async (ctx) => {
+    if (process.env.VAPID_PUBLIC_KEY) return process.env.VAPID_PUBLIC_KEY;
+    const keys = await ctx.db.query("pushKeys").first();
+    return keys?.publicKey ?? null;
+  },
 });
 
 /** Which delivery channels are currently configured server-side. */
@@ -13,9 +21,13 @@ export const channelStatus = query({
   args: {},
   handler: async (ctx) => {
     await requireUserId(ctx);
+    const dbKeys = await ctx.db.query("pushKeys").first();
     return {
       n8n: Boolean(process.env.N8N_WEBHOOK_BASE_URL),
-      push: Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY),
+      push: Boolean(
+        process.env.VAPID_PUBLIC_KEY ||
+          (dbKeys?.publicKey && dbKeys?.privateKey),
+      ),
       email: Boolean(process.env.VLY_EMAIL_API_KEY ?? process.env.VLY_API_KEY),
     };
   },

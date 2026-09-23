@@ -54,6 +54,18 @@ export async function getSettingsRow(
     .first();
 }
 
+/**
+ * Migration: settings rows created before the 45-minute lifecycle change
+ * still hold slotDurationMinutes/maxBookingDurationMinutes = 60. The admin UI
+ * caps both at 45, so those stale rows are unreachable there — treat them as
+ * uninitialized and snap them to the current defaults in place.
+ */
+function staleLegacyDuration(row: BusinessSettingsDoc): boolean {
+  return (
+    row.slotDurationMinutes === 60 && row.maxBookingDurationMinutes === 60
+  );
+}
+
 /** Settings for reads — falls back to defaults without writing. */
 export async function getSettingsOrDefault(
   ctx: QueryCtx | MutationCtx,
@@ -68,17 +80,28 @@ export async function getSettingsOrDefault(
   };
 }
 
-/** Settings for writes — creates the row with defaults on first use. */
+/** Settings for writes — creates the row with defaults on first use and
+ *  self-heals rows seeded by the pre-45-minute default (60). */
 export async function ensureSettings(
   ctx: MutationCtx,
 ): Promise<BusinessSettingsDoc> {
-  const row = await getSettingsRow(ctx);
-  if (row) return row;
-  const id = await ctx.db.insert("businessSettings", {
-    ...DEFAULT_SETTINGS,
-    updatedAt: Date.now(),
-  });
-  return (await ctx.db.get(id))!;
+  let row = await getSettingsRow(ctx);
+  if (!row) {
+    const id = await ctx.db.insert("businessSettings", {
+      ...DEFAULT_SETTINGS,
+      updatedAt: Date.now(),
+    });
+    return (await ctx.db.get(id))!;
+  }
+  if (staleLegacyDuration(row)) {
+    await ctx.db.patch(row._id, {
+      slotDurationMinutes: DEFAULT_SETTINGS.slotDurationMinutes,
+      maxBookingDurationMinutes: DEFAULT_SETTINGS.maxBookingDurationMinutes,
+      updatedAt: Date.now(),
+    });
+    row = (await ctx.db.get(row._id))!;
+  }
+  return row;
 }
 
 export function isRole(value: unknown): boolean {

@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { query, mutation } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { requireUserId } from "./helpers";
-import { todayKey } from "./util";
+import { todayKey, fmtTime } from "./util";
 import { buildSlots, getQueue, notifyUser, promoteNextInQueue, releaseStation, type SlotInfo } from "./bookingCore";
 
 /** Slot grid + queue + stations + settings for the signed-in user's app view. */
@@ -331,10 +331,10 @@ export const startCharging = mutation({
       bookingId: b._id,
       type: "charging_started",
       title: "Charging started",
-      message: `Your session at ${station?.name ?? "the station"} has started. Ends around ${new Date(slotEndTime).toISOString().slice(11, 16)} UTC.`,
+      message: `Your session at ${station?.name ?? "the station"} has started. Ends around ${fmtTime(slotEndTime)}.`,
       payload: {
         station: station?.name ?? "",
-        endTime: new Date(slotEndTime).toISOString().slice(11, 16),
+        endTime: fmtTime(slotEndTime),
         chargeMinutes: String(settingsRow?.slotDurationMinutes ?? 45),
       },
     });

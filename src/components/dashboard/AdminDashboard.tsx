@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import {
   Activity,
   BarChart3,
+  BellRing,
   CalendarClock,
   Cog,
   Forward,
@@ -128,7 +129,17 @@ export function AdminDashboard() {
         </TabsContent>
         <TabsContent value="users" className="mt-4">
           <UsersPanel />
-        </TabsContent>        <TabsContent value="settings" className="mt-4">          {settings && overview && (            <SettingsPanel              initial={settings}              currentBays={overview.stations.length}            />          )}        </TabsContent>
+        </TabsContent>        <TabsContent value="settings" className="mt-4">
+          <div className="space-y-4">
+            {settings && overview && (
+              <SettingsPanel
+                initial={settings}
+                currentBays={overview.stations.length}
+              />
+            )}
+            <PushDeliveryPanel />
+          </div>
+        </TabsContent>
       </Tabs>
     </div>
   );
@@ -293,7 +304,13 @@ function LiveOps({
               <p className="text-sm text-muted-foreground">Queue is empty.</p>
             ) : (
               <ol className="space-y-1.5">
-                {queueDetail.map((q) => (
+                {queueDetail.map(
+                  (q: {
+                    position: number;
+                    bookingId: string;
+                    name: string;
+                    email: string | null;
+                  }) => (
                   <li
                     key={q.bookingId}
                     className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-background/40 px-3 py-2 text-sm"
@@ -586,7 +603,95 @@ function UsersPanel() {
       </CardContent>
     </Card>
   );
-}function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBays: number }) {  const update = useMutation(api.settings.update);  const [s, setS] = useState(initial);  const [stationCount, setStationCount] = useState(currentBays);  const [saving, setSaving] = useState(false);  const save = async () => {    setSaving(true);    try {      await update({        openingTime: s.openingTime,        closingTime: s.closingTime,        slotDurationMinutes: s.slotDurationMinutes,        maxQueueSize: s.maxQueueSize,        maxBookingDurationMinutes: s.maxBookingDurationMinutes,        emailNotifications: s.emailNotifications,        pushNotifications: s.pushNotifications,        stationCount: stationCount !== currentBays ? stationCount : undefined,      });      toast.success("Settings saved.");    } catch (e) {      toast.error(e instanceof Error ? e.message : "Save failed.");    } finally {      setSaving(false);    }  };
+}/**
+ * Shows which delivery channels (email / web push / n8n) are live and provides
+ * one-click VAPID provisioning so Web Push works without manual secret setup.
+ */
+function PushDeliveryPanel() {
+  const status = useQuery(api.pushConfig.channelStatus);
+  const ensureKeys = useAction(api.vapidAdmin.ensureKeys);
+  const [working, setWorking] = useState(false);
+
+  const provision = async () => {
+    setWorking(true);
+    try {
+      const res = await ensureKeys({});
+      toast.success(
+        res.source === "env"
+          ? "Push keys are provided by environment variables."
+          : "Push keys generated and saved — push notifications are live.",
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Key generation failed.");
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const channels = [
+    {
+      key: "email",
+      label: "Email",
+      hint: "Branded transactional email for every event",
+      ok: status?.email ?? false,
+    },
+    {
+      key: "push",
+      label: "Web Push",
+      hint: "Browser push to subscribed drivers",
+      ok: status?.push ?? false,
+    },
+    {
+      key: "n8n",
+      label: "n8n webhooks",
+      hint: "Optional automation workflows",
+      ok: status?.n8n ?? false,
+    },
+  ] as const;
+
+  return (
+    <Card className="max-w-2xl">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <BellRing className="size-4 text-primary" />
+          Notification delivery
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {channels.map((c) => (
+          <div
+            key={c.key}
+            className="flex items-center justify-between rounded-lg border border-border/60 p-3"
+          >
+            <div>
+              <p className="text-sm font-medium">{c.label}</p>
+              <p className="text-xs text-muted-foreground">{c.hint}</p>
+            </div>
+            <Badge
+              variant={c.ok ? "default" : "outline"}
+              className={c.ok ? "" : "text-muted-foreground"}
+            >
+              {c.ok ? "Active" : "Not configured"}
+            </Badge>
+          </div>
+        ))}
+        {!status?.push && (
+          <Button onClick={provision} disabled={working} className="glow-lime-sm">
+            {working ? "Generating…" : "Enable Web Push (generate keys)"}
+          </Button>
+        )}
+        {status?.push && status?.n8n === false && (
+          <p className="text-xs text-muted-foreground">
+            Tip: set N8N_WEBHOOK_BASE_URL in the Keys tab to route events into
+            automation workflows.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBays: number }) {  const update = useMutation(api.settings.update);  const [s, setS] = useState(initial);  const [stationCount, setStationCount] = useState(currentBays);  const [saving, setSaving] = useState(false);  const save = async () => {    setSaving(true);    try {      await update({        openingTime: s.openingTime,        closingTime: s.closingTime,        slotDurationMinutes: s.slotDurationMinutes,        maxQueueSize: s.maxQueueSize,        maxBookingDurationMinutes: s.maxBookingDurationMinutes,        emailNotifications: s.emailNotifications,        pushNotifications: s.pushNotifications,        stationCount: stationCount !== currentBays ? stationCount : undefined,      });      toast.success("Settings saved.");    } catch (e) {      toast.error(e instanceof Error ? e.message : "Save failed.");    } finally {      setSaving(false);    }  };
 
   return (
     <Card className="max-w-2xl">

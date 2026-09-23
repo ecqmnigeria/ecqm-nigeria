@@ -47,9 +47,31 @@ export function combineTs(dateKey: string, hm: string): number {
   return new Date(`${dateKey}T${hm}:00Z`).getTime();
 }
 
-/** "HH:MM" for a timestamp (UTC). */
+/** "HH:MM" (24h) for a timestamp (UTC) — feeds combineTs round-trips. */
+export function hmFromTs(ts: number): string {
+  const d = new Date(ts);
+  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+}
+
+/** "H:MM AM/PM" for a timestamp (UTC), e.g. "8:05 PM". */
 export function fmtTime(ts: number): string {
-  return new Date(ts).toISOString().slice(11, 16);
+  const d = new Date(ts);
+  let h = d.getUTCHours();
+  const m = String(d.getUTCMinutes()).padStart(2, "0");
+  const ampm = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  return `${h}:${m} ${ampm}`;
+}
+
+/** "H:MM AM/PM" for a "HH:MM" 24-hour settings string (UTC). */
+export function fmtHm12(hm: string): string {
+  const [hStr, mStr] = hm.split(":");
+  let h = Number(hStr);
+  if (Number.isNaN(h)) return hm;
+  const m = String(Number(mStr) || 0).padStart(2, "0");
+  const ampm = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  return `${h}:${m} ${ampm}`;
 }
 
 /** Human date for a "YYYY-MM-DD" key, e.g. "Mon, Jan 15". */
@@ -83,7 +105,7 @@ export function generateSlots(
     return slots;
   }
   for (let t = open; t + duration <= close; t += duration) {
-    slots.push({ startTs: t, endTs: t + duration, label: fmtTime(t) });
+    slots.push({ startTs: t, endTs: t + duration, label: fmtHm12(hmFromTs(t)) });
   }
   return slots;
 }

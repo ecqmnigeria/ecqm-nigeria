@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { query, mutation } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { requireUserId, requireAdminId, ensureSettings } from "./helpers";
-import { GRACE_PERIOD_MINUTES, overlaps, todayKey, isValidDateKey } from "./util";
+import { GRACE_PERIOD_MINUTES, overlaps, todayKey, isValidDateKey, fmtTime } from "./util";
 import {
   buildSlots,
   getQueue,
@@ -166,7 +166,7 @@ export const create = mutation({
     });
 
     const startLabel = slotStartTime
-      ? `${dateKey} ${new Date(slotStartTime).toISOString().slice(11, 16)} UTC`
+      ? `${dateKey}, ${fmtTime(slotStartTime)}`
       : dateKey;
     await notifyUser(ctx, {
       userId,

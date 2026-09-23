@@ -141,6 +141,12 @@ const schema = defineSchema(
       .index("by_user", ["userId"])
       .index("by_user_created", ["userId", "createdAt"]),
 
+    pushKeys: defineTable({
+      publicKey: v.string(),
+      privateKey: v.string(),
+      createdAt: v.number(),
+    }),
+
     pushSubscriptions: defineTable({
       userId: v.id("users"),
       endpoint: v.string(),
