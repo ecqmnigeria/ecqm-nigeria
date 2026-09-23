@@ -1,0 +1,675 @@
+import { useState } from "react";
+import { useMutation, useQuery } from "convex/react";
+import { toast } from "sonner";
+import {
+  Activity,
+  BarChart3,
+  CalendarClock,
+  Cog,
+  Forward,
+  Play,
+  Users,
+  Zap,
+} from "lucide-react";
+import { api } from "@/convex/_generated/api";
+import { Id } from "@/convex/_generated/dataModel";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@/components/ui/tabs";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { dateKeyOffset, fmtCountdown, fmtDateKey, fmtTime, useNow } from "./useDayKey";
+
+type StationView = {
+  _id: string;
+  name: string;
+  status: string;
+  booking: {
+    _id: string;
+    userName: string;
+    status: string;
+    slotStartTime: number | null;
+    slotEndTime: number | null;
+    chargingStartedAt: number | null;
+    graceDeadline: number | null;
+    overdue: boolean;
+  } | null;
+};
+
+type DayBooking = {
+  _id: string;
+  userName: string;
+  userEmail: string | null;
+  status: string;
+  isQueued: boolean;
+  queuePosition: number | null;
+  slotStartTime: number | null;
+  slotEndTime: number | null;
+  stationName: string | null;
+};
+
+type Analytics = {
+  windowDays: number;
+  totalBookings: number;
+  completedSessions: number;
+  cancelled: number;
+  avgChargingMinutes: number;
+  utilizationPct: number;
+  peakHourUtc: number | null;
+  usersPerDay: { date: string; users: number }[];
+  hourHistogram: number[];
+};
+
+type Settings = {
+  openingTime: string;
+  closingTime: string;
+  slotDurationMinutes: number;
+  maxQueueSize: number;
+  maxBookingDurationMinutes: number;
+  emailNotifications: boolean;
+  pushNotifications: boolean;
+};
+
+type AppUserRow = {
+  _id: string;
+  name: string | null;
+  email: string | null;
+  role: string;
+  isAnonymous: boolean;
+  totalBookings: number;
+};
+
+export function AdminDashboard() {
+  const [tab, setTab] = useState("live");
+  const now = useNow(15_000);
+
+  const overview = useQuery(api.adminBookings.overview);
+  const settings = useQuery(api.settings.get) as Settings | undefined;
+
+  return (
+    <div className="space-y-6">
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList>
+          <TabsTrigger value="live" className="gap-1.5">
+            <Activity className="size-4" /> Live ops
+          </TabsTrigger>
+          <TabsTrigger value="analytics" className="gap-1.5">
+            <BarChart3 className="size-4" /> Analytics
+          </TabsTrigger>
+          <TabsTrigger value="users" className="gap-1.5">
+            <Users className="size-4" /> Users
+          </TabsTrigger>
+          <TabsTrigger value="settings" className="gap-1.5">
+            <Cog className="size-4" /> Settings
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="live" className="mt-4">
+          <LiveOps overview={overview} now={now} />
+        </TabsContent>
+        <TabsContent value="analytics" className="mt-4">
+          <AnalyticsPanel />
+        </TabsContent>
+        <TabsContent value="users" className="mt-4">
+          <UsersPanel />
+        </TabsContent>        <TabsContent value="settings" className="mt-4">          {settings && overview && (            <SettingsPanel              initial={settings}              currentBays={overview.stations.length}            />          )}        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+function LiveOps({
+  overview,
+  now,
+}: {
+  overview:
+    | {
+        stations: StationView[];
+        queueLength: number;
+        activeCount: number;
+        completedToday: number;
+        cancelledToday: number;
+      }
+    | undefined;
+  now: number;
+}) {
+  const dayBookings = useQuery(api.adminBookings.dayBookings, {});
+  const queueDetail = useQuery(api.adminBookings.queueDetail, {});
+  const advanceQueue = useMutation(api.bookings.advanceQueue);
+  const markCharged = useMutation(api.adminBookings.adminMarkCharged);
+  const forceStart = useMutation(api.adminBookings.adminForceStart);
+  const prioritize = useMutation(api.adminBookings.adminPrioritize);
+  const adminCancel = useMutation(api.adminBookings.adminCancel);
+
+  const run = (fn: () => Promise<unknown>, okMsg: string) =>
+    fn()
+      .then(() => toast.success(okMsg))
+      .catch((e: unknown) =>
+        toast.error(e instanceof Error ? e.message : "Action failed."),
+      );
+
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-4">
+        {overview === undefined ? (
+          Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-20" />)
+        ) : (
+          <>
+            <StatCard label="Active sessions" value={String(overview.activeCount)} />
+            <StatCard label="In queue" value={String(overview.queueLength)} />
+            <StatCard label="Completed today" value={String(overview.completedToday)} />
+            <StatCard label="Cancelled today" value={String(overview.cancelledToday)} />
+          </>
+        )}
+      </div>
+
+      {/* Bays */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Charging bays</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {overview === undefined ? (
+            <Skeleton className="h-24 w-full" />
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {overview.stations.map((s) => (
+                <div
+                  key={s._id}
+                  className={`rounded-lg border p-4 ${
+                    s.status === "occupied"
+                      ? "border-primary/40 bg-primary/5"
+                      : s.status === "maintenance"
+                        ? "border-destructive/30 bg-destructive/5"
+                        : "border-border/60 bg-background/40"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="font-semibold">{s.name}</p>
+                    <Badge
+                      variant="outline"
+                      className={
+                        s.status === "occupied"
+                          ? "border-primary/50 text-primary"
+                          : s.status === "maintenance"
+                            ? "border-destructive/40 text-destructive"
+                            : "text-muted-foreground"
+                      }
+                    >
+                      {s.status}
+                    </Badge>
+                  </div>
+                  {s.booking ? (
+                    <div className="mt-2 text-sm">
+                      <p className="font-medium">{s.booking.userName}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {s.booking.status === "charging"
+                          ? `Plugged in ${fmtTime(s.booking.chargingStartedAt)}`
+                          : `Slot ${fmtTime(s.booking.slotStartTime)} → ${fmtTime(s.booking.slotEndTime)}`}
+                      </p>
+                      {s.booking.graceDeadline && (
+                        <p
+                          className={`mt-1 text-xs font-medium ${
+                            s.booking.overdue ? "text-destructive" : "text-amber-400"
+                          }`}
+                        >
+                          {s.booking.overdue ? "Overdue — " : ""}
+                          Move deadline {fmtTime(s.booking.graceDeadline)} (
+                          {fmtCountdown(s.booking.graceDeadline, now)})
+                        </p>
+                      )}
+                      {s.booking.status === "charging" && (
+                        <Button
+                          size="sm"
+                          className="mt-3 gap-1.5"
+                          onClick={() =>
+                            run(
+                              () => markCharged({ stationId: s._id as Id<"chargingStations"> }),
+                              `${s.name} released — next driver notified.`,
+                            )
+                          }
+                        >
+                          <Zap className="size-3.5" />
+                          Mark fully charged
+                        </Button>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-sm text-muted-foreground">Ready for the next EV.</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        {/* Queue */}
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <CardTitle className="text-base">Queue (FIFO)</CardTitle>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="gap-1.5"
+              onClick={() =>
+                run(() => advanceQueue({}), "Queue advanced.")
+              }
+            >
+              <Forward className="size-4" />
+              Advance queue
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {queueDetail === undefined ? (
+              <Skeleton className="h-16 w-full" />
+            ) : queueDetail.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Queue is empty.</p>
+            ) : (
+              <ol className="space-y-1.5">
+                {queueDetail.map((q) => (
+                  <li
+                    key={q.bookingId}
+                    className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-background/40 px-3 py-2 text-sm"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary">
+                        {q.position}
+                      </span>
+                      <span className="min-w-0 truncate font-medium">{q.name}</span>
+                      <span className="hidden truncate text-xs text-muted-foreground sm:inline">
+                        {q.email ?? ""}
+                      </span>
+                    </div>
+                    {q.position !== 1 && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 gap-1 px-2 text-xs"
+                        onClick={() =>
+                          run(
+                            () =>
+                              prioritize({ bookingId: q.bookingId as Id<"bookings"> }),
+                            "Moved to front.",
+                          )
+                        }
+                      >
+                        Prioritize
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Bookings today */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Bookings</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {dayBookings === undefined ? (
+              <Skeleton className="h-16 w-full" />
+            ) : dayBookings.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No bookings today yet.</p>
+            ) : (
+              <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
+                {dayBookings.map((b: DayBooking) => (
+                  <div
+                    key={b._id}
+                    className="rounded-md border border-border/50 bg-background/40 px-3 py-2 text-sm"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Badge
+                          variant="outline"
+                          className={`shrink-0 ${
+                            b.status === "charging"
+                              ? "border-primary/50 text-primary"
+                              : b.status === "cancelled"
+                                ? "border-destructive/40 text-destructive"
+                                : b.status === "completed"
+                                  ? "border-emerald-500/40 text-emerald-400"
+                                  : ""
+                          }`}
+                        >
+                          {b.status.replace(/_/g, " ")}
+                        </Badge>
+                        <span className="truncate font-medium">{b.userName}</span>
+                      </div>
+                      <span className="text-xs text-muted-foreground">
+                        {b.isQueued
+                          ? `queue #${b.queuePosition}`
+                          : `${fmtTime(b.slotStartTime)} → ${fmtTime(b.slotEndTime)}`}
+                        {b.stationName ? ` · ${b.stationName}` : ""}
+                      </span>
+                    </div>
+                    <div className="mt-2 flex gap-2">
+                      {b.status === "confirmed" && !b.isQueued && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 gap-1 px-2 text-xs"
+                          onClick={() =>
+                            run(
+                              () => forceStart({ bookingId: b._id as Id<"bookings"> }),
+                              "Session started.",
+                            )
+                          }
+                        >
+                          <Play className="size-3" />
+                          Start now
+                        </Button>
+                      )}
+                      {["pending", "confirmed", "charging"].includes(b.status) && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 gap-1 px-2 text-xs text-destructive hover:text-destructive"
+                          onClick={() =>
+                            run(
+                              () => adminCancel({ bookingId: b._id as Id<"bookings"> }),
+                              "Booking cancelled.",
+                            )
+                          }
+                        >
+                          Cancel
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function AnalyticsPanel() {
+  const [days, setDays] = useState(7);
+  const data = useQuery(api.adminAnalytics.analytics, { days }) as
+    | Analytics
+    | undefined;
+
+  const maxHour = data ? Math.max(...data.hourHistogram, 1) : 1;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex gap-2">
+        {[7, 14, 30].map((d) => (
+          <Button
+            key={d}
+            size="sm"
+            variant={days === d ? "default" : "outline"}
+            onClick={() => setDays(d)}
+          >
+            Last {d} days
+          </Button>
+        ))}
+      </div>
+
+      {data === undefined ? (
+        <div className="grid gap-4 sm:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-20" />
+          ))}
+        </div>
+      ) : (
+        <>
+          <div className="grid gap-4 sm:grid-cols-4">
+            <StatCard
+              label="Avg. charging time"
+              value={`${data.avgChargingMinutes} min`}
+            />
+            <StatCard label="Bay utilization" value={`${data.utilizationPct}%`} />
+            <StatCard
+              label="Peak hour (UTC)"
+              value={
+                data.peakHourUtc !== null
+                  ? `${String(data.peakHourUtc).padStart(2, "0")}:00`
+                  : "—"
+              }
+            />
+            <StatCard label="Sessions completed" value={String(data.completedSessions)} />
+          </div>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Drivers served per day</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {data.usersPerDay.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No completed sessions yet.</p>
+              ) : (
+                <div className="flex h-32 items-end gap-1.5">
+                  {data.usersPerDay.map((d) => {
+                    const maxUsers = Math.max(
+                      ...data.usersPerDay.map((x) => x.users),
+                      1,
+                    );
+                    return (
+                      <div key={d.date} className="flex flex-1 flex-col items-center gap-1">
+                        <div
+                          className="w-full rounded-t bg-primary/70"
+                          style={{ height: `${(d.users / maxUsers) * 100}%` }}
+                          title={`${d.date}: ${d.users}`}
+                        />
+                        <span className="text-[10px] text-muted-foreground">
+                          {d.date.slice(5)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Sessions by hour (UTC)</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="flex h-24 items-end gap-1">
+                {data.hourHistogram.map((count, hour) => (
+                  <div key={hour} className="flex flex-1 flex-col items-center gap-1">
+                    <div
+                      className={`w-full rounded-t ${count > 0 ? "bg-primary/70" : "bg-muted"}`}
+                      style={{ height: `${Math.max((count / maxHour) * 100, 4)}%` }}
+                      title={`${hour}:00 — ${count}`}
+                    />
+                    {hour % 3 === 0 && (
+                      <span className="text-[10px] text-muted-foreground">{hour}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}
+
+function UsersPanel() {
+  const users = useQuery(api.adminUsers.allUsers) as AppUserRow[] | undefined;
+  const setRole = useMutation(api.adminUsers.setRole);
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base">Registered users</CardTitle>
+      </CardHeader>
+      <CardContent>
+        {users === undefined ? (
+          <Skeleton className="h-40 w-full" />
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>User</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead className="text-right">Bookings</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {users.map((u) => (
+                <TableRow key={u._id}>
+                  <TableCell>
+                    <p className="font-medium">{u.name ?? u.email ?? "Anonymous"}</p>
+                    <p className="text-xs text-muted-foreground">{u.email ?? "—"}</p>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant={u.role === "admin" ? "default" : "outline"}>
+                      {u.role}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right">{u.totalBookings}</TableCell>
+                  <TableCell className="text-right">
+                    {!u.isAnonymous && u.role !== "admin" && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs"
+                        onClick={() =>
+                          setRole({ userId: u._id as Id<"users">, role: "admin" })
+                            .then(() => toast.success("Promoted to admin."))
+                            .catch((e: unknown) =>
+                              toast.error(
+                                e instanceof Error ? e.message : "Failed.",
+                              ),
+                            )
+                        }
+                      >
+                        Make admin
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBays: number }) {  const update = useMutation(api.settings.update);  const [s, setS] = useState(initial);  const [stationCount, setStationCount] = useState(currentBays);  const [saving, setSaving] = useState(false);  const save = async () => {    setSaving(true);    try {      await update({        openingTime: s.openingTime,        closingTime: s.closingTime,        slotDurationMinutes: s.slotDurationMinutes,        maxQueueSize: s.maxQueueSize,        maxBookingDurationMinutes: s.maxBookingDurationMinutes,        emailNotifications: s.emailNotifications,        pushNotifications: s.pushNotifications,        stationCount: stationCount !== currentBays ? stationCount : undefined,      });      toast.success("Settings saved.");    } catch (e) {      toast.error(e instanceof Error ? e.message : "Save failed.");    } finally {      setSaving(false);    }  };
+
+  return (
+    <Card className="max-w-2xl">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <CalendarClock className="size-4 text-primary" />
+          Business configuration
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid grid-cols-2 gap-4">
+          <Field label="Opening time (UTC)">
+            <Input
+              type="time"
+              value={s.openingTime}
+              onChange={(e) => setS({ ...s, openingTime: e.target.value })}
+            />
+          </Field>
+          <Field label="Closing time (UTC)">
+            <Input
+              type="time"
+              value={s.closingTime}
+              onChange={(e) => setS({ ...s, closingTime: e.target.value })}
+            />
+          </Field>
+          <Field label="Slot duration (minutes)">
+            <Input
+              type="number"
+              min={10}
+              max={240}
+              value={s.slotDurationMinutes}
+              onChange={(e) =>
+                setS({ ...s, slotDurationMinutes: Number(e.target.value) })
+              }
+            />
+          </Field>
+          <Field label="Max queue size">
+            <Input
+              type="number"
+              min={1}
+              max={100}
+              value={s.maxQueueSize}
+              onChange={(e) => setS({ ...s, maxQueueSize: Number(e.target.value) })}
+            />
+          </Field>
+          <Field label="Max booking duration (minutes)">
+            <Input
+              type="number"
+              min={10}
+              max={480}
+              value={s.maxBookingDurationMinutes}
+              onChange={(e) =>
+                setS({ ...s, maxBookingDurationMinutes: Number(e.target.value) })
+              }
+            />
+          </Field>          <Field label="Number of bays">            <Input              type="number"              min={1}              max={20}              value={stationCount}              onChange={(e) => setStationCount(Number(e.target.value))}            />          </Field>
+        </div>
+        <div className="flex items-center justify-between rounded-lg border border-border/60 p-3">
+          <span className="text-sm">Email notifications</span>
+          <Switch
+            checked={s.emailNotifications}
+            onCheckedChange={(v) => setS({ ...s, emailNotifications: v })}
+          />
+        </div>
+        <div className="flex items-center justify-between rounded-lg border border-border/60 p-3">
+          <span className="text-sm">Push notifications</span>
+          <Switch
+            checked={s.pushNotifications}
+            onCheckedChange={(v) => setS({ ...s, pushNotifications: v })}
+          />
+        </div>
+        <Button className="glow-lime-sm" onClick={save} disabled={saving}>
+          {saving ? "Saving…" : "Save settings"}
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="space-y-1.5">
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function StatCard({ label, value }: { label: string; value: string }) {
+  return (
+    <Card className="border-border/60">
+      <CardContent className="p-4">
+        <p className="text-2xl font-bold text-primary">{value}</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">{label}</p>
+      </CardContent>
+    </Card>
+  );
+}

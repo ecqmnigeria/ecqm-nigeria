@@ -1,0 +1,255 @@
+import { v } from "convex/values";
+import { query, mutation } from "./_generated/server";
+import { requireAdminId } from "./helpers";
+import { todayKey, fmtTime } from "./util";
+import { getQueue, notifyUser, promoteNextInQueue } from "./bookingCore";
+
+/** All bookings for a day (admin), with user + station names. */
+export const dayBookings = query({
+  args: { date: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
+    const dateKey = args.date ?? todayKey();
+    const rows = await ctx.db
+      .query("bookings")
+      .withIndex("by_date", (q) => q.eq("bookingDate", dateKey))
+      .collect();
+    return await Promise.all(
+      rows
+        .sort((a, b) => (a.slotStartTime ?? a.createdAt) - (b.slotStartTime ?? b.createdAt))
+        .map(async (b) => {
+          const user = await ctx.db.get(b.userId);
+          const station = b.stationId ? await ctx.db.get(b.stationId) : null;
+          return {
+            _id: b._id,
+            userName: user?.name ?? user?.email ?? "Driver",
+            userEmail: user?.email ?? null,
+            status: b.status,
+            isQueued: b.isQueued,
+            queuePosition: b.queuePosition ?? null,
+            slotStartTime: b.slotStartTime ?? null,
+            slotEndTime: b.slotEndTime ?? null,
+            chargingStartedAt: b.chargingStartedAt ?? null,
+            completedAt: b.completedAt ?? null,
+            stationName: station?.name ?? null,
+            bookingDate: b.bookingDate,
+          };
+        }),
+    );
+  },
+});
+
+/** Queue with user details (admin). */
+export const queueDetail = query({
+  args: { date: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
+    const dateKey = args.date ?? todayKey();
+    const q = await getQueue(ctx, dateKey);
+    return await Promise.all(
+      q.map(async (b, i) => {
+        const user = await ctx.db.get(b.userId);
+        return {
+          position: i + 1,
+          bookingId: b._id,
+          name: user?.name ?? user?.email ?? "Driver",
+          email: user?.email ?? null,
+          joinedAt: b.createdAt,
+        };
+      }),
+    );
+  },
+});
+
+/** Admin overview: stations + today's active sessions at a glance. */
+export const overview = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireAdminId(ctx);
+    const today = todayKey();
+    const now = Date.now();
+    const stations = await ctx.db.query("chargingStations").collect();
+    const sorted = stations.sort((a, b) => a.orderIndex - b.orderIndex);
+    const todays = await ctx.db
+      .query("bookings")
+      .withIndex("by_date", (q) => q.eq("bookingDate", today))
+      .collect();
+    const queue = await getQueue(ctx, today);
+    const active = todays.filter((b) =>
+      ["pending", "confirmed", "charging"].includes(b.status),
+    );
+
+    const stationViews = await Promise.all(
+      sorted.map(async (s) => {
+        const booking = s.currentBookingId
+          ? await ctx.db.get(s.currentBookingId)
+          : null;
+        const user = booking ? await ctx.db.get(booking.userId) : null;
+        const overdue =
+          booking?.graceDeadline !== undefined && booking.graceDeadline < now;
+        return {
+          _id: s._id,
+          name: s.name,
+          status: s.status,
+          booking: booking
+            ? {
+                _id: booking._id,
+                userName: user?.name ?? user?.email ?? "Driver",
+                status: booking.status,
+                slotStartTime: booking.slotStartTime ?? null,
+                slotEndTime: booking.slotEndTime ?? null,
+                chargingStartedAt: booking.chargingStartedAt ?? null,
+                graceDeadline: booking.graceDeadline ?? null,
+                overdue,
+              }
+            : null,
+        };
+      }),
+    );
+
+    return {
+      stations: stationViews,
+      queueLength: queue.length,
+      activeCount: active.length,
+      completedToday: todays.filter((b) => b.status === "completed").length,
+      cancelledToday: todays.filter((b) => b.status === "cancelled").length,
+    };
+  },
+});
+
+/** Admin: cancel any booking. */
+export const adminCancel = mutation({
+  args: { bookingId: v.id("bookings") },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
+    const booking = await ctx.db.get(args.bookingId);
+    if (!booking) throw new Error("Booking not found.");
+    if (["cancelled", "completed", "no_show"].includes(booking.status)) {
+      throw new Error("Booking is already closed.");
+    }
+    const now = Date.now();
+    const wasCharging = booking.status === "charging";
+    await ctx.db.patch(booking._id, {
+      status: "cancelled",
+      isQueued: false,
+      queuePosition: undefined,
+      updatedAt: now,
+    });
+    if (booking.stationId) {
+      const station = await ctx.db.get(booking.stationId);
+      if (station && station.currentBookingId === booking._id) {
+        await ctx.db.patch(station._id, {
+          status: "available",
+          currentBookingId: undefined,
+        });
+      }
+    }
+    await notifyUser(ctx, {
+      userId: booking.userId,
+      bookingId: booking._id,
+      type: "cancelled",
+      title: "Booking cancelled",
+      message: `Your booking for ${booking.bookingDate} was cancelled by the station operator.`,
+    });
+    if (wasCharging) await promoteNextInQueue(ctx, booking.bookingDate, now);
+    return { ok: true };
+  },
+});
+
+/** Admin: mark an EV as fully charged (idempotent re-checks). */
+export const adminMarkCharged = mutation({
+  args: { stationId: v.id("chargingStations") },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
+    const station = await ctx.db.get(args.stationId);
+    if (!station) throw new Error("Station not found.");
+    if (station.status !== "occupied" || !station.currentBookingId) {
+      throw new Error("No EV is charging in this bay.");
+    }
+    const booking = await ctx.db.get(station.currentBookingId);
+    if (!booking) throw new Error("Active booking not found.");
+    const now = Date.now();
+    await ctx.db.patch(booking._id, {
+      status: "completed",
+      completedAt: now,
+      notifiedFullyCharged: true,
+      graceDeadline: now + 15 * 60_000,
+      updatedAt: now,
+    });
+    await ctx.db.patch(station._id, {
+      status: "available",
+      currentBookingId: undefined,
+    });
+    await notifyUser(ctx, {
+      userId: booking.userId,
+      bookingId: booking._id,
+      type: "fully_charged",
+      title: "Your EV is fully charged!",
+      message: `Your EV is fully charged! Please move your vehicle from ${station.name} within 15 minutes.`,
+    });
+    await promoteNextInQueue(ctx, booking.bookingDate, now);
+    return { ok: true, graceDeadline: now + 15 * 60_000 };
+  },
+});
+
+/** Admin: nudge a queue position (move user to front). */
+export const adminPrioritize = mutation({
+  args: { bookingId: v.id("bookings") },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
+    const target = await ctx.db.get(args.bookingId);
+    if (!target || !target.isQueued) throw new Error("Not a queued booking.");
+    const dateKey = target.bookingDate;
+    const now = Date.now();
+    const q = await getQueue(ctx, dateKey);
+    const targetPos = q.findIndex((b) => b._id === target._id);
+    if (targetPos <= 0) return { ok: true };
+    // Shift everyone ahead of target down by one.
+    for (let i = targetPos - 1; i >= 0; i--) {
+      await ctx.db.patch(q[i]._id, { queuePosition: i + 2, updatedAt: now });
+    }
+    await ctx.db.patch(target._id, { queuePosition: 1, updatedAt: now });
+    await notifyUser(ctx, {
+      userId: target.userId,
+      bookingId: target._id,
+      type: "queue_update",
+      title: "Queue priority updated",
+      message: `You've been moved to the front of the queue for ${dateKey}.`,
+    });
+    return { ok: true };
+  },
+});
+
+/** Admin: force-start a confirmed booking's charging session now. */
+export const adminForceStart = mutation({
+  args: { bookingId: v.id("bookings") },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
+    const booking = await ctx.db.get(args.bookingId);
+    if (!booking) throw new Error("Booking not found.");
+    if (booking.status !== "confirmed" || booking.isQueued) {
+      throw new Error("Only confirmed, non-queued bookings can be started.");
+    }
+    const now = Date.now();
+    await ctx.db.patch(booking._id, {
+      status: "charging",
+      chargingStartedAt: now,
+      reminded: true,
+      updatedAt: now,
+    });
+    if (booking.stationId) {
+      await ctx.db.patch(booking.stationId, {
+        status: "occupied",
+        currentBookingId: booking._id,
+      });
+    }
+    await notifyUser(ctx, {
+      userId: booking.userId,
+      bookingId: booking._id,
+      type: "your_turn",
+      title: "Charging session started",
+      message: `Your charging session has started${booking.slotStartTime !== undefined ? ` (scheduled ${fmtTime(booking.slotStartTime)} UTC)` : ""}. Please plug in your EV.`,
+    });
+    return { ok: true };
+  },
+});

@@ -1,11 +1,11 @@
 {
-  "name": "freebuff.com application",
-  "short_name": "freebuff.com",
-  "description": "freebuff.com application",
+  "name": "Voltline — EV Charging Queue",
+  "short_name": "Voltline",
+  "description": "Book, queue and charge your EV without the waiting-lot guesswork.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#000000",
+  "background_color": "#101711",
+  "theme_color": "#101711",
   "icons": [
     {
       "src": "/logo.svg",

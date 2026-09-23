@@ -1,0 +1,39 @@
+import { useEffect, useState } from "react";
+
+export function dateKeyOffset(offsetDays: number): string {
+  return new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
+}
+
+export function fmtDateKey(dateKey: string): string {
+  return new Date(`${dateKey}T12:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+export function fmtTime(ts: number | null): string {
+  if (ts === null) return "—";
+  return new Date(ts).toISOString().slice(11, 16) + " UTC";
+}
+
+export function fmtCountdown(target: number, now: number): string {
+  const diff = target - now;
+  if (diff <= 0) return "now";
+  const mins = Math.floor(diff / 60_000);
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `${h}h ${m}m`;
+}
+
+/** Ticking clock so relative UI stays fresh without Convex re-subscribes. */
+export function useNow(intervalMs = 30_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}

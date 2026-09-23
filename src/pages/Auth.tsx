@@ -16,7 +16,7 @@ import {
 
 import { useAuth } from "@/hooks/use-auth";
 import logo from "@/assets/logo.svg";
-import { ArrowRight, Loader2, Mail, UserX } from "lucide-react";
+import { ArrowRight, Loader2, Mail, UserX, Zap } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
@@ -118,23 +118,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
         <div className="flex items-center justify-center h-full flex-col">
         <Card className="min-w-[350px] pb-0 border shadow-md">
           {step === "signIn" ? (
-            <>
-              <CardHeader className="text-center">
-              <div className="flex justify-center">
-                    <img
-                      src={logo}
-                      alt="Lock Icon"
-                      width={64}
-                      height={64}
-                      className="rounded-lg mb-4 mt-4 cursor-pointer"
-                      onClick={() => navigate("/")}
-                    />
-                  </div>
-                <CardTitle className="text-xl">Get Started</CardTitle>
-                <CardDescription>
-                  Enter your email to log in or sign up
-                </CardDescription>
-              </CardHeader>
+            <>              <CardHeader className="text-center">              <div className="flex justify-center">                    <button                      type="button"                      onClick={() => navigate("/")}                      className="flex size-14 items-center justify-center rounded-xl bg-primary text-primary-foreground glow-lime-sm mb-4 mt-4 cursor-pointer"                      aria-label="Back to home"                    >                      <Zap className="size-7" strokeWidth={2.5} />                    </button>                  </div>                <CardTitle className="text-xl">Welcome to Voltline</CardTitle>                <CardDescription>                  Enter your email to log in or sign up — book a bay or join the queue in seconds                </CardDescription>              </CardHeader>
               <form onSubmit={handleEmailSubmit}>
                 <CardContent>
                   
