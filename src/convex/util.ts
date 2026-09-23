@@ -1,0 +1,98 @@
+/** Grace period after "fully charged" before the bay is reassigned. */
+export const GRACE_PERIOD_MINUTES = 15;
+/** Reminder window before a slot starts. */
+export const REMINDER_WINDOW_MINUTES = 15;
+export const DAY_MS = 86_400_000;
+/** How far in the future a slot can be booked. */
+export const MAX_ADVANCE_DAYS = 14;
+
+export const DEFAULT_SETTINGS = {
+  openingTime: "08:00",
+  closingTime: "20:00",
+  slotDurationMinutes: 60,
+  maxQueueSize: 10,
+  maxBookingDurationMinutes: 60,
+  emailNotifications: true,
+  pushNotifications: true,
+} as const;
+
+export type BusinessSettingsDefaults = typeof DEFAULT_SETTINGS;
+
+/** "YYYY-MM-DD" for a timestamp (UTC). */
+export function dateKeyFromTs(ts: number): string {
+  return new Date(ts).toISOString().slice(0, 10);
+}
+
+export function todayKey(now = Date.now()): string {
+  return dateKeyFromTs(now);
+}
+
+export function isValidDateKey(s: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(s);
+}
+
+/** "HH:MM" → minutes since midnight. */
+export function hmToMinutes(hm: string): number {
+  const [h, m] = hm.split(":").map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return 0;
+  return h * 60 + m;
+}
+
+/** Combine a "YYYY-MM-DD" date and "HH:MM" time into an epoch-ms timestamp (UTC). */
+export function combineTs(dateKey: string, hm: string): number {
+  return new Date(`${dateKey}T${hm}:00Z`).getTime();
+}
+
+/** "HH:MM" for a timestamp (UTC). */
+export function fmtTime(ts: number): string {
+  return new Date(ts).toISOString().slice(11, 16);
+}
+
+/** Human date for a "YYYY-MM-DD" key, e.g. "Mon, Jan 15". */
+export function fmtDateKey(dateKey: string): string {
+  return new Date(`${dateKey}T12:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+export interface SlotWindow {
+  startTs: number;
+  endTs: number;
+  label: string;
+}
+
+/** Generate bookable slot windows for a date from business settings. */
+export function generateSlots(
+  openingTime: string,
+  closingTime: string,
+  slotDurationMinutes: number,
+  dateKey: string,
+): SlotWindow[] {
+  const slots: SlotWindow[] = [];
+  const duration = Math.max(5, slotDurationMinutes) * 60_000;
+  const open = combineTs(dateKey, openingTime);
+  const close = combineTs(dateKey, closingTime);
+  if (!Number.isFinite(open) || !Number.isFinite(close) || close <= open) {
+    return slots;
+  }
+  for (let t = open; t + duration <= close; t += duration) {
+    slots.push({ startTs: t, endTs: t + duration, label: fmtTime(t) });
+  }
+  return slots;
+}
+
+export function overlaps(
+  aStart: number,
+  aEnd: number,
+  bStart: number,
+  bEnd: number,
+): boolean {
+  return aStart < bEnd && aEnd > bStart;
+}
+
+export function clamp(n: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, n));
+}

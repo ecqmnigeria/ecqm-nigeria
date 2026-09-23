@@ -1,0 +1,238 @@
+import { QueryCtx, MutationCtx } from "./_generated/server";
+import { Doc, Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
+import {
+  GRACE_PERIOD_MINUTES,
+  combineTs,
+  dateKeyFromTs,
+  generateSlots,
+  overlaps,
+  todayKey,
+  MAX_ADVANCE_DAYS,
+  isValidDateKey,
+} from "./util";
+import { ensureSettings, getSettingsOrDefault } from "./helpers";
+
+export type BookingDoc = Doc<"bookings">;
+export type StationDoc = Doc<"chargingStations">;
+
+/** Count bays that can accept EVs (not in maintenance). */
+export function usableStationCount(stations: StationDoc[]): number {
+  return stations.filter((s) => s.status !== "maintenance").length;
+}
+
+export interface SlotInfo {
+  startTs: number;
+  endTs: number;
+  label: string;
+  booked: number;
+  capacity: number;
+  status: "available" | "full" | "past" | "maintenance";
+}
+
+/** Build the slot grid for a date with live availability. */
+export async function buildSlots(
+  ctx: QueryCtx | MutationCtx,
+  dateKey: string,
+): Promise<SlotInfo[]> {
+  const settings = await getSettingsOrDefault(ctx);
+  const stations = await ctx.db.query("chargingStations").collect();
+  const capacity = usableStationCount(stations);
+  const inMaintenance = stations.length - capacity > 0;
+
+  const bookings = await ctx.db
+    .query("bookings")
+    .withIndex("by_date", (q) => q.eq("bookingDate", dateKey))
+    .collect();
+  const active = bookings.filter(
+    (b) =>
+      b.slotStartTime !== undefined &&
+      ["confirmed", "charging", "pending"].includes(b.status),
+  );
+
+  const now = Date.now();
+  const slots = generateSlots(
+    settings.openingTime,
+    settings.closingTime,
+    settings.slotDurationMinutes,
+    dateKey,
+  );
+
+  return slots.map((slot) => {
+    const booked = active.filter((b) =>
+      overlaps(slot.startTs, slot.endTs, b.slotStartTime!, b.slotEndTime!),
+    ).length;
+    let status: SlotInfo["status"] = "available";
+    if (slot.endTs <= now) status = "past";
+    else if (capacity === 0 && inMaintenance) status = "maintenance";
+    else if (booked >= capacity) status = "full";
+    return { ...slot, booked, capacity, status };
+  });
+}
+
+export async function notifyUser(
+  ctx: MutationCtx,
+  args: {
+    userId: Id<"users">;
+    bookingId?: Id<"bookings">;
+    type:
+      | "fully_charged"
+      | "your_turn"
+      | "booking_confirmed"
+      | "reminder"
+      | "cancelled"
+      | "queue_update";
+    title: string;
+    message: string;
+  },
+) {
+  await ctx.runMutation(internal.notifications.logNotification, {
+    userId: args.userId,
+    bookingId: args.bookingId,
+    notificationType: args.type,
+    title: args.title,
+    message: args.message,
+    payload: {},
+  });
+}
+
+/** Queue entries for a date, in position order. */
+export async function getQueue(
+  ctx: QueryCtx | MutationCtx,
+  dateKey: string,
+): Promise<BookingDoc[]> {
+  const rows = await ctx.db
+    .query("bookings")
+    .withIndex("by_date", (q) => q.eq("bookingDate", dateKey))
+    .collect();
+  return rows
+    .filter((b) => b.isQueued && b.status === "confirmed")
+    .sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
+}
+
+/** Free an occupied bay (station + booking bookkeeping). */
+export async function releaseStation(
+  ctx: MutationCtx,
+  booking: BookingDoc,
+  now: number,
+) {
+  if (booking.stationId) {
+    const station = await ctx.db.get(booking.stationId);
+    if (station && station.currentBookingId === booking._id) {
+      await ctx.db.patch(station._id, {
+        status: "available",
+        currentBookingId: undefined,
+      });
+    }
+  }
+  await ctx.db.patch(booking._id, {
+    releasedAt: now,
+    updatedAt: now,
+  });
+}
+
+/**
+ * Promote the next queued booking (if any) into a free bay, notify them and
+ * everyone behind them. Returns true if someone was promoted.
+ */
+export async function promoteNextInQueue(
+  ctx: MutationCtx,
+  dateKey: string,
+  now = Date.now(),
+): Promise<boolean> {
+  const stations = await ctx.db.query("chargingStations").collect();
+  const freeBay = stations
+    .filter((s) => s.status === "available")
+    .sort((a, b) => a.orderIndex - b.orderIndex)[0];
+  if (!freeBay) return false;
+
+  const queue = await getQueue(ctx, dateKey);
+  const next = queue[0];
+  if (!next) return false;
+
+  const settings = await ensureSettings(ctx);
+  const startTs = next.slotStartTime ?? now;
+  const endTs = Math.max(
+    next.slotEndTime ?? now,
+    now + settings.slotDurationMinutes * 60_000,
+  );
+
+  await ctx.db.patch(next._id, {
+    stationId: freeBay._id,
+    status: "charging",
+    isQueued: false,
+    queuePosition: undefined,
+    slotStartTime: startTs,
+    slotEndTime: endTs,
+    chargingStartedAt: now,
+    notifiedTurn: true,
+    updatedAt: now,
+  });
+  await ctx.db.patch(freeBay._id, {
+    status: "occupied",
+    currentBookingId: next._id,
+  });
+
+  await notifyUser(ctx, {
+    userId: next.userId,
+    bookingId: next._id,
+    type: "your_turn",
+    title: "It's your turn to charge!",
+    message: `It's your turn to charge! Please move your EV to ${freeBay.name} now.`,
+  });
+
+  // Update remaining queue positions and notify each user of their new spot.
+  const remaining = queue.slice(1);
+  for (let i = 0; i < remaining.length; i++) {
+    const b = remaining[i];
+    await ctx.db.patch(b._id, { queuePosition: i + 1, updatedAt: now });
+    await notifyUser(ctx, {
+      userId: b.userId,
+      bookingId: b._id,
+      type: "queue_update",
+      title: "Queue update",
+      message: `Your queue position is now #${i + 1} for ${dateKey}.`,
+    });
+  }
+  return true;
+}
+
+export function validateBookingDate(dateKey: string): string {
+  if (!isValidDateKey(dateKey)) {
+    throw new Error("Date must be in YYYY-MM-DD format.");
+  }
+  const today = todayKey();
+  if (dateKey < today) {
+    throw new Error("You can't book a slot in the past.");
+  }
+  const maxDate = dateKeyFromTs(Date.now() + MAX_ADVANCE_DAYS * 86_400_000);
+  if (dateKey > maxDate) {
+    throw new Error(
+      `You can only book up to ${MAX_ADVANCE_DAYS} days in advance.`,
+    );
+  }
+  return dateKey;
+}
+
+export function validateSlotWindow(
+  settings: {
+    openingTime: string;
+    closingTime: string;
+    slotDurationMinutes: number;
+  },
+  dateKey: string,
+  startTs: number,
+): { startTs: number; endTs: number } {
+  const duration = settings.slotDurationMinutes * 60_000;
+  const open = combineTs(dateKey, settings.openingTime);
+  const close = combineTs(dateKey, settings.closingTime);
+  if (startTs < open || startTs + duration > close) {
+    throw new Error(
+      `Slot must fall within business hours (${settings.openingTime}–${settings.closingTime}).`,
+    );
+  }
+  if (startTs % duration !== 0) {
+    throw new Error("Slot start must align with the configured slot grid.");
+  }
+  return { startTs, endTs: startTs + duration };
+}

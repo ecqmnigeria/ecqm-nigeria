@@ -1,0 +1,206 @@
+import { v } from "convex/values";
+import { internalMutation, mutation, query } from "./_generated/server";
+import { Id } from "./_generated/dataModel";
+import { requireAdminId, requireUserId, getSettingsOrDefault } from "./helpers";
+import { notificationTypeValidator } from "./schema";
+
+/** Create a notification log row and kick off delivery (n8n → push → email). */
+export const logNotification = internalMutation({
+  args: {
+    userId: v.id("users"),
+    bookingId: v.optional(v.id("bookings")),
+    notificationType: notificationTypeValidator,
+    title: v.string(),
+    message: v.string(),
+    payload: v.optional(v.any()),
+  },
+  handler: async (ctx, args) => {
+    const settings = await getSettingsOrDefault(ctx);
+    const logId: Id<"notificationLogs"> = await ctx.db.insert(
+      "notificationLogs",
+      {
+        userId: args.userId,
+        bookingId: args.bookingId,
+        notificationType: args.notificationType,
+        channel: "push",
+        status: "pending",
+        payload: {
+          title: args.title,
+          message: args.message,
+          ...(args.payload ?? {}),
+        },
+        createdAt: Date.now(),
+      },
+    );
+
+    const [user, sub] = await Promise.all([
+      ctx.db.get(args.userId),
+      ctx.db
+        .query("pushSubscriptions")
+        .withIndex("by_user", (q) => q.eq("userId", args.userId))
+        .first(),
+    ]);
+
+    await ctx.scheduler.runAfter(0, internal.notify.dispatch, {
+      logId,
+      userId: args.userId,
+      email: user?.email ?? null,
+      type: args.notificationType,
+      title: args.title,
+      message: args.message,
+      payload: args.payload ?? {},
+      pushSubscription: sub
+        ? { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth }
+        : null,
+      emailEnabled: settings.emailNotifications,
+      pushEnabled: settings.pushNotifications,
+      removeSubscription: true,
+    });
+
+    return logId;
+  },
+});
+
+export const updateLogStatus = internalMutation({
+  args: {
+    logId: v.id("notificationLogs"),
+    status: v.union(
+      v.literal("sent"),
+      v.literal("failed"),
+      v.literal("pending"),
+    ),
+    detail: v.any(),
+  },
+  handler: async (ctx, args) => {
+    const log = await ctx.db.get(args.logId);
+    if (!log) return;
+    const basePayload =
+      typeof log.payload === "object" && log.payload !== null
+        ? (log.payload as Record<string, unknown>)
+        : {};
+    await ctx.db.patch(args.logId, {
+      status: args.status,
+      sentAt: args.status === "sent" ? Date.now() : undefined,
+      payload: { ...basePayload, delivery: args.detail },
+    });
+  },
+});
+
+export const removeBadSubscription = internalMutation({
+  args: { userId: v.id("users"), endpoint: v.string() },
+  handler: async (ctx, args) => {
+    const sub = await ctx.db
+      .query("pushSubscriptions")
+      .withIndex("by_endpoint", (q) => q.eq("endpoint", args.endpoint))
+      .first();
+    if (sub && sub.userId === args.userId) await ctx.db.delete(sub._id);
+  },
+});
+
+/** Current user's notification history (newest first). */
+export const myHistory = query({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    return await ctx.db
+      .query("notificationLogs")
+      .withIndex("by_user_created", (q) => q.eq("userId", userId))
+      .order("desc")
+      .take(Math.min(args.limit ?? 50, 200));
+  },
+});
+
+export const markRead = mutation({
+  args: { ids: v.array(v.id("notificationLogs")) },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    for (const id of args.ids) {
+      const log = await ctx.db.get(id);
+      if (log && log.userId === userId && !log.readAt) {
+        await ctx.db.patch(id, { readAt: Date.now() });
+      }
+    }
+  },
+});
+
+/** Unread count for the notification bell. */
+export const unreadCount = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await requireUserId(ctx);
+    const logs = await ctx.db
+      .query("notificationLogs")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    return logs.filter((l) => !l.readAt).length;
+  },
+});
+
+/** All notification logs — admin only. */
+export const allHistory = query({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
+    return await ctx.db
+      .query("notificationLogs")
+      .withIndex("by_creation_time")
+      .order("desc")
+      .take(Math.min(args.limit ?? 100, 500));
+  },
+});
+
+/** Save a Web Push subscription for the signed-in user. */
+export const subscribePush = mutation({
+  args: {
+    endpoint: v.string(),
+    p256dh: v.string(),
+    auth: v.string(),
+    userAgent: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    const existing = await ctx.db
+      .query("pushSubscriptions")
+      .withIndex("by_endpoint", (q) => q.eq("endpoint", args.endpoint))
+      .first();
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        userId,
+        p256dh: args.p256dh,
+        auth: args.auth,
+      });
+      return existing._id;
+    }
+    return await ctx.db.insert("pushSubscriptions", {
+      userId,
+      endpoint: args.endpoint,
+      p256dh: args.p256dh,
+      auth: args.auth,
+      userAgent: args.userAgent,
+      createdAt: Date.now(),
+    });
+  },
+});
+
+export const unsubscribePush = mutation({
+  args: { endpoint: v.string() },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    const sub = await ctx.db
+      .query("pushSubscriptions")
+      .withIndex("by_endpoint", (q) => q.eq("endpoint", args.endpoint))
+      .first();
+    if (sub && sub.userId === userId) await ctx.db.delete(sub._id);
+  },
+});
+
+export const mySubscriptions = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await requireUserId(ctx);
+    return await ctx.db
+      .query("pushSubscriptions")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+  },
+});

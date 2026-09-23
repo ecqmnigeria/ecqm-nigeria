@@ -1,0 +1,146 @@
+import { authTables } from "@convex-dev/auth/server";
+import { defineSchema, defineTable } from "convex/server";
+import { Infer, v } from "convex/values";
+
+// default user roles. can add / remove based on the project as needed
+export const ROLES = {
+  ADMIN: "admin",
+  USER: "user",
+  MEMBER: "member",
+} as const;
+
+export const roleValidator = v.union(
+  v.literal(ROLES.ADMIN),
+  v.literal(ROLES.USER),
+  v.literal(ROLES.MEMBER),
+);
+export type Role = Infer<typeof roleValidator>;
+
+export const stationStatusValidator = v.union(
+  v.literal("available"),
+  v.literal("occupied"),
+  v.literal("maintenance"),
+);
+export type StationStatus = Infer<typeof stationStatusValidator>;
+
+export const bookingStatusValidator = v.union(
+  v.literal("pending"),
+  v.literal("confirmed"),
+  v.literal("charging"),
+  v.literal("completed"),
+  v.literal("cancelled"),
+  v.literal("no_show"),
+);
+export type BookingStatus = Infer<typeof bookingStatusValidator>;
+
+export const notificationTypeValidator = v.union(
+  v.literal("fully_charged"),
+  v.literal("your_turn"),
+  v.literal("booking_confirmed"),
+  v.literal("reminder"),
+  v.literal("cancelled"),
+  v.literal("queue_update"),
+);
+export type NotificationType = Infer<typeof notificationTypeValidator>;
+
+export const notificationChannelValidator = v.union(
+  v.literal("email"),
+  v.literal("push"),
+);
+
+export const notificationStatusValidator = v.union(
+  v.literal("sent"),
+  v.literal("failed"),
+  v.literal("pending"),
+);
+
+const schema = defineSchema(
+  {
+    // default auth tables using convex auth.
+    ...authTables, // do not remove or modify
+
+    // the users table is the default users table that is brought in by the authTables
+    users: defineTable({
+      name: v.optional(v.string()), // name of the user. do not remove
+      image: v.optional(v.string()), // image of the user. do not remove
+      email: v.optional(v.string()), // email of the user. do not remove
+      emailVerificationTime: v.optional(v.number()), // email verification time. do not remove
+      isAnonymous: v.optional(v.boolean()), // is the user anonymous. do not remove
+
+      role: v.optional(roleValidator), // role of the user. do not remove
+    }).index("email", ["email"]), // index for the email. do not remove or modify
+
+    chargingStations: defineTable({
+      name: v.string(), // e.g. "Bay 1"
+      status: stationStatusValidator,
+      currentBookingId: v.optional(v.id("bookings")),
+      orderIndex: v.number(),
+    }).index("by_status", ["status"]),
+
+    bookings: defineTable({
+      userId: v.id("users"),
+      stationId: v.optional(v.id("chargingStations")),
+      bookingDate: v.string(), // "YYYY-MM-DD" (UTC)
+      slotStartTime: v.optional(v.number()), // epoch ms; null while queued
+      slotEndTime: v.optional(v.number()),
+      status: bookingStatusValidator,
+      queuePosition: v.optional(v.number()), // null when holding a direct slot
+      isQueued: v.boolean(),
+      reminded: v.optional(v.boolean()), // 15-min reminder sent
+      notifiedFullyCharged: v.optional(v.boolean()),
+      notifiedTurn: v.optional(v.boolean()),
+      chargingStartedAt: v.optional(v.number()),
+      completedAt: v.optional(v.number()),
+      graceDeadline: v.optional(v.number()), // move-vehicle deadline after charge
+      releasedAt: v.optional(v.number()), // station handed back after completion
+      createdAt: v.number(),
+      updatedAt: v.number(),
+    })
+      .index("by_date", ["bookingDate"])
+      .index("by_user", ["userId"])
+      .index("by_status", ["status"])
+      .index("by_queue", ["bookingDate", "isQueued", "queuePosition"])
+      .index("by_created", ["createdAt"]),
+
+    businessSettings: defineTable({
+      openingTime: v.string(), // "HH:MM" UTC
+      closingTime: v.string(), // "HH:MM" UTC
+      slotDurationMinutes: v.number(),
+      maxQueueSize: v.number(),
+      maxBookingDurationMinutes: v.number(),
+      emailNotifications: v.boolean(),
+      pushNotifications: v.boolean(),
+      updatedAt: v.number(),
+    }),
+
+    notificationLogs: defineTable({
+      userId: v.id("users"),
+      bookingId: v.optional(v.id("bookings")),
+      notificationType: notificationTypeValidator,
+      channel: notificationChannelValidator,
+      status: notificationStatusValidator,
+      payload: v.any(), // { title, message, channels?, error? }
+      sentAt: v.optional(v.number()),
+      readAt: v.optional(v.number()),
+      createdAt: v.number(),
+    })
+      .index("by_user", ["userId"])
+      .index("by_user_created", ["userId", "createdAt"]),
+
+    pushSubscriptions: defineTable({
+      userId: v.id("users"),
+      endpoint: v.string(),
+      p256dh: v.string(),
+      auth: v.string(),
+      userAgent: v.optional(v.string()),
+      createdAt: v.number(),
+    })
+      .index("by_user", ["userId"])
+      .index("by_endpoint", ["endpoint"]),
+  },
+  {
+    schemaValidation: false,
+  },
+);
+
+export default schema;
