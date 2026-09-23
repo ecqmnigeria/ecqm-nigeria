@@ -64,15 +64,12 @@ export function UserDashboard() {
   const slots = useQuery(api.appBookings.slots, { date: dateKey });
   const myToday = useQuery(api.appBookings.myToday) as MyToday | undefined;
   const queue = useQuery(api.appBookings.queue, { date: dateKey });
-  const history = useQuery(api.appBookings.myBookings, { limit: 20 });
+  const history = useQuery(api.appBookings.myBookings, { limit: 20 });  const mySubs = useQuery(api.notifications.mySubscriptions);
 
   const createBooking = useMutation(api.bookings.create);
   const joinQueue = useMutation(api.appBookings.joinQueue);
   const cancelMine = useMutation(api.appBookings.cancelMine);
-  const confirmMoved = useMutation(api.appBookings.confirmMoved);
-
-  const [pendingSlot, setPendingSlot] = useState<number | null>(null);
-  const [pushState, setPushState] = useState<"idle" | "on" | "off">("idle");
+  const confirmMoved = useMutation(api.appBookings.confirmMoved);  const [pendingSlot, setPendingSlot] = useState<number | null>(null);  const pushOn = mySubs !== undefined && mySubs.length > 0;
 
   const next7Days = useMemo(
     () => Array.from({ length: 7 }, (_, i) => dateKeyOffset(i)),
@@ -120,18 +117,7 @@ export function UserDashboard() {
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't confirm.");
     }
-  };
-
-  const handleEnablePush = async () => {
-    const result = await enablePushNotifications(client);
-    if (result.ok) {
-      setPushState("on");
-      toast.success("Push notifications enabled.");
-    } else {
-      setPushState("off");
-      toast.error(result.reason);
-    }
-  };
+  };  const handleEnablePush = async () => {    const result = await enablePushNotifications(client);    if (result.ok) {      toast.success("Push notifications enabled.");    } else {      toast.error(result.reason);    }  };
 
   return (
     <div className="space-y-6">
@@ -149,17 +135,7 @@ export function UserDashboard() {
                   ? `Open ${settings.openingTime}–${settings.closingTime} UTC · ${settings.slotDurationMinutes}-minute slots`
                   : "Loading hours…"}
               </p>
-            </div>
-            <Button
-              variant={pushState === "on" ? "outline" : "secondary"}
-              size="sm"
-              className="gap-2"
-              onClick={handleEnablePush}
-              disabled={pushState === "on"}
-            >
-              <BellRing className="size-4" />
-              {pushState === "on" ? "Notifications on" : "Enable notifications"}
-            </Button>
+            </div>            <Button              variant={pushOn ? "outline" : "secondary"}              size="sm"              className="gap-2"              onClick={handleEnablePush}              disabled={pushOn}            >              <BellRing className="size-4" />              {pushOn ? "Notifications on" : "Enable notifications"}            </Button>
           </div>
         </CardHeader>
         <CardContent>

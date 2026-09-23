@@ -10,15 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Loader2 } from "lucide-react";
 
 export default function Dashboard() {
-  const { user, isLoading } = useAuth();
-  const claimFirstAdmin = useMutation(api.roleBootstrap.claimFirstAdmin);
-
-  // Bootstrap: first signed-in non-anonymous user becomes the operator/admin.
-  useEffect(() => {
-    if (!isLoading && user && !user.isAnonymous) {
-      claimFirstAdmin({}).catch(() => undefined);
-    }
-  }, [isLoading, user, claimFirstAdmin]);
+  const { user, isLoading } = useAuth();  const claimFirstAdmin = useMutation(api.roleBootstrap.claimFirstAdmin);  const ensureBootstrap = useMutation(api.roleBootstrap.ensureBootstrap);  // Bootstrap: first signed-in non-anonymous user becomes the operator/admin;  // settings row + default bays are provisioned on first load.  useEffect(() => {    if (!isLoading && user && !user.isAnonymous) {      claimFirstAdmin({}).catch(() => undefined);      ensureBootstrap({}).catch(() => undefined);    }  }, [isLoading, user, claimFirstAdmin, ensureBootstrap]);
 
   const role = user?.role;
   const isAdmin = role === "admin";
