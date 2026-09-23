@@ -87,6 +87,8 @@ export const overview = query({
         const user = booking ? await ctx.db.get(booking.userId) : null;
         const overdue =
           booking?.graceDeadline !== undefined && booking.graceDeadline < now;
+        const awaitingStart =
+          booking?.status === "confirmed" && booking.turnAt !== undefined;
         return {
           _id: s._id,
           name: s.name,
@@ -96,6 +98,7 @@ export const overview = query({
                 _id: booking._id,
                 userName: user?.name ?? user?.email ?? "Driver",
                 status: booking.status,
+                awaitingStart,
                 slotStartTime: booking.slotStartTime ?? null,
                 slotEndTime: booking.slotEndTime ?? null,
                 chargingStartedAt: booking.chargingStartedAt ?? null,
@@ -107,12 +110,19 @@ export const overview = query({
       }),
     );
 
+    // Bays stuck occupied past grace (driver hasn't confirmed move).
+    const escalations = todays.filter(
+      (b) =>
+        b.status === "completed" &&
+        b.graceDeadline !== undefined &&        b.graceDeadline < now,    ).length;
+
     return {
       stations: stationViews,
       queueLength: queue.length,
       activeCount: active.length,
       completedToday: todays.filter((b) => b.status === "completed").length,
       cancelledToday: todays.filter((b) => b.status === "cancelled").length,
+      escalations,
     };
   },
 });

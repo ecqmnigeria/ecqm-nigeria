@@ -1,5 +1,9 @@
-/** Grace period after "fully charged" before the bay is reassigned. */
-export const GRACE_PERIOD_MINUTES = 15;
+/** Default charge session length per driver. */
+export const CHARGE_SESSION_MINUTES = 45;
+/** Grace period after "fully charged" before escalation. */
+export const GRACE_PERIOD_MINUTES = 10;
+/** Heads-up before session end. */
+export const READY_WARNING_MINUTES = 10;
 /** Reminder window before a slot starts. */
 export const REMINDER_WINDOW_MINUTES = 15;
 export const DAY_MS = 86_400_000;
@@ -9,9 +13,9 @@ export const MAX_ADVANCE_DAYS = 14;
 export const DEFAULT_SETTINGS = {
   openingTime: "08:00",
   closingTime: "20:00",
-  slotDurationMinutes: 60,
+  slotDurationMinutes: CHARGE_SESSION_MINUTES,
   maxQueueSize: 10,
-  maxBookingDurationMinutes: 60,
+  maxBookingDurationMinutes: CHARGE_SESSION_MINUTES,
   emailNotifications: true,
   pushNotifications: true,
 } as const;

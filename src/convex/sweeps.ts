@@ -1,13 +1,23 @@
 import { internalMutation } from "./_generated/server";
-import { GRACE_PERIOD_MINUTES, REMINDER_WINDOW_MINUTES, todayKey, fmtTime } from "./util";
-import { notifyUser, promoteNextInQueue, releaseStation } from "./bookingCore";
+import { v } from "convex/values";
+import {
+  GRACE_PERIOD_MINUTES,
+  READY_WARNING_MINUTES,
+  todayKey,
+  fmtTime,
+} from "./util";
+import { notifyUser, promoteNextInQueue, releaseStation, getQueue } from "./bookingCore";
 
 /**
- * Runs every couple of minutes:
- *  1. Auto-start charging for confirmed bookings whose slot has begun.
- *  2. Send the 15-minute "your slot is approaching" reminder.
- *  3. Auto-complete charging sessions that ran past slot end + grace period.
- *  4. Cancel queue entries for days that are already over.
+ * Runs every minute and drives the whole charging lifecycle:
+ *
+ *  1. Auto-complete sessions that reached 45 min (full charge) → notify driver
+ *     (in-app + email) and start the 10-minute move-EV grace window.
+ *  2. Send the "10 minutes left" heads-up to the charging driver.
+ *  3. Escalate to admins when a driver didn't move their EV within the grace
+ *     window (in-app admin notification + email).
+ *  4. Auto-start session timer check is driver-driven; queued drivers whose day
+ *     has ended are cancelled.
  */
 export const sweep = internalMutation({
   args: {},
@@ -16,87 +26,106 @@ export const sweep = internalMutation({
     const today = todayKey();
     const actions: string[] = [];
 
-    const todays = await ctx.db
+    // All bookings that are mid-flight, across recent days (today + yesterday
+    // edge). Querying by status keeps the scan small.
+    const charging = await ctx.db
       .query("bookings")
-      .withIndex("by_date", (q) => q.eq("bookingDate", today))
+      .withIndex("by_status", (q) => q.eq("status", "charging"))
       .collect();
 
-    for (const b of todays) {
-      // 1. Auto-start when the slot begins.
+    for (const b of charging) {
+      if (b.slotEndTime === undefined) continue;
+      const minsLeft = (b.slotEndTime - now) / 60_000;
+
+      // 2. 10-minute warning.
       if (
-        b.status === "confirmed" &&
-        !b.isQueued &&
-        b.stationId &&
-        b.slotStartTime !== undefined &&
-        b.slotStartTime <= now
+        !b.readyNotifiedAt &&
+        minsLeft > 0 &&
+        minsLeft <= READY_WARNING_MINUTES
       ) {
-        await ctx.db.patch(b._id, {
-          status: "charging",
-          chargingStartedAt: now,
-          updatedAt: now,
-        });
-        const station = await ctx.db.get(b.stationId);
-        if (station && station.currentBookingId !== b._id) {
-          await ctx.db.patch(station._id, {
-            status: "occupied",
-            currentBookingId: b._id,
-          });
-        }
-        actions.push(`auto-start:${b._id}`);
+        await ctx.db.patch(b._id, { readyNotifiedAt: now, updatedAt: now });
+        actions.push(`warning:${b._id}`);
+        const station = b.stationId ? await ctx.db.get(b.stationId) : null;
         await notifyUser(ctx, {
           userId: b.userId,
           bookingId: b._id,
-          type: "your_turn",
-          title: "Charging session started",
-          message: `Your charging session has started. Please plug in your EV now.`,
+          type: "almost_done",
+          title: "10 minutes left",
+          message: `Your charging session has 10 minutes remaining. Please get ready to move your EV when the full-charge alert arrives.`,
+          payload: { station: station?.name ?? "", endTime: fmtTime(b.slotEndTime) },
         });
-        continue;
       }
 
-      // 2. 15-minute reminder before slot start.
-      if (
-        b.status === "confirmed" &&
-        !b.isQueued &&
-        !b.reminded &&
-        b.slotStartTime !== undefined &&
-        b.slotStartTime > now &&
-        b.slotStartTime - now <= REMINDER_WINDOW_MINUTES * 60_000
-      ) {
-        await ctx.db.patch(b._id, { reminded: true, updatedAt: now });
-        actions.push(`reminder:${b._id}`);
-        await notifyUser(ctx, {
-          userId: b.userId,
-          bookingId: b._id,
-          type: "reminder",
-          title: "Your slot is approaching",
-          message: `Your charging slot starts at ${fmtTime(b.slotStartTime)} UTC (in about ${Math.max(1, Math.round((b.slotStartTime - now) / 60_000))} minutes). Please arrive on time.`,
-        });
-        continue;
-      }
-
-      // 3. Auto-complete sessions past slot end + grace period.
-      if (
-        b.status === "charging" &&
-        b.slotEndTime !== undefined &&
-        now > b.slotEndTime + GRACE_PERIOD_MINUTES * 60_000
-      ) {
-        await releaseStation(ctx, b, now);
+      // 1. Auto-complete at session end (EV considered fully charged).
+      if (minsLeft <= 0) {
+        const station = b.stationId ? await ctx.db.get(b.stationId) : null;
         await ctx.db.patch(b._id, {
           status: "completed",
-          completedAt: b.completedAt ?? b.slotEndTime,
-          graceDeadline: now,
+          completedAt: now,
           notifiedFullyCharged: true,
+          graceDeadline: now + GRACE_PERIOD_MINUTES * 60_000,
           updatedAt: now,
         });
+        if (station && station.currentBookingId === b._id) {
+          // Keep the bay "occupied" during the grace window — the driver's EV
+          // is still physically there. It flips to available when they confirm
+          // the move, or when an admin clears it after escalation.
+          await ctx.db.patch(station._id, { status: "occupied" });
+        }
         actions.push(`auto-complete:${b._id}`);
         await notifyUser(ctx, {
           userId: b.userId,
           bookingId: b._id,
           type: "fully_charged",
-          title: "Session ended",
-          message: `Your charging window ended and the grace period has passed. The bay has been handed to the next driver.`,
+          title: "Fully charged — move your EV",
+          message: `Your EV is fully charged! Please move your vehicle from ${station?.name ?? "the bay"} within ${GRACE_PERIOD_MINUTES} minutes.`,
+          payload: {
+            station: station?.name ?? "",
+            graceMinutes: GRACE_PERIOD_MINUTES,
+          },
         });
-        await promoteNextInQueue(ctx, today, now);
+        // Bay is still physically blocked by the EV, so the queue is NOT
+        // advanced yet — it advances when the driver confirms the move (or an
+        // admin clears the bay after escalation).
+      }
+    }
+
+    // 3. Escalation: completed bookings past grace, no driver confirmation.
+    const completed = await ctx.db
+      .query("bookings")
+      .withIndex("by_status", (q) => q.eq("status", "completed"))
+      .collect();
+    for (const b of completed) {
+      if (b.escalationSentAt) continue;
+      if (b.graceDeadline === undefined || now <= b.graceDeadline) continue;
+
+      const user = await ctx.db.get(b.userId);
+      const station = b.stationId ? await ctx.db.get(b.stationId) : null;
+      const admins = await ctx.db
+        .query("users")
+        .withIndex("by_creation_time")
+        .collect()
+        .then((rows) => rows.filter((u) => u.role === "admin"));
+
+      await ctx.db.patch(b._id, { escalationSentAt: now, updatedAt: now });
+      actions.push(`escalation:${b._id}`);
+
+      for (const admin of admins) {
+        await notifyUser(ctx, {
+          userId: admin._id,
+          bookingId: b._id,
+          type: "admin_escalation",
+          title: "Overstay escalation",
+          message: `${user?.name ?? user?.email ?? "A driver"} has not moved their EV from ${station?.name ?? "the bay"} more than ${GRACE_PERIOD_MINUTES} minutes after full charge.`,
+          payload: {
+            station: station?.name ?? "",
+            userName: user?.name ?? "",
+            userEmail: user?.email ?? "",
+            vehicleReg: user?.vehicleReg ?? "",
+            phone: user?.phone ?? "",
+            completedAt: b.completedAt ? fmtTime(b.completedAt) : "",
+          },
+        });
       }
     }
 
@@ -120,10 +149,38 @@ export const sweep = internalMutation({
           type: "cancelled",
           title: "Queue entry expired",
           message: `Your queue entry for ${b.bookingDate} expired because that day has ended.`,
+          payload: { when: b.bookingDate },
         });
+      }
+    }
+
+    // Sanity: if a bay is free and nobody is charging but the queue has
+    // entries (e.g. after a crash), promote.
+    const stations = await ctx.db.query("chargingStations").collect();
+    const freeBay = stations.find((s) => s.status === "available");
+    if (freeBay) {
+      const queue = await getQueue(ctx, today);
+      if (queue.length > 0) {
+        await promoteNextInQueue(ctx, today, now);
+        actions.push("recovery-promote");
       }
     }
 
     return { actions, count: actions.length };
   },
 });
+
+/** Admin-facing aggregate used by the dashboard for escalation badges. */
+export const escalationCount = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const completed = await ctx.db
+      .query("bookings")
+      .withIndex("by_status", (q) => q.eq("status", "completed"))
+      .collect();
+    return completed.filter((b) => b.graceDeadline !== undefined && now > b.graceDeadline).length;
+  },
+});
+
+export const sweepArgs = v.object({});

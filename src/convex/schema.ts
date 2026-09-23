@@ -40,6 +40,10 @@ export const notificationTypeValidator = v.union(
   v.literal("reminder"),
   v.literal("cancelled"),
   v.literal("queue_update"),
+  v.literal("charging_started"),
+  v.literal("almost_done"),
+  v.literal("admin_escalation"),
+  v.literal("welcome"),
 );
 export type NotificationType = Infer<typeof notificationTypeValidator>;
 
@@ -68,6 +72,11 @@ const schema = defineSchema(
       isAnonymous: v.optional(v.boolean()), // is the user anonymous. do not remove
 
       role: v.optional(roleValidator), // role of the user. do not remove
+
+      // Driver profile (required at signup, editable in profile settings).
+      phone: v.optional(v.string()),
+      vehicleReg: v.optional(v.string()),
+      profileComplete: v.optional(v.boolean()),
     }).index("email", ["email"]), // index for the email. do not remove or modify
 
     chargingStations: defineTable({
@@ -95,6 +104,11 @@ const schema = defineSchema(
       releasedAt: v.optional(v.number()), // station handed back after completion
       createdAt: v.number(),
       updatedAt: v.number(),
+
+      // Driver-confirmed charging lifecycle.
+      turnAt: v.optional(v.number()), // when this driver was told it's their turn
+      readyNotifiedAt: v.optional(v.number()), // 10-min warning sent
+      escalationSentAt: v.optional(v.number()), // admin escalation after grace
     })
       .index("by_date", ["bookingDate"])
       .index("by_user", ["userId"])

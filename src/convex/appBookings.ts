@@ -3,7 +3,7 @@ import { query, mutation } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { requireUserId } from "./helpers";
 import { todayKey } from "./util";
-import { buildSlots, getQueue, notifyUser, promoteNextInQueue, type SlotInfo } from "./bookingCore";
+import { buildSlots, getQueue, notifyUser, promoteNextInQueue, releaseStation, type SlotInfo } from "./bookingCore";
 
 /** Slot grid + queue + stations + settings for the signed-in user's app view. */
 export const slots = query({
@@ -94,12 +94,36 @@ export const queue = query({
           position: i + 1,
           bookingId: b._id,
           name: user?.name ?? user?.email ?? "Driver",
-          isMe: false, // client compares with userId below
           userId: b.userId,
           slotStartTime: b.slotStartTime ?? null,
         };
       }),
     );
+  },
+});
+
+/** Day summary: slots remaining today + queue length, for the stats strip. */
+export const daySummary = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireUserId(ctx);
+    const dateKey = todayKey();
+    const slots = await buildSlots(ctx, dateKey);
+    const now = Date.now();
+    const upcoming = slots.filter((s) => s.status !== "past");
+    const remaining = upcoming.filter((s) => s.status === "available").length;
+    const totalRemaining = upcoming.reduce(
+      (acc, s) => acc + Math.max(0, s.capacity - s.booked),
+      0,
+    );
+    const q = await getQueue(ctx, dateKey);
+    return {
+      slotsRemaining: remaining,
+      baysRemaining: totalRemaining,
+      nextSlotStart:
+        upcoming.find((s) => s.status === "available")?.startTs ?? null,
+      queueLength: q.length,
+    };
   },
 });
 
@@ -128,7 +152,7 @@ export const joinQueue = mutation({
 
     const settingsRow = await ctx.db.query("businessSettings").first();
     const maxQueueSize = settingsRow?.maxQueueSize ?? 10;
-    const slotDuration = settingsRow?.slotDurationMinutes ?? 60;
+    const slotDuration = settingsRow?.slotDurationMinutes ?? 45;
 
     const q = await getQueue(ctx, dateKey);
     if (q.length >= maxQueueSize) {
@@ -146,7 +170,6 @@ export const joinQueue = mutation({
       createdAt: now,
       updatedAt: now,
     });
-    void slotDuration;
 
     await notifyUser(ctx, {
       userId,
@@ -154,8 +177,168 @@ export const joinQueue = mutation({
       type: "booking_confirmed",
       title: "Added to queue",
       message: `You're #${q.length + 1} in the queue for ${dateKey}. We'll notify you when it's your turn.`,
+      payload: { queuePosition: String(q.length + 1), when: dateKey },
     });
     return { bookingId, queuePosition: q.length + 1 };
+  },
+});
+
+/** Book a specific slot window — joins the queue if the window is full. */
+export const bookSlot = mutation({
+  args: { date: v.string(), slotStart: v.number() },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    const dateKey = args.date;
+    if (dateKey < todayKey()) throw new Error("You can't book a past day.");
+    const now = Date.now();
+
+    const existing = await ctx.db
+      .query("bookings")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    if (
+      existing.some(
+        (b) =>
+          b.bookingDate === dateKey &&
+          ["pending", "confirmed", "charging"].includes(b.status),
+      )
+    ) {
+      throw new Error("You already have an active booking for this day.");
+    }
+
+    const settingsRow = await ctx.db.query("businessSettings").first();
+    const duration = (settingsRow?.slotDurationMinutes ?? 45) * 60_000;
+    const stations = await ctx.db.query("chargingStations").collect();
+    const capacity = stations.filter((s) => s.status !== "maintenance").length;
+    if (capacity === 0) throw new Error("All bays are under maintenance.");
+
+    const dayBookings = await ctx.db
+      .query("bookings")
+      .withIndex("by_date", (q) => q.eq("bookingDate", dateKey))
+      .collect();
+    const overlapping = dayBookings.filter(
+      (b) =>
+        b.slotStartTime !== undefined &&
+        ["pending", "confirmed", "charging"].includes(b.status) &&
+        b.slotStartTime! < args.slotStart + duration &&
+        (b.slotEndTime ?? 0) > args.slotStart,
+    );
+
+    if (overlapping.length >= capacity) {
+      // Window full → enqueue instead of rejecting.
+      const q = await getQueue(ctx, dateKey);
+      const maxQueueSize = settingsRow?.maxQueueSize ?? 10;
+      if (q.length >= maxQueueSize) {
+        throw new Error(`The queue for this day is full (${maxQueueSize} max).`);
+      }
+      const bookingId: Id<"bookings"> = await ctx.db.insert("bookings", {
+        userId,
+        bookingDate: dateKey,
+        status: "confirmed",
+        isQueued: true,
+        queuePosition: q.length + 1,
+        createdAt: now,
+        updatedAt: now,
+      });
+      await notifyUser(ctx, {
+        userId,
+        bookingId,
+        type: "booking_confirmed",
+        title: "Added to queue",
+        message: `All bays were taken for that window — you're #${q.length + 1} in the queue for ${dateKey}.`,
+        payload: { queuePosition: String(q.length + 1), when: dateKey },
+      });
+      return { bookingId, isQueued: true, queuePosition: q.length + 1 };
+    }
+
+    // Direct booking: assign first free bay for this window.
+    const busyBays = new Set<Id<"chargingStations">>();
+    for (const b of overlapping) {
+      if (b.stationId) busyBays.add(b.stationId);
+    }
+    const freeBay = stations
+      .filter((s) => s.status !== "maintenance" && !busyBays.has(s._id))
+      .sort((a, b) => a.orderIndex - b.orderIndex)[0];
+
+    const bookingId: Id<"bookings"> = await ctx.db.insert("bookings", {
+      userId,
+      stationId: freeBay?._id,
+      bookingDate: dateKey,
+      slotStartTime: args.slotStart,
+      slotEndTime: args.slotStart + duration,
+      status: "confirmed",
+      isQueued: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    await notifyUser(ctx, {
+      userId,
+      bookingId,
+      type: "booking_confirmed",
+      title: "Booking confirmed",
+      message: `Your ${settingsRow?.slotDurationMinutes ?? 45}-minute charging slot on ${dateKey} is confirmed. You'll be notified when it's your turn.`,
+      payload: {
+        when: dateKey,
+        chargeMinutes: String(settingsRow?.slotDurationMinutes ?? 45),
+      },
+    });
+    return { bookingId, isQueued: false, queuePosition: null };
+  },
+});
+
+/** Driver confirms they've plugged in — starts the session timer. */
+export const startCharging = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await requireUserId(ctx);
+    const today = todayKey();
+    const now = Date.now();
+    const rows = await ctx.db
+      .query("bookings")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    const b = rows.find(
+      (x) =>
+        x.bookingDate === today &&
+        x.status === "confirmed" &&
+        !x.isQueued &&
+        x.stationId,
+    );
+    if (!b) throw new Error("No bay assigned to you yet — wait for your turn notification.");
+    if (b.chargingStartedAt) throw new Error("Your session has already started.");
+
+    const settingsRow = await ctx.db.query("businessSettings").first();
+    const sessionMs = (settingsRow?.slotDurationMinutes ?? 45) * 60_000;
+    const slotEndTime = now + sessionMs;
+
+    await ctx.db.patch(b._id, {
+      status: "charging",
+      chargingStartedAt: now,
+      slotStartTime: now,
+      slotEndTime,
+      reminded: true,
+      readyNotifiedAt: undefined,
+      updatedAt: now,
+    });
+    if (b.stationId) {
+      await ctx.db.patch(b.stationId, { status: "occupied" });
+    }
+
+    const station = b.stationId ? await ctx.db.get(b.stationId) : null;
+    await notifyUser(ctx, {
+      userId,
+      bookingId: b._id,
+      type: "charging_started",
+      title: "Charging started",
+      message: `Your session at ${station?.name ?? "the station"} has started. Ends around ${new Date(slotEndTime).toISOString().slice(11, 16)} UTC.`,
+      payload: {
+        station: station?.name ?? "",
+        endTime: new Date(slotEndTime).toISOString().slice(11, 16),
+        chargeMinutes: String(settingsRow?.slotDurationMinutes ?? 45),
+      },
+    });
+    return { ok: true, slotEndTime };
   },
 });
 
@@ -177,20 +360,16 @@ export const cancelMine = mutation({
     if (!active) throw new Error("You have no active booking today.");
     const now = Date.now();
     const wasCharging = active.status === "charging";
+    const hadBay = !active.isQueued && active.stationId;
+
     await ctx.db.patch(active._id, {
       status: "cancelled",
       isQueued: false,
       queuePosition: undefined,
       updatedAt: now,
     });
-    if (active.stationId) {
-      const station = await ctx.db.get(active.stationId);
-      if (station && station.currentBookingId === active._id) {
-        await ctx.db.patch(station._id, {
-          status: "available",
-          currentBookingId: undefined,
-        });
-      }
+    if (hadBay || wasCharging) {
+      await releaseStation(ctx, active, now);
     }
     await notifyUser(ctx, {
       userId: active.userId,
@@ -198,18 +377,23 @@ export const cancelMine = mutation({
       type: "cancelled",
       title: "Booking cancelled",
       message: `Your booking for ${active.bookingDate} has been cancelled.`,
+      payload: { when: active.bookingDate },
     });
-    if (wasCharging) await promoteNextInQueue(ctx, today, now);
+    // A queued driver can now be promoted into the freed bay.
+    if (hadBay || wasCharging) {
+      await promoteNextInQueue(ctx, today, now);
+    }
     return { ok: true };
   },
 });
 
-/** Mark "I've moved my vehicle" after being told the EV is fully charged. */
+/** Driver confirms "I've moved my EV" — frees the bay and advances the queue. */
 export const confirmMoved = mutation({
   args: {},
   handler: async (ctx) => {
     const userId = await requireUserId(ctx);
     const today = todayKey();
+    const now = Date.now();
     const rows = await ctx.db
       .query("bookings")
       .withIndex("by_user", (q) => q.eq("userId", userId))
@@ -218,24 +402,11 @@ export const confirmMoved = mutation({
       (x) =>
         x.bookingDate === today &&
         x.status === "completed" &&
-        x.graceDeadline !== undefined &&
-        Date.now() < x.graceDeadline,
+        x.graceDeadline !== undefined,
     );
-    if (!b) throw new Error("No recent fully-charged session to acknowledge.");
-    const now = Date.now();
-    if (b.stationId) {
-      const station = await ctx.db.get(b.stationId);
-      if (station && station.currentBookingId === b._id) {
-        await ctx.db.patch(station._id, {
-          status: "available",
-          currentBookingId: undefined,
-        });
-      }
-    }
-    await ctx.db.patch(b._id, {
-      releasedAt: now,
-      updatedAt: now,
-    });
+    if (!b) throw new Error("No recently completed session to acknowledge.");
+    await releaseStation(ctx, b, now);
+    await ctx.db.patch(b._id, { updatedAt: now });
     await promoteNextInQueue(ctx, today, now);
     return { ok: true };
   },

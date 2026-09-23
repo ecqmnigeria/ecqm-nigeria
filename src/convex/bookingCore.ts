@@ -72,7 +72,7 @@ export async function buildSlots(
 
 export async function notifyUser(
   ctx: MutationCtx,
-  args: {
+  notifyArgs: {
     userId: Id<"users">;
     bookingId?: Id<"bookings">;
     type:
@@ -81,18 +81,23 @@ export async function notifyUser(
       | "booking_confirmed"
       | "reminder"
       | "cancelled"
-      | "queue_update";
+      | "queue_update"
+      | "charging_started"
+      | "almost_done"
+      | "admin_escalation"
+      | "welcome";
     title: string;
     message: string;
+    payload?: Record<string, unknown>;
   },
 ) {
   await ctx.runMutation(internal.notifications.logNotification, {
-    userId: args.userId,
-    bookingId: args.bookingId,
-    notificationType: args.type,
-    title: args.title,
-    message: args.message,
-    payload: {},
+    userId: notifyArgs.userId,
+    bookingId: notifyArgs.bookingId,
+    notificationType: notifyArgs.type,
+    title: notifyArgs.title,
+    message: notifyArgs.message,
+    payload: notifyArgs.payload ?? {},
   });
 }
 
@@ -151,20 +156,18 @@ export async function promoteNextInQueue(
   if (!next) return false;
 
   const settings = await ensureSettings(ctx);
+  const sessionMs = settings.slotDurationMinutes * 60_000;
   const startTs = next.slotStartTime ?? now;
-  const endTs = Math.max(
-    next.slotEndTime ?? now,
-    now + settings.slotDurationMinutes * 60_000,
-  );
+  const endTs = Math.max(next.slotEndTime ?? now, now + sessionMs);
 
   await ctx.db.patch(next._id, {
     stationId: freeBay._id,
-    status: "charging",
+    status: "confirmed", // until driver confirms "I've started charging"
     isQueued: false,
     queuePosition: undefined,
     slotStartTime: startTs,
     slotEndTime: endTs,
-    chargingStartedAt: now,
+    turnAt: now,
     notifiedTurn: true,
     updatedAt: now,
   });
@@ -178,7 +181,8 @@ export async function promoteNextInQueue(
     bookingId: next._id,
     type: "your_turn",
     title: "It's your turn to charge!",
-    message: `It's your turn to charge! Please move your EV to ${freeBay.name} now.`,
+    message: `A bay is ready at ${freeBay.name}. Move your EV, plug in, then confirm "I've started charging" in Voltline.`,
+    payload: { station: freeBay.name, chargeMinutes: settings.slotDurationMinutes },
   });
 
   // Update remaining queue positions and notify each user of their new spot.

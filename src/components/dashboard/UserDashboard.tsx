@@ -5,10 +5,15 @@ import {
   BatteryCharging,
   BellRing,
   CalendarClock,
+  Car,
   CheckCircle2,
   Clock,
   ListOrdered,
+  LogIn,
   MapPin,
+  Phone,
+  Save,
+  User,
   Zap,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -16,6 +21,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { enablePushNotifications } from "@/lib/push";
 import {
   dateKeyOffset,
@@ -37,6 +44,7 @@ type Slot = {
 type MyToday = {
   _id: string;
   status: string;
+  bookingDate: string;
   isQueued: boolean;
   queuePosition: number | null;
   slotStartTime: number | null;
@@ -47,6 +55,31 @@ type MyToday = {
   stationName: string | null;
 } | null;
 
+type DaySummary = {
+  slotsRemaining: number;
+  baysRemaining: number;
+  nextSlotStart: number | null;
+  queueLength: number;
+} | null;
+
+type QueueRow = {
+  position: number;
+  bookingId: string;
+  name: string;
+  userId: string;
+};
+
+type BookingRow = {
+  _id: string;
+  bookingDate: string;
+  status: string;
+  isQueued: boolean;
+  queuePosition: number | null;
+  slotStartTime: number | null;
+  slotEndTime: number | null;
+  stationName: string | null;
+};
+
 const statusTone: Record<string, string> = {
   confirmed: "border-primary/40 bg-primary/10 text-primary",
   charging: "border-primary/60 bg-primary/20 text-primary",
@@ -56,34 +89,91 @@ const statusTone: Record<string, string> = {
 
 export function UserDashboard() {
   const client = useConvex();
+  const [tab, setTab] = useState("charge");
+
+  const profile = useQuery(api.profiles.myProfile);
+  const profileLoading = profile === undefined;
+
+  return (
+    <Tabs value={tab} onValueChange={setTab}>
+      <TabsList>
+        <TabsTrigger value="charge" className="gap-1.5">
+          <Zap className="size-4" /> Charge
+        </TabsTrigger>
+        <TabsTrigger value="bookings" className="gap-1.5">
+          <CalendarClock className="size-4" /> My bookings
+        </TabsTrigger>
+        <TabsTrigger value="profile" className="gap-1.5">
+          <User className="size-4" /> Profile
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent value="charge" className="mt-4">
+        {profileLoading ? (
+          <Skeleton className="h-64 w-full" />
+        ) : profile && !profile.profileComplete ? (
+          <ProfileForm
+            initial={{ name: profile.name, phone: profile.phone, vehicleReg: profile.vehicleReg }}
+            required
+          />
+        ) : (
+          <ChargePanel />
+        )}
+      </TabsContent>
+      <TabsContent value="bookings" className="mt-4">
+        <HistoryPanel />
+      </TabsContent>
+      <TabsContent value="profile" className="mt-4">
+        {profileLoading ? (
+          <Skeleton className="h-64 w-full" />
+        ) : profile ? (
+          <ProfileForm
+            initial={{ name: profile.name, phone: profile.phone, vehicleReg: profile.vehicleReg }}
+          />
+        ) : null}
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+/* ---------------- Charge tab ---------------- */
+
+function ChargePanel() {
+  const client = useConvex();
   const [dayOffset, setDayOffset] = useState(0);
   const dateKey = dateKeyOffset(dayOffset);
-  const now = useNow(15_000);
+  const now = useNow(10_000);
 
   const settings = useQuery(api.settings.getPublic);
   const slots = useQuery(api.appBookings.slots, { date: dateKey });
   const myToday = useQuery(api.appBookings.myToday) as MyToday | undefined;
-  const queue = useQuery(api.appBookings.queue, { date: dateKey });
-  const history = useQuery(api.appBookings.myBookings, { limit: 20 });  const mySubs = useQuery(api.notifications.mySubscriptions);
+  const summary = useQuery(api.appBookings.daySummary) as DaySummary | undefined;
+  const queue = useQuery(api.appBookings.queue, { date: dateKey }) as QueueRow[] | undefined;
+  const mySubs = useQuery(api.notifications.mySubscriptions);
 
-  const createBooking = useMutation(api.bookings.create);
+  const bookSlot = useMutation(api.appBookings.bookSlot);
   const joinQueue = useMutation(api.appBookings.joinQueue);
   const cancelMine = useMutation(api.appBookings.cancelMine);
-  const confirmMoved = useMutation(api.appBookings.confirmMoved);  const [pendingSlot, setPendingSlot] = useState<number | null>(null);  const pushOn = mySubs !== undefined && mySubs.length > 0;
+  const startCharging = useMutation(api.appBookings.startCharging);
+  const confirmMoved = useMutation(api.appBookings.confirmMoved);
+
+  const [pendingSlot, setPendingSlot] = useState<number | null>(null);
 
   const next7Days = useMemo(
     () => Array.from({ length: 7 }, (_, i) => dateKeyOffset(i)),
     [],
   );
 
+  const myQueuePos =
+    queue?.find((q) => q.bookingId === myToday?._id)?.position ?? myToday?.queuePosition ?? null;
+
   const handleBook = async (slotStart: number) => {
     setPendingSlot(slotStart);
     try {
-      const r = await createBooking({ date: dateKey, slotStart });
+      const r = await bookSlot({ date: dateKey, slotStart });
       if (r.isQueued) {
-        toast.success(`All bays busy for that window — you're #${r.queuePosition} in the queue.`);
+        toast.success(`Window full — you're #${r.queuePosition} in the queue.`);
       } else {
-        toast.success("Booking confirmed! See you at the station.");
+        toast.success("Slot booked! We'll tell you when to plug in.");
       }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Booking failed.");
@@ -110,91 +200,101 @@ export function UserDashboard() {
     }
   };
 
-  const handleConfirmMoved = async () => {
+  const handleStart = async () => {
+    try {
+      await startCharging({});
+      toast.success("Session started — have a good charge!");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't start.");
+    }
+  };
+
+  const handleMoved = async () => {
     try {
       await confirmMoved({});
-      toast.success("Thanks! The bay is now free for the next driver.");
+      toast.success("Thanks! The bay is free for the next driver.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't confirm.");
     }
-  };  const handleEnablePush = async () => {    const result = await enablePushNotifications(client);    if (result.ok) {      toast.success("Push notifications enabled.");    } else {      toast.error(result.reason);    }  };
+  };
+
+  const handleEnablePush = async () => {
+    const result = await enablePushNotifications(client);
+    if (result.ok) toast.success("Push notifications enabled.");
+    else toast.error(result.reason);
+  };
+
+  // Is my bay ready (turn confirmed, waiting for driver to start)?
+  const isMyTurn = myToday?.status === "confirmed" && !myToday.isQueued && myToday.stationName !== null && myToday.chargingStartedAt === null;
 
   return (
     <div className="space-y-6">
-      {/* Today status */}
+      {/* Day stats strip */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <StatCard
+          icon={<CalendarClock className="size-4" />}
+          label="Slots remaining today"
+          value={summary ? String(summary.slotsRemaining) : "…"}
+        />
+        <StatCard
+          icon={<ListOrdered className="size-4" />}
+          label="Drivers in queue"
+          value={summary ? String(summary.queueLength) : "…"}
+        />
+        <StatCard
+          icon={<Clock className="size-4" />}
+          label="Charge time per driver"
+          value={`${settings?.slotDurationMinutes ?? 45} min`}
+        />
+      </div>
+
+      {/* My session card */}
       <Card className="border-primary/25 bg-gradient-to-br from-card to-card/40">
         <CardHeader className="pb-3">
           <div className="flex items-start justify-between gap-4">
             <div>
               <CardTitle className="flex items-center gap-2 text-lg">
                 <BatteryCharging className="size-5 text-primary" />
-                Today at the station
+                My session today
               </CardTitle>
               <p className="mt-1 text-sm text-muted-foreground">
                 {settings
-                  ? `Open ${settings.openingTime}–${settings.closingTime} UTC · ${settings.slotDurationMinutes}-minute slots`
-                  : "Loading hours…"}
+                  ? `Station open ${settings.openingTime}–${settings.closingTime} UTC`
+                  : "Loading…"}
               </p>
-            </div>            <Button              variant={pushOn ? "outline" : "secondary"}              size="sm"              className="gap-2"              onClick={handleEnablePush}              disabled={pushOn}            >              <BellRing className="size-4" />              {pushOn ? "Notifications on" : "Enable notifications"}            </Button>
+            </div>
+            <Button
+              variant={mySubs && mySubs.length > 0 ? "outline" : "secondary"}
+              size="sm"
+              className="gap-2"
+              onClick={handleEnablePush}
+              disabled={mySubs !== undefined && mySubs.length > 0}
+            >
+              <BellRing className="size-4" />
+              {mySubs && mySubs.length > 0 ? "Notifications on" : "Enable notifications"}
+            </Button>
           </div>
         </CardHeader>
         <CardContent>
           {myToday === undefined ? (
-            <Skeleton className="h-20 w-full" />
+            <Skeleton className="h-24 w-full" />
           ) : myToday === null ? (
             <div className="flex items-center gap-3 rounded-lg border border-dashed border-border p-4">
               <CalendarClock className="size-5 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">
-                No booking today yet — pick a slot below or join the queue.
+                You have no booking today. Pick a slot below — every driver gets{" "}
+                {settings?.slotDurationMinutes ?? 45} minutes.
               </p>
             </div>
           ) : (
-            <div className="rounded-lg border border-border/70 bg-background/50 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <Badge className={statusTone[myToday.status] ?? ""}>
-                      {myToday.status === "charging"
-                        ? "Charging now"
-                        : myToday.isQueued
-                          ? `In queue · #${myToday.queuePosition}`
-                          : myToday.status}
-                    </Badge>
-                    {myToday.stationName && (
-                      <span className="flex items-center gap-1 text-sm text-muted-foreground">
-                        <MapPin className="size-3.5" />
-                        {myToday.stationName}
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    {myToday.status === "completed" && myToday.graceDeadline
-                      ? `Please move your vehicle — grace ends ${fmtTime(myToday.graceDeadline)}`
-                      : myToday.slotStartTime !== null
-                        ? `${fmtTime(myToday.slotStartTime)} → ${fmtTime(myToday.slotEndTime)}`
-                        : "Waiting for a free bay…"}
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  {myToday.status === "completed" && myToday.graceDeadline && (
-                    <Button size="sm" className="gap-2" onClick={handleConfirmMoved}>
-                      <CheckCircle2 className="size-4" />
-                      I've moved my EV
-                    </Button>
-                  )}
-                  <Button size="sm" variant="outline" onClick={handleCancel}>
-                    Cancel booking
-                  </Button>
-                </div>
-              </div>
-              {myToday.status === "charging" && myToday.slotEndTime && (
-                <div className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
-                  <Clock className="size-4 text-primary" />
-                  Session ends {fmtTime(myToday.slotEndTime)} (
-                  {fmtCountdown(myToday.slotEndTime, now)} left)
-                </div>
-              )}
-            </div>
+            <SessionCard
+              myToday={myToday}
+              myQueuePos={myQueuePos}
+              now={now}
+              onStart={handleStart}
+              onMoved={handleMoved}
+              onCancel={handleCancel}
+            />
           )}
         </CardContent>
       </Card>
@@ -216,9 +316,7 @@ export function UserDashboard() {
       {/* Slot grid */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">
-            Slots for {fmtDateKey(dateKey)}
-          </CardTitle>
+          <CardTitle className="text-base">Pick a slot · {fmtDateKey(dateKey)}</CardTitle>
         </CardHeader>
         <CardContent>
           {slots === undefined ? (
@@ -228,14 +326,13 @@ export function UserDashboard() {
               ))}
             </div>
           ) : slots.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No slots this day (check opening hours).
-            </p>
+            <p className="text-sm text-muted-foreground">No slots this day.</p>
           ) : (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
               {slots.map((s: Slot) => {
                 const disabled =
                   s.status !== "available" || pendingSlot !== null || (myToday !== null && dayOffset === 0);
+                const free = s.capacity - s.booked;
                 return (
                   <button
                     key={s.startTs}
@@ -253,7 +350,9 @@ export function UserDashboard() {
                         ? "Past"
                         : s.status === "maintenance"
                           ? "Maintenance"
-                          : `${s.capacity - s.booked} of ${s.capacity} free`}
+                          : free > 0
+                            ? `${free} bay${free > 1 ? "s" : ""} free`
+                            : "Full"}
                     </p>
                   </button>
                 );
@@ -265,89 +364,343 @@ export function UserDashboard() {
               You already have a booking today — cancel it above to rebook.
             </p>
           )}
+          {slots !== undefined && slots.every((s) => s.status === "full") && dayOffset === 0 && (
+            <Button
+              className="glow-lime-sm mt-4 gap-2"
+              onClick={handleJoinQueue}
+              disabled={myToday !== null}
+            >
+              <ListOrdered className="size-4" />
+              All full — join the queue
+            </Button>
+          )}
         </CardContent>
       </Card>
 
-      {/* Queue snapshot */}
+      {/* Queue */}
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between pb-3">
+        <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-base">
             <ListOrdered className="size-4 text-primary" />
             Queue · {fmtDateKey(dateKey)}
           </CardTitle>
-          <Button
-            size="sm"
-            variant="secondary"
-            className="gap-2"
-            onClick={handleJoinQueue}
-            disabled={myToday !== null && dayOffset === 0}
-          >
-            <Zap className="size-4" />
-            Join queue
-          </Button>
         </CardHeader>
         <CardContent>
           {queue === undefined ? (
             <Skeleton className="h-10 w-full" />
           ) : queue.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Nobody waiting — grab a slot!</p>
+            <p className="text-sm text-muted-foreground">Nobody waiting right now.</p>
           ) : (
             <ol className="space-y-1.5">
               {queue.map((q) => (
                 <li
                   key={q.bookingId}
-                  className="flex items-center gap-3 rounded-md border border-border/50 bg-background/40 px-3 py-2 text-sm"
+                  className={`flex items-center gap-3 rounded-md border px-3 py-2 text-sm ${
+                    q.bookingId === myToday?._id
+                      ? "border-primary/50 bg-primary/10"
+                      : "border-border/50 bg-background/40"
+                  }`}
                 >
                   <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary">
                     {q.position}
                   </span>
-                  <span className="truncate font-medium">{q.name}</span>
+                  <span className="truncate font-medium">
+                    {q.bookingId === myToday?._id ? "You" : q.name}
+                  </span>
                 </li>
-              ))}
+                ))}
             </ol>
           )}
         </CardContent>
       </Card>
-
-      {/* History */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Your bookings</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {history === undefined ? (
-            <Skeleton className="h-16 w-full" />
-          ) : history.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No bookings yet.</p>
-          ) : (
-            <div className="space-y-2">
-              {history.map((b) => (
-                <div
-                  key={b._id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/50 bg-background/40 px-3 py-2 text-sm"
-                >
-                  <div className="flex items-center gap-3">
-                    <Badge variant="outline" className={statusTone[b.status] ?? ""}>
-                      {b.status.replace(/_/g, " ")}
-                    </Badge>
-                    <span className="font-medium">{fmtDateKey(b.bookingDate)}</span>
-                    <span className="text-muted-foreground">
-                      {b.slotStartTime !== null
-                        ? `${fmtTime(b.slotStartTime)} → ${fmtTime(b.slotEndTime)}`
-                        : b.isQueued
-                          ? "queued"
-                          : ""}
-                    </span>
-                    {b.stationName && (
-                      <span className="text-muted-foreground">· {b.stationName}</span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
     </div>
+  );
+}
+
+function SessionCard({
+  myToday,
+  myQueuePos,
+  now,
+  onStart,
+  onMoved,
+  onCancel,
+}: {
+  myToday: NonNullable<MyToday>;
+  myQueuePos: number | null;
+  now: number;
+  onStart: () => void;
+  onMoved: () => void;
+  onCancel: () => void;
+}) {
+  // NOTE: status "completed" handling lives here via graceDeadline
+  const isCharging = myToday.status === "charging";
+  const awaitingStart =
+    myToday.status === "confirmed" && !myToday.isQueued && myToday.stationName !== null && myToday.chargingStartedAt === null;
+  const inQueue = myToday.isQueued;
+
+  return (
+    <div className="rounded-lg border border-border/70 bg-background/50 p-4">
+      {inQueue && (
+        <>
+          <div className="flex items-center gap-2">
+            <Badge className="border-primary/40 bg-primary/10 text-primary">In queue</Badge>
+            <span className="text-sm text-muted-foreground">for {myToday.bookingDate}</span>
+          </div>
+          <p className="mt-3 text-3xl font-bold text-primary">#{myQueuePos ?? "?"}</p>
+          <p className="text-sm text-muted-foreground">
+            We'll notify you in-app and by email the moment it's your turn.
+          </p>
+          <Button size="sm" variant="outline" className="mt-4" onClick={onCancel}>
+            Leave queue
+          </Button>
+        </>
+      )}
+
+      {awaitingStart && (
+        <>
+          <div className="flex items-center gap-2">
+            <Badge className="border-amber-500/40 bg-amber-500/10 text-amber-400">
+              Your turn
+            </Badge>
+            {myToday.stationName && (
+              <span className="flex items-center gap-1 text-sm text-muted-foreground">
+                <MapPin className="size-3.5" />
+                {myToday.stationName}
+              </span>
+            )}
+          </div>
+          <p className="mt-3 text-sm text-muted-foreground">
+            Your bay is ready. Plug in your EV, then confirm below to start your{" "}
+            {myToday.slotEndTime && myToday.slotStartTime
+              ? Math.round((myToday.slotEndTime - myToday.slotStartTime) / 60_000)
+              : 45}
+            -minute session timer.
+          </p>
+          <Button size="lg" className="glow-lime mt-4 gap-2" onClick={onStart}>
+            <LogIn className="size-5" />
+            I've started charging
+          </Button>
+          <Button size="sm" variant="ghost" className="ml-2" onClick={onCancel}>
+            Cancel
+          </Button>
+        </>
+      )}
+
+      {isCharging && myToday.slotEndTime && (
+        <>
+          <div className="flex items-center gap-2">
+            <Badge className="border-primary/50 bg-primary/15 text-primary">Charging now</Badge>
+            {myToday.stationName && (
+              <span className="flex items-center gap-1 text-sm text-muted-foreground">
+                <MapPin className="size-3.5" />
+                {myToday.stationName}
+              </span>
+            )}
+          </div>
+          <p className="mt-3 text-3xl font-bold">
+            {fmtCountdown(myToday.slotEndTime, now)}
+            <span className="ml-2 text-sm font-normal text-muted-foreground">remaining</span>
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Ends {fmtTime(myToday.slotEndTime)} · we'll warn you at 10 minutes left.
+          </p>
+          <Button size="sm" variant="outline" className="mt-4" onClick={onCancel}>
+            Cancel session
+          </Button>
+        </>
+      )}
+
+      {myToday.status === "completed" && myToday.graceDeadline && (
+        <>
+          <div className="flex items-center gap-2">
+            <Badge className="border-emerald-500/40 bg-emerald-500/10 text-emerald-400">
+              Fully charged
+            </Badge>
+            {myToday.stationName && (
+              <span className="flex items-center gap-1 text-sm text-muted-foreground">
+                <MapPin className="size-3.5" />
+                {myToday.stationName}
+              </span>
+            )}
+          </div>
+          <p className="mt-3 text-sm text-muted-foreground">
+            Please move your EV now — grace ends {fmtTime(myToday.graceDeadline)} (
+            {fmtCountdown(myToday.graceDeadline, now)} left). After that the operator is
+            alerted.
+          </p>
+          <Button size="lg" className="glow-lime mt-4 gap-2" onClick={onMoved}>
+            <CheckCircle2 className="size-5" />
+            I've moved my EV
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- Bookings tab ---------------- */
+
+function HistoryPanel() {
+  const history = useQuery(api.appBookings.myBookings, { limit: 30 }) as BookingRow[] | undefined;
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base">Booking history</CardTitle>
+      </CardHeader>
+      <CardContent>
+        {history === undefined ? (
+          <Skeleton className="h-24 w-full" />
+        ) : history.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No bookings yet.</p>
+        ) : (
+          <div className="space-y-2">
+            {history.map((b) => (
+              <div
+                key={b._id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/50 bg-background/40 px-3 py-2 text-sm"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="outline" className={statusTone[b.status] ?? ""}>
+                    {b.status.replace(/_/g, " ")}
+                  </Badge>
+                  <span className="font-medium">{fmtDateKey(b.bookingDate)}</span>
+                  <span className="text-muted-foreground">
+                    {b.slotStartTime !== null
+                      ? `${fmtTime(b.slotStartTime)} → ${fmtTime(b.slotEndTime)}`
+                      : b.isQueued
+                        ? "queued"
+                        : ""}
+                  </span>
+                  {b.stationName && (
+                    <span className="text-muted-foreground">· {b.stationName}</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/* ---------------- Profile ---------------- */
+
+function ProfileForm({
+  initial,
+  required = false,
+}: {
+  initial: { name: string; phone: string; vehicleReg: string };
+  required?: boolean;
+}) {
+  const profile = useQuery(api.profiles.myProfile);
+  const saveProfile = useMutation(api.profiles.saveProfile);
+  const [name, setName] = useState(initial.name);
+  const [phone, setPhone] = useState(initial.phone);
+  const [vehicleReg, setVehicleReg] = useState(initial.vehicleReg);
+  const [saving, setSaving] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await saveProfile({ name, phone, vehicleReg });
+      toast.success(
+        required ? "Profile saved — welcome to Voltline!" : "Profile updated.",
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Save failed.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card className="max-w-xl">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <User className="size-4 text-primary" />
+          {required ? "Complete your driver profile" : "Profile settings"}
+        </CardTitle>
+        {required && (
+          <p className="text-sm text-muted-foreground">
+            These details are required before booking. We use them to contact you about your
+            session and identify your vehicle at the station.
+          </p>
+        )}
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={submit} className="space-y-4">
+          <Field label="Full name">
+            <Input value={name} onChange={(e) => setName(e.target.value)} required minLength={2} />
+          </Field>
+          <Field label="Email (sign-in email, read-only)">
+            <Input value={profile?.email ?? ""} disabled />
+          </Field>
+          <Field label="Phone number">
+            <Input
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              required
+              type="tel"
+              placeholder="+44 7700 900123"
+            />
+          </Field>
+          <Field label="Vehicle registration">
+            <Input
+              value={vehicleReg}
+              onChange={(e) => setVehicleReg(e.target.value.toUpperCase())}
+              required
+              placeholder="AB12 CDE"
+            />
+          </Field>
+          <Button type="submit" className="glow-lime-sm gap-2" disabled={saving}>
+            <Save className="size-4" />
+            {saving ? "Saving…" : required ? "Save & continue" : "Save changes"}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+/* ---------------- Shared ---------------- */
+
+function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="space-y-1.5">
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function StatCard({
+  icon,
+  label,
+  value,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+}) {
+  return (
+    <Card className="border-border/60">
+      <CardContent className="flex items-center gap-3 p-4">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          {icon}
+        </span>
+        <div className="min-w-0">
+          <p className="text-xl font-bold leading-tight">{value}</p>
+          <p className="truncate text-xs text-muted-foreground">{label}</p>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

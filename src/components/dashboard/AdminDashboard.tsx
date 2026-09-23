@@ -43,6 +43,7 @@ type StationView = {
     _id: string;
     userName: string;
     status: string;
+    awaitingStart: boolean;
     slotStartTime: number | null;
     slotEndTime: number | null;
     chargingStartedAt: number | null;
@@ -144,6 +145,7 @@ function LiveOps({
         activeCount: number;
         completedToday: number;
         cancelledToday: number;
+        escalations: number;
       }
     | undefined;
   now: number;
@@ -173,7 +175,11 @@ function LiveOps({
             <StatCard label="Active sessions" value={String(overview.activeCount)} />
             <StatCard label="In queue" value={String(overview.queueLength)} />
             <StatCard label="Completed today" value={String(overview.completedToday)} />
-            <StatCard label="Cancelled today" value={String(overview.cancelledToday)} />
+            <StatCard
+              label="Overstay escalations"
+              value={String(overview.escalations ?? 0)}
+              tone={overview.escalations > 0 ? "text-destructive" : undefined}
+            />
           </>
         )}
       </div>
@@ -218,9 +224,13 @@ function LiveOps({
                     <div className="mt-2 text-sm">
                       <p className="font-medium">{s.booking.userName}</p>
                       <p className="text-xs text-muted-foreground">
-                        {s.booking.status === "charging"
-                          ? `Plugged in ${fmtTime(s.booking.chargingStartedAt)}`
-                          : `Slot ${fmtTime(s.booking.slotStartTime)} → ${fmtTime(s.booking.slotEndTime)}`}
+                        {s.booking.awaitingStart
+                          ? "Waiting for driver to plug in & confirm…"
+                          : s.booking.status === "charging"
+                            ? `Plugged in ${fmtTime(s.booking.chargingStartedAt)}`
+                            : s.booking.graceDeadline
+                              ? "Fully charged — awaiting move…"
+                              : `Slot ${fmtTime(s.booking.slotStartTime)} → ${fmtTime(s.booking.slotEndTime)}`}
                       </p>
                       {s.booking.graceDeadline && (
                         <p
@@ -663,11 +673,19 @@ function UsersPanel() {
   );
 }
 
-function StatCard({ label, value }: { label: string; value: string }) {
+function StatCard({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: string;
+  tone?: string;
+}) {
   return (
     <Card className="border-border/60">
       <CardContent className="p-4">
-        <p className="text-2xl font-bold text-primary">{value}</p>
+        <p className={`text-2xl font-bold ${tone ?? "text-primary"}`}>{value}</p>
         <p className="mt-0.5 text-xs text-muted-foreground">{label}</p>
       </CardContent>
     </Card>
