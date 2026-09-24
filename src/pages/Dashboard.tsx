@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
@@ -10,19 +10,38 @@ import { Badge } from "@/components/ui/badge";
 import { Loader2 } from "lucide-react";
 
 export default function Dashboard() {
-  const { user, isLoading } = useAuth();  const claimFirstAdmin = useMutation(api.roleBootstrap.claimFirstAdmin);  const ensureBootstrap = useMutation(api.roleBootstrap.ensureBootstrap);  // Bootstrap: first signed-in non-anonymous user becomes the operator/admin;  // settings row + default bays are provisioned on first load.  useEffect(() => {    if (!isLoading && user && !user.isAnonymous) {      claimFirstAdmin({}).catch(() => undefined);      ensureBootstrap({}).catch(() => undefined);    }  }, [isLoading, user, claimFirstAdmin, ensureBootstrap]);
+  const { user, isLoading } = useAuth();
+  const [tab, setTab] = useState("charge");
+  const claimFirstAdmin = useMutation(api.roleBootstrap.claimFirstAdmin);
+  const ensureBootstrap = useMutation(api.roleBootstrap.ensureBootstrap);
+
+  // Bootstrap: first signed-in non-anonymous user becomes the operator/admin;
+  // settings row + default bays are provisioned on first load.
+  useEffect(() => {
+    if (!isLoading && user && !user.isAnonymous) {
+      claimFirstAdmin({}).catch(() => undefined);
+      ensureBootstrap({}).catch(() => undefined);
+    }
+  }, [isLoading, user, claimFirstAdmin, ensureBootstrap]);
 
   const role = user?.role;
   const isAdmin = role === "admin";
   const bootstrapPending = !isLoading && user && !user.isAnonymous && role === undefined;
+  const displayName = user?.name?.trim() || user?.email || "";
+
+  const handleTabChange = (id: string) => setTab(id);
 
   return (
     <DashboardShell
       title={isAdmin ? "Voltline · Station control" : "Voltline · Charge booking"}
       subtitle={
         isAdmin
-          ? "Live bays, queue and analytics"
-          : "Reserve a slot or hold your place in line"
+          ? displayName
+            ? `${displayName} · Live bays, queue and analytics`
+            : "Live bays, queue and analytics"
+          : displayName
+            ? `Welcome back, ${displayName}`
+            : "Reserve a slot or hold your place in line"
       }
       actions={
         bootstrapPending ? (
@@ -35,6 +54,9 @@ export default function Dashboard() {
           </Badge>
         )
       }
+      activeTab={tab}
+      onTabChange={handleTabChange}
+      isAdmin={isAdmin}
     >
       {!user ? (
         <div className="space-y-4">
@@ -47,9 +69,9 @@ export default function Dashboard() {
           Preparing your workspace…
         </div>
       ) : isAdmin ? (
-        <AdminDashboard />
+        <AdminDashboard tab={tab} onTabChange={handleTabChange} />
       ) : (
-        <UserDashboard />
+        <UserDashboard tab={tab} onTabChange={handleTabChange} />
       )}
     </DashboardShell>
   );

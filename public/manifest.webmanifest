@@ -4,8 +4,8 @@
   "description": "Book, queue and charge your EV without the waiting-lot guesswork.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#101711",
-  "theme_color": "#101711",
+  "background_color": "#161309",
+  "theme_color": "#161309",
   "icons": [
     {
       "src": "/logo.svg",

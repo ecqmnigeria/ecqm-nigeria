@@ -45,7 +45,7 @@ const steps = [
   {
     step: "03",
     title: "Get pinged, move on",
-    body: "The moment your EV is full you're notified — move your vehicle inside the 15-minute grace window and the queue flows.",
+    body: "The moment your EV is full you're notified — move your vehicle inside the 10-minute grace window and the queue flows.",
   },
 ];
 

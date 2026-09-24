@@ -57,24 +57,37 @@ async function sendPush(
   }
 }
 
-/** Send a transactional email through the VLY integration (best-effort). */
+/**
+ * Send a transactional email through the VLY integration (best-effort).
+ * Failures are reported (not thrown) so admins can see why delivery failed.
+ */
 async function sendEmail(
   to: string,
   subject: string,
   html: string,
   text: string,
-): Promise<"sent" | "failed"> {
+): Promise<{ status: "sent" | "failed"; error?: string }> {
+  if (!process.env.VLY_INTEGRATION_KEY && !process.env.VLY_EMAIL_API_KEY && !process.env.VLY_API_KEY) {
+    return { status: "failed", error: "no VLY integration key configured" };
+  }
   try {
     const { vly } = await import("../lib/vly-integrations");
     const result = await vly.email.send({ to, subject, html, text });
-    return result.success ? "sent" : "failed";
-  } catch {
-    return "failed";
+    if (result.success) return { status: "sent" };
+    return {
+      status: "failed",
+      error: result.error ?? "provider rejected the message",
+    };
+  } catch (err) {
+    return {
+      status: "failed",
+      error: err instanceof Error ? err.message : "unknown email error",
+    };
   }
 }
 
-const LIME = "#a3e635";
-const INK = "#101711";
+const LIME = "#ffcc00";
+const INK = "#111111";
 
 /** Branded email shell for all Voltline notifications. */
 function emailShell(title: string, bodyHtml: string): string {
@@ -86,7 +99,7 @@ function emailShell(title: string, bodyHtml: string): string {
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
           <tr>
             <td style="background:${INK};padding:20px 28px;">
-              <span style="display:inline-block;width:34px;height:34px;line-height:34px;text-align:center;border-radius:8px;background:${LIME};color:${INK};font-size:18px;font-weight:800;">⚡</span>
+              <span style="display:inline-block;width:34px;height:34px;line-height:34px;text-align:center;border-radius:8px;background:${LIME};color:#000000;font-size:18px;font-weight:800;">⚡</span>
               <span style="color:#ffffff;font-size:16px;font-weight:700;margin-left:8px;vertical-align:middle;">Voltline</span>
             </td>
           </tr>
@@ -216,7 +229,7 @@ export const dispatch = internalAction({
     removeSubscription: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const results: { channel: string; status: string }[] = [];
+    const results: { channel: string; status: string; error?: string }[] = [];
 
     // Resolve VAPID keys: env override first, then self-provisioned DB keys.
     let pushKeys: { publicKey: string; privateKey: string } | null = null;
@@ -249,7 +262,17 @@ export const dispatch = internalAction({
 
     // 1. n8n workflow webhook (primary automation channel)
     const n8nOk = await callN8n(args.type, eventPayload);
-    results.push({ channel: "n8n", status: n8nOk ? "sent" : "skipped" });
+    results.push({
+      channel: "n8n",
+      status: n8nOk ? "sent" : "skipped",
+      ...(n8nOk
+        ? {}
+        : {
+            error: process.env.N8N_WEBHOOK_BASE_URL
+              ? "webhook call failed"
+              : "N8N_WEBHOOK_BASE_URL not set",
+          }),
+    });
 
     // 2. Web Push
     if (args.pushEnabled && args.pushSubscription) {
@@ -272,14 +295,14 @@ export const dispatch = internalAction({
           ? (args.payload as Record<string, unknown>)
           : {};
       const tpl = emailTemplate(args.type, args.title, args.message, extra);
-      const status = await sendEmail(args.email, tpl.subject, emailShell(tpl.subject, tpl.body), args.message);
-      results.push({ channel: "email", status });
+      const email = await sendEmail(args.email, tpl.subject, emailShell(tpl.subject, tpl.body), args.message);
+      results.push({ channel: "email", status: email.status, error: email.error });
     } else {
       results.push({ channel: "email", status: "skipped" });
     }
 
     const anySent = results.some((r) => r.status === "sent");
-    const allFailed = results.every((r) => r.status === "failed");
+    const allFailed = results.every((r) => r.status !== "sent");
     await ctx.runMutation(internal.notifications.updateLogStatus, {
       logId: args.logId,
       status: anySent ? "sent" : allFailed ? "failed" : "pending",

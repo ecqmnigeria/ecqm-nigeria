@@ -1,4 +1,4 @@
-import { Bell, LogOut, Zap } from "lucide-react";
+import { Bell, CalendarClock, Cog, LogOut, User, Zap } from "lucide-react";
 import { useNavigate } from "react-router";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -12,16 +12,36 @@ import {
 import { Badge } from "@/components/ui/badge";
 import type { ReactNode } from "react";
 
+/** Mobile tab bar entries mirror the in-page tab ids of both dashboards. */
+const USER_TABS = [
+  { id: "charge", label: "Charge", icon: Zap },
+  { id: "bookings", label: "Activity", icon: CalendarClock },
+  { id: "profile", label: "Profile", icon: User },
+] as const;
+
+const ADMIN_TABS = [
+  { id: "live", label: "Live", icon: Zap },
+  { id: "analytics", label: "Stats", icon: CalendarClock },
+  { id: "users", label: "People", icon: User },
+  { id: "settings", label: "Setup", icon: Cog },
+] as const;
+
 export function DashboardShell({
   title,
   subtitle,
   actions,
   children,
+  activeTab,
+  onTabChange,
+  isAdmin = false,
 }: {
   title: string;
   subtitle?: string;
   actions?: ReactNode;
   children: ReactNode;
+  activeTab?: string;
+  onTabChange?: (id: string) => void;
+  isAdmin?: boolean;
 }) {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
@@ -77,9 +97,35 @@ export function DashboardShell({
         </div>
       </header>
       <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">{children}</main>
-      <footer className="pb-6 text-center text-xs text-muted-foreground">
+      <footer className="pb-20 text-center text-xs text-muted-foreground sm:pb-6">
         Signed in{user?.email ? ` as ${user.email}` : ""}
       </footer>
+
+      {/* App-style bottom tab bar (mobile only) */}
+      {onTabChange && (
+        <nav
+          aria-label="Primary"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-border/60 bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
+        >
+          <div className={`grid ${isAdmin ? "grid-cols-4" : "grid-cols-3"}`}>
+            {(isAdmin ? ADMIN_TABS : USER_TABS).map((t) => {
+              const active = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => onTabChange(t.id)}
+                  className={`flex min-h-[56px] flex-col items-center justify-center gap-1 py-2 text-[11px] font-medium transition-colors ${
+                    active ? "text-primary" : "text-muted-foreground"
+                  }`}
+                >
+                  <t.icon className="size-5" strokeWidth={active ? 2.5 : 2} />
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

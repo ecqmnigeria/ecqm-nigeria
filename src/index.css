@@ -42,74 +42,74 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
-/* CHANGE VALUES FOR THEME — Voltline: deep graphite + electric lime */
+/* CHANGE VALUES FOR THEME — Voltline · MTN-inspired gold + ink + warm canvas */
 :root {
   --radius: 0.75rem;
-  --background: oklch(0.16 0.012 160);
-  --foreground: oklch(0.96 0.005 150);
-  --card: oklch(0.205 0.015 160);
-  --card-foreground: oklch(0.96 0.005 150);
-  --popover: oklch(0.205 0.015 160);
-  --popover-foreground: oklch(0.96 0.005 150);
-  --primary: oklch(0.87 0.23 130);
-  --primary-foreground: oklch(0.2 0.03 140);
-  --secondary: oklch(0.26 0.02 160);
-  --secondary-foreground: oklch(0.95 0.01 150);
-  --muted: oklch(0.25 0.015 160);
-  --muted-foreground: oklch(0.72 0.015 155);
-  --accent: oklch(0.28 0.025 160);
-  --accent-foreground: oklch(0.95 0.01 150);
-  --destructive: oklch(0.63 0.2 25);
-  --border: oklch(0.32 0.02 160);
-  --input: oklch(0.32 0.02 160);
-  --ring: oklch(0.87 0.23 130 / 55%);
-  --chart-1: oklch(0.87 0.23 130);
-  --chart-2: oklch(0.72 0.14 175);
-  --chart-3: oklch(0.55 0.12 220);
-  --chart-4: oklch(0.8 0.16 90);
-  --chart-5: oklch(0.65 0.19 25);
-  --sidebar: oklch(0.19 0.015 160);
-  --sidebar-foreground: oklch(0.96 0.005 150);
-  --sidebar-primary: oklch(0.87 0.23 130);
-  --sidebar-primary-foreground: oklch(0.2 0.03 140);
-  --sidebar-accent: oklch(0.28 0.025 160);
-  --sidebar-accent-foreground: oklch(0.95 0.01 150);
-  --sidebar-border: oklch(0.32 0.02 160);
-  --sidebar-ring: oklch(0.87 0.23 130 / 55%);
+  --background: #161309;
+  --foreground: #fffdf5;
+  --card: #242118;
+  --card-foreground: #fffdf5;
+  --popover: #302d24;
+  --popover-foreground: #fffdf5;
+  --primary: #ffcc00;
+  --primary-foreground: #000000;
+  --secondary: #302d24;
+  --secondary-foreground: #fffdf5;
+  --muted: #302d24;
+  --muted-foreground: #a6a49b;
+  --accent: #302d24;
+  --accent-foreground: #fffdf5;
+  --destructive: #e5484d;
+  --border: #3b3930;
+  --input: #3b3930;
+  --ring: #ffcc00;
+  --chart-1: #ffcc00;
+  --chart-2: #ad8b00;
+  --chart-3: #a6a49b;
+  --chart-4: #fffdf5;
+  --chart-5: #e5484d;
+  --sidebar: #242118;
+  --sidebar-foreground: #fffdf5;
+  --sidebar-primary: #ffcc00;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #302d24;
+  --sidebar-accent-foreground: #fffdf5;
+  --sidebar-border: #3b3930;
+  --sidebar-ring: #ffcc00;
 }
 
 .dark {
-  --background: oklch(0.16 0.012 160);
-  --foreground: oklch(0.96 0.005 150);
-  --card: oklch(0.205 0.015 160);
-  --card-foreground: oklch(0.96 0.005 150);
-  --popover: oklch(0.205 0.015 160);
-  --popover-foreground: oklch(0.96 0.005 150);
-  --primary: oklch(0.87 0.23 130);
-  --primary-foreground: oklch(0.2 0.03 140);
-  --secondary: oklch(0.26 0.02 160);
-  --secondary-foreground: oklch(0.95 0.01 150);
-  --muted: oklch(0.25 0.015 160);
-  --muted-foreground: oklch(0.72 0.015 155);
-  --accent: oklch(0.28 0.025 160);
-  --accent-foreground: oklch(0.95 0.01 150);
-  --destructive: oklch(0.63 0.2 25);
-  --border: oklch(0.32 0.02 160);
-  --input: oklch(0.32 0.02 160);
-  --ring: oklch(0.87 0.23 130 / 55%);
-  --chart-1: oklch(0.87 0.23 130);
-  --chart-2: oklch(0.72 0.14 175);
-  --chart-3: oklch(0.55 0.12 220);
-  --chart-4: oklch(0.8 0.16 90);
-  --chart-5: oklch(0.65 0.19 25);
-  --sidebar: oklch(0.19 0.015 160);
-  --sidebar-foreground: oklch(0.96 0.005 150);
-  --sidebar-primary: oklch(0.87 0.23 130);
-  --sidebar-primary-foreground: oklch(0.2 0.03 140);
-  --sidebar-accent: oklch(0.28 0.025 160);
-  --sidebar-accent-foreground: oklch(0.95 0.01 150);
-  --sidebar-border: oklch(0.32 0.02 160);
-  --sidebar-ring: oklch(0.87 0.23 130 / 55%);
+  --background: #161309;
+  --foreground: #fffdf5;
+  --card: #242118;
+  --card-foreground: #fffdf5;
+  --popover: #302d24;
+  --popover-foreground: #fffdf5;
+  --primary: #ffcc00;
+  --primary-foreground: #000000;
+  --secondary: #302d24;
+  --secondary-foreground: #fffdf5;
+  --muted: #302d24;
+  --muted-foreground: #a6a49b;
+  --accent: #302d24;
+  --accent-foreground: #fffdf5;
+  --destructive: #e5484d;
+  --border: #3b3930;
+  --input: #3b3930;
+  --ring: #ffcc00;
+  --chart-1: #ffcc00;
+  --chart-2: #ad8b00;
+  --chart-3: #a6a49b;
+  --chart-4: #fffdf5;
+  --chart-5: #e5484d;
+  --sidebar: #242118;
+  --sidebar-foreground: #fffdf5;
+  --sidebar-primary: #ffcc00;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #302d24;
+  --sidebar-accent-foreground: #fffdf5;
+  --sidebar-border: #3b3930;
+  --sidebar-ring: #ffcc00;
 }
 
 @layer base {
@@ -118,6 +118,10 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* Brand typeface: MTNBrighterSans when licensed/loaded, graceful system fallback. */
+    font-family:
+      "MTNBrighterSans", system-ui, -apple-system, BlinkMacSystemFont,
+      "Segoe UI", Roboto, sans-serif;
   }
   button:not([disabled]),
   [role="button"]:not([disabled]) {
@@ -125,25 +129,25 @@
   }
 }
 
-/* ---- Voltline theme utilities ---- */
+/* ---- Voltline brand utilities (gold glow, grid, pulse) ---- */
 @layer utilities {
   .glow-lime {
     box-shadow:
-      0 0 20px 2px oklch(0.87 0.23 130 / 35%),
-      0 0 60px 8px oklch(0.87 0.23 130 / 12%);
+      0 0 20px 2px rgba(255, 204, 0, 0.35),
+      0 0 60px 8px rgba(255, 204, 0, 0.12);
   }
   .glow-lime-sm {
-    box-shadow: 0 0 12px 1px oklch(0.87 0.23 130 / 30%);
+    box-shadow: 0 0 12px 1px rgba(255, 204, 0, 0.3);
   }
   .text-glow {
     text-shadow:
-      0 0 18px oklch(0.87 0.23 130 / 55%),
-      0 0 60px oklch(0.87 0.23 130 / 25%);
+      0 0 18px rgba(255, 204, 0, 0.55),
+      0 0 60px rgba(255, 204, 0, 0.25);
   }
   .grid-bg {
     background-image:
-      linear-gradient(oklch(0.87 0.23 130 / 6%) 1px, transparent 1px),
-      linear-gradient(90deg, oklch(0.87 0.23 130 / 6%) 1px, transparent 1px);
+      linear-gradient(rgba(255, 204, 0, 0.06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 204, 0, 0.06) 1px, transparent 1px);
     background-size: 44px 44px;
   }
   .pulse-dot {

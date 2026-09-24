@@ -2,7 +2,8 @@ import { v } from "convex/values";
 import { query, mutation } from "./_generated/server";
 import { requireAdminId } from "./helpers";
 import { todayKey, fmtTime } from "./util";
-import { getQueue, notifyUser, promoteNextInQueue } from "./bookingCore";
+import { getQueue, notifyUser, promoteNextInQueue, releaseStation } from "./bookingCore";
+import { GRACE_PERIOD_MINUTES } from "./util";
 
 /** All bookings for a day (admin), with user + station names. */
 export const dayBookings = query({
@@ -183,7 +184,7 @@ export const adminMarkCharged = mutation({
       status: "completed",
       completedAt: now,
       notifiedFullyCharged: true,
-      graceDeadline: now + 15 * 60_000,
+      graceDeadline: now + GRACE_PERIOD_MINUTES * 60_000,
       updatedAt: now,
     });
     await ctx.db.patch(station._id, {
@@ -195,10 +196,39 @@ export const adminMarkCharged = mutation({
       bookingId: booking._id,
       type: "fully_charged",
       title: "Your EV is fully charged!",
-      message: `Your EV is fully charged! Please move your vehicle from ${station.name} within 15 minutes.`,
+      message: `Your EV is fully charged! Please move your vehicle from ${station.name} within ${GRACE_PERIOD_MINUTES} minutes.`,
+      payload: {
+        station: station.name,
+        graceMinutes: GRACE_PERIOD_MINUTES,
+      },
     });
     await promoteNextInQueue(ctx, booking.bookingDate, now);
-    return { ok: true, graceDeadline: now + 15 * 60_000 };
+    return { ok: true, graceDeadline: now + GRACE_PERIOD_MINUTES * 60_000 };
+  },
+});
+
+/**
+ * Admin: clear an escalated bay (driver never moved their EV). Frees the bay
+ * so the queue can advance — does not alter booking history beyond the
+ * released timestamp.
+ */
+export const adminClearBay = mutation({
+  args: { bookingId: v.id("bookings") },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
+    const booking = await ctx.db.get(args.bookingId);
+    if (!booking) throw new Error("Booking not found.");
+    if (booking.stationId === undefined) {
+      throw new Error("This booking has no bay to clear.");
+    }
+    const now = Date.now();
+    await releaseStation(ctx, booking, now);
+    await ctx.db.patch(booking._id, {
+      escalationSentAt: booking.escalationSentAt ?? now,
+      updatedAt: now,
+    });
+    await promoteNextInQueue(ctx, booking.bookingDate, now);
+    return { ok: true };
   },
 });
 

@@ -58,7 +58,9 @@ type MyToday = {
 
 type DaySummary = {
   slotsRemaining: number;
-  baysRemaining: number;
+  slotsTotal: number;
+  fullWindows: number;
+  allFull: boolean;
   nextSlotStart: number | null;
   queueLength: number;
 } | null;
@@ -88,16 +90,24 @@ const statusTone: Record<string, string> = {
   cancelled: "border-destructive/40 bg-destructive/10 text-destructive",
 };
 
-export function UserDashboard() {
+export function UserDashboard({
+  tab: controlledTab,
+  onTabChange,
+}: {
+  tab?: string;
+  onTabChange?: (id: string) => void;
+} = {}) {
   const client = useConvex();
-  const [tab, setTab] = useState("charge");
+  const [internalTab, setInternalTab] = useState("charge");
+  const tab = controlledTab ?? internalTab;
+  const setTab = onTabChange ?? setInternalTab;
 
   const profile = useQuery(api.profiles.myProfile);
   const profileLoading = profile === undefined;
 
   return (
     <Tabs value={tab} onValueChange={setTab}>
-      <TabsList>
+      <TabsList className="hidden sm:inline-flex">
         <TabsTrigger value="charge" className="gap-1.5">
           <Zap className="size-4" /> Charge
         </TabsTrigger>
@@ -234,8 +244,20 @@ function ChargePanel() {
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard
           icon={<CalendarClock className="size-4" />}
-          label="Slots remaining today"
-          value={summary ? String(summary.slotsRemaining) : "…"}
+          label={
+            summary?.allFull
+              ? "All slots fully booked"
+              : "Slots remaining today"
+          }
+          value={
+            summary
+              ? summary.allFull
+                ? "Full"
+                : `${summary.slotsRemaining}${
+                    summary.slotsTotal ? ` / ${summary.slotsTotal}` : ""
+                  }`
+              : "…"
+          }
         />
         <StatCard
           icon={<ListOrdered className="size-4" />}
@@ -366,9 +388,13 @@ function ChargePanel() {
             </p>
           )}
           {slots !== undefined &&
+            slots.length > 0 &&
             slots.every(
-              (s: { status: string }) => s.status === "full",
+              (s: { status: string }) =>
+                s.status === "full" || s.status === "past" || s.status === "maintenance",
             ) &&
+            (slots.some((s: { status: string }) => s.status === "full") ||
+              dayOffset > 0) &&
             dayOffset === 0 && (
             <Button
               className="glow-lime-sm mt-4 gap-2"

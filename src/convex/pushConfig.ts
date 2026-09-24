@@ -28,7 +28,13 @@ export const channelStatus = query({
         process.env.VAPID_PUBLIC_KEY ||
           (dbKeys?.publicKey && dbKeys?.privateKey),
       ),
-      email: Boolean(process.env.VLY_EMAIL_API_KEY ?? process.env.VLY_API_KEY),
+      // The VLY integration gateway reads VLY_INTEGRATION_KEY (auto-injected
+      // per integrations.md). Legacy/optional alternates are still honoured.
+      email: Boolean(
+        process.env.VLY_INTEGRATION_KEY ??
+          process.env.VLY_EMAIL_API_KEY ??
+          process.env.VLY_API_KEY,
+      ),
     };
   },
 });

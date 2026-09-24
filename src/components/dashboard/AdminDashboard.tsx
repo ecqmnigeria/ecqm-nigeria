@@ -9,6 +9,7 @@ import {
   Cog,
   Forward,
   Play,
+  Undo2,
   Users,
   Zap,
 } from "lucide-react";
@@ -63,6 +64,8 @@ type DayBooking = {
   slotStartTime: number | null;
   slotEndTime: number | null;
   stationName: string | null;
+  graceDeadline?: number | null;
+  overdue?: boolean;
 };
 
 type Analytics = {
@@ -96,8 +99,25 @@ type AppUserRow = {
   totalBookings: number;
 };
 
-export function AdminDashboard() {
-  const [tab, setTab] = useState("live");
+type DeliveryDetail = { channel: string; status: string; error?: string };
+type NotificationLogRow = {
+  _id: string;
+  notificationType: string;
+  status: string;
+  payload: unknown;
+  createdAt: number;
+};
+
+export function AdminDashboard({
+  tab: controlledTab,
+  onTabChange,
+}: {
+  tab?: string;
+  onTabChange?: (id: string) => void;
+} = {}) {
+  const [internalTab, setInternalTab] = useState("live");
+  const tab = controlledTab ?? internalTab;
+  const setTab = onTabChange ?? setInternalTab;
   const now = useNow(15_000);
 
   const overview = useQuery(api.adminBookings.overview);
@@ -106,7 +126,7 @@ export function AdminDashboard() {
   return (
     <div className="space-y-6">
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
+        <TabsList className="hidden sm:inline-flex">
           <TabsTrigger value="live" className="gap-1.5">
             <Activity className="size-4" /> Live ops
           </TabsTrigger>
@@ -168,6 +188,7 @@ function LiveOps({
   const forceStart = useMutation(api.adminBookings.adminForceStart);
   const prioritize = useMutation(api.adminBookings.adminPrioritize);
   const adminCancel = useMutation(api.adminBookings.adminCancel);
+  const clearBay = useMutation(api.adminBookings.adminClearBay);
 
   const run = (fn: () => Promise<unknown>, okMsg: string) =>
     fn()
@@ -267,6 +288,22 @@ function LiveOps({
                         >
                           <Zap className="size-3.5" />
                           Mark fully charged
+                        </Button>
+                      )}
+                      {s.booking.status === "completed" && s.booking.graceDeadline && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="mt-3 gap-1.5"
+                          onClick={() =>
+                            run(
+                              () => clearBay({ bookingId: s.booking!._id as Id<"bookings"> }),
+                              `${s.name} cleared — next driver notified.`,
+                            )
+                          }
+                        >
+                          <Undo2 className="size-3.5" />
+                          Clear bay (EV moved)
                         </Button>
                       )}
                     </div>
@@ -610,6 +647,9 @@ function UsersPanel() {
 function PushDeliveryPanel() {
   const status = useQuery(api.pushConfig.channelStatus);
   const ensureKeys = useAction(api.vapidAdmin.ensureKeys);
+  const recent = useQuery(api.notifications.allHistory, { limit: 12 }) as
+    | NotificationLogRow[]
+    | undefined;
   const [working, setWorking] = useState(false);
 
   const provision = async () => {
@@ -649,6 +689,12 @@ function PushDeliveryPanel() {
     },
   ] as const;
 
+  const deliveryOf = (p: unknown): DeliveryDetail[] => {
+    if (typeof p !== "object" || p === null) return [];
+    const d = (p as { delivery?: unknown }).delivery;
+    return Array.isArray(d) ? (d as DeliveryDetail[]) : [];
+  };
+
   return (
     <Card className="max-w-2xl">
       <CardHeader className="pb-3">
@@ -686,6 +732,72 @@ function PushDeliveryPanel() {
             automation workflows.
           </p>
         )}
+
+        {/* Per-event delivery diagnostics */}
+        <div className="border-t border-border/60 pt-3">
+          <p className="text-xs font-semibold text-muted-foreground">
+            Recent deliveries
+          </p>
+          {recent === undefined ? (
+            <Skeleton className="mt-2 h-16 w-full" />
+          ) : recent.length === 0 ? (
+            <p className="mt-2 text-xs text-muted-foreground">
+              No notifications sent yet.
+            </p>
+          ) : (
+            <div className="mt-2 max-h-72 space-y-1.5 overflow-y-auto pr-1">
+              {recent.map((n) => {
+                const delivery = deliveryOf(n.payload);
+                const emailRow = delivery.find((d) => d.channel === "email");
+                const emailFailed = emailRow && emailRow.status !== "sent";
+                return (
+                  <div
+                    key={n._id}
+                    className="rounded-md border border-border/50 bg-background/40 px-3 py-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-medium">
+                        {n.notificationType.replace(/_/g, " ")}
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className={
+                          n.status === "sent"
+                            ? "shrink-0 border-emerald-500/40 text-emerald-400"
+                            : n.status === "failed"
+                              ? "shrink-0 border-destructive/40 text-destructive"
+                              : "shrink-0 text-muted-foreground"
+                        }
+                      >
+                        {n.status}
+                      </Badge>
+                    </div>
+                    {delivery.length > 0 && (
+                      <p className="mt-1 text-muted-foreground">
+                        {delivery
+                          .map(
+                            (d) =>
+                              `${d.channel}: ${d.status}${
+                                d.status !== "sent" && d.error
+                                  ? ` (${d.error})`
+                                  : ""
+                              }`,
+                          )
+                          .join(" · ")}
+                      </p>
+                    )}
+                    {emailFailed && (
+                      <p className="mt-1 text-destructive">
+                        Email failed — check the VLY integration key in the Keys
+                        tab.
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </CardContent>
     </Card>
   );

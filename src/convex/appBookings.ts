@@ -111,15 +111,25 @@ export const daySummary = query({
     const slots = await buildSlots(ctx, dateKey);
     const now = Date.now();
     const upcoming = slots.filter((s) => s.status !== "past");
-    const remaining = upcoming.filter((s) => s.status === "available").length;
-    const totalRemaining = upcoming.reduce(
+
+    // Free bay-slots across the whole day: decrements with every booking,
+    // regardless of how many bays exist — so the stat moves for everyone.
+    const freeBaySlots = upcoming.reduce(
       (acc, s) => acc + Math.max(0, s.capacity - s.booked),
       0,
     );
+    // A window is full when every bay for it is taken.
+    const fullWindows = upcoming.filter((s) => s.status === "full").length;
+    const allFull =
+      upcoming.length > 0 &&
+      upcoming.every((s) => s.status === "full" || s.status === "maintenance");
+
     const q = await getQueue(ctx, dateKey);
     return {
-      slotsRemaining: remaining,
-      baysRemaining: totalRemaining,
+      slotsRemaining: freeBaySlots,
+      slotsTotal: freeBaySlots + upcoming.reduce((acc, s) => acc + s.booked, 0),
+      fullWindows,
+      allFull,
       nextSlotStart:
         upcoming.find((s) => s.status === "available")?.startTs ?? null,
       queueLength: q.length,
