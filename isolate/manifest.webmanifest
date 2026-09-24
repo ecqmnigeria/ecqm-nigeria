@@ -1,0 +1,17 @@
+{
+  "name": "Voltline — EV Charging Queue",
+  "short_name": "Voltline",
+  "description": "Book, queue and charge your EV without the waiting-lot guesswork.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#161309",
+  "theme_color": "#161309",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
