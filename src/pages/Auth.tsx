@@ -17,7 +17,7 @@ import {
 import { useAuth } from "@/hooks/use-auth";
 import logo from "@/assets/logo.svg";
 import { ArrowRight, Loader2, Mail, UserX, Zap } from "lucide-react";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
 interface AuthProps {
@@ -47,11 +47,23 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The ConvexAuthProvider persists the session tokens in localStorage BEFORE
+  // signIn() resolves. This effect therefore fires during the very same
+  // React commit in which signIn()'s promise settles — if we also navigate()
+  // in the submit handler, both navigations happen in one commit and React
+  // Router keeps whichever mounted last. With StrictMode double-invocation
+  // the effect frequently wins, so the router never leaves /auth even though
+  // the user is fully authenticated, and RequireAuth then loops back here.
+  // Redirect ONLY here; submit handlers just flip step/settle loading.
+  const redirectRef = useRef(redirect);
+  useEffect(() => {
+    redirectRef.current = redirect;
+  }, [redirect]);
   useEffect(() => {
     if (!authLoading && isAuthenticated) {
-      navigate(redirect);
+      navigate(redirectRef.current, { replace: true });
     }
-  }, [authLoading, isAuthenticated, navigate, redirect]);
+  }, [authLoading, isAuthenticated, navigate]);
   const handleEmailSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setIsLoading(true);
@@ -79,10 +91,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     try {
       const formData = new FormData(event.currentTarget);
       await signIn("email-otp", formData);
-
-      console.log("signed in");
-
-      navigate(redirect);
+      // Redirect is driven by the isAuthenticated effect above — navigating
+      // here too races it and can strand the user on /auth mid-commit.
     } catch (error) {
       console.error("OTP verification error:", error);
 
@@ -97,14 +107,13 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setIsLoading(true);
     setError(null);
     try {
-      console.log("Attempting anonymous sign in...");
       await signIn("anonymous");
-      console.log("Anonymous sign in successful");
-      navigate(redirect);
+      // Redirect is driven by the isAuthenticated effect above.
     } catch (error) {
       console.error("Guest login error:", error);
-      console.error("Error details:", JSON.stringify(error, null, 2));
-      setError(`Failed to sign in as guest: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      setError(
+        `Failed to sign in as guest: ${error instanceof Error ? error.message : "Unknown error"}`,
+      );
       setIsLoading(false);
     }
   };

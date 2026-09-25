@@ -26,7 +26,12 @@ export default function Dashboard() {
 
   const role = user?.role;
   const isAdmin = role === "admin";
-  const bootstrapPending = !isLoading && user && !user.isAnonymous && role === undefined;
+  // First-run provisioning is in flight; show it as a badge but never block
+  // the dashboards on it. If the bootstrap mutation errors (caught below), a
+  // role-less user just sees the user dashboard with a "member" badge instead
+  // of hanging on "Preparing your workspace…" forever.
+  const bootstrapPending =
+    !isLoading && user && !user.isAnonymous && role === undefined;
   const displayName = user?.name?.trim() || user?.email || "";
 
   const handleTabChange = (id: string) => setTab(id);
@@ -62,11 +67,6 @@ export default function Dashboard() {
         <div className="space-y-4">
           <Skeleton className="h-24 w-full" />
           <Skeleton className="h-64 w-full" />
-        </div>
-      ) : bootstrapPending ? (
-        <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
-          Preparing your workspace…
         </div>
       ) : isAdmin ? (
         <AdminDashboard tab={tab} onTabChange={handleTabChange} />
