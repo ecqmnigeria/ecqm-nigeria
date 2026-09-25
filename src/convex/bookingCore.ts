@@ -88,6 +88,7 @@ export async function notifyUser(
       | "charging_started"
       | "almost_done"
       | "admin_escalation"
+      | "driver_escalation"
       | "welcome";
     title: string;
     message: string;

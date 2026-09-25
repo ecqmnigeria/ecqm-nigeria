@@ -43,6 +43,7 @@ export const notificationTypeValidator = v.union(
   v.literal("charging_started"),
   v.literal("almost_done"),
   v.literal("admin_escalation"),
+  v.literal("driver_escalation"),
   v.literal("welcome"),
 );
 export type NotificationType = Infer<typeof notificationTypeValidator>;

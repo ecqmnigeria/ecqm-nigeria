@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Urgent: Move Your Vehicle - MTN EV Charging</title>
+
+<style>
+  @font-face {
+    font-family: 'MTN Brighter Sans';
+    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Regular.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: 'MTN Brighter Sans';
+    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Bold.woff2') format('woff2');
+    font-weight: 700;
+    font-style: normal;
+  }
+
+  body, table, td, a {
+    -webkit-text-size-adjust: 100%;
+    -ms-text-size-adjust: 100%;
+  }
+  table, td {
+    mso-table-lspace: 0pt;
+    mso-table-rspace: 0pt;
+  }
+  img {
+    -ms-interpolation-mode: bicubic;
+    border: 0;
+    height: auto;
+    line-height: 100%;
+    outline: none;
+    text-decoration: none;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    width: 100% !important;
+    background-color: #f4f5f7;
+    font-family: 'MTN Brighter Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  .email-wrapper {
+    width: 100%;
+    background-color: #f4f5f7;
+    padding: 40px 0;
+  }
+
+  .email-container {
+    max-width: 600px;
+    margin: 0 auto;
+    background-color: #ffffff;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);
+  }
+
+  /* Urgency indicator strip */
+  .urgency-strip {
+    background-color: #E63946;
+    height: 5px;
+    width: 100%;
+  }
+
+  /* Header */
+  .header {
+    background-color: #000000;
+    padding: 28px 40px 20px;
+    text-align: center;
+  }
+
+  .logo-mark {
+    display: inline-block;
+    margin-bottom: 8px;
+  }
+
+  .header-tagline {
+    color: #FFCC00;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    margin: 4px 0 0;
+  }
+
+  /* Alert Banner - MTN black/yellow with red accent */
+  .alert-banner {
+    background-color: #000000;
+    padding: 34px 40px;
+    text-align: center;
+    position: relative;
+  }
+
+  .urgent-tag {
+    display: inline-flex;
+    align-items: center;
+    background-color: #E63946;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    padding: 6px 16px;
+    border-radius: 20px;
+    margin-bottom: 18px;
+  }
+
+  .urgent-tag .pulse-dot {
+    width: 6px;
+    height: 6px;
+    background-color: #ffffff;
+    border-radius: 50%;
+    display: inline-block;
+    margin-right: 8px;
+  }
+
+  .alert-icon {
+    width: 68px;
+    height: 68px;
+    background-color: #FFCC00;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 18px;
+    position: relative;
+    box-shadow: 0 0 0 6px rgba(255, 204, 0, 0.15);
+  }
+
+  .alert-icon span {
+    font-size: 30px;
+    line-height: 68px;
+  }
+
+  .alert-icon .badge-dot {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    width: 20px;
+    height: 20px;
+    background-color: #E63946;
+    border: 3px solid #000000;
+    border-radius: 50%;
+  }
+
+  .alert-title {
+    color: #ffffff;
+    font-size: 22px;
+    font-weight: 700;
+    margin: 0;
+    line-height: 1.3;
+  }
+
+  /* Body Content */
+  .content {
+    padding: 40px;
+  }
+
+  .greeting {
+    font-size: 16px;
+    color: #1a1a1a;
+    margin: 0 0 8px;
+    font-weight: 700;
+  }
+
+  .main-message {
+    font-size: 15px;
+    color: #2c2c2c;
+    line-height: 1.7;
+    margin: 0 0 28px;
+  }
+
+  .main-message strong {
+    color: #000000;
+    background-color: #FFF3CD;
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+
+  /* Waiting Notice Card - MTN yellow tint with red accent icon */
+  .waiting-card {
+    background-color: #FFFBEA;
+    border: 1px solid #FFE580;
+    border-left: 4px solid #E63946;
+    border-radius: 10px;
+    padding: 22px 24px;
+    margin-bottom: 28px;
+    display: table;
+    width: 100%;
+  }
+
+  .waiting-icon-cell {
+    display: table-cell;
+    width: 48px;
+    vertical-align: middle;
+  }
+
+  .waiting-icon {
+    width: 40px;
+    height: 40px;
+    background-color: #000000;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .waiting-icon span {
+    font-size: 18px;
+    line-height: 40px;
+  }
+
+  .waiting-text-cell {
+    display: table-cell;
+    vertical-align: middle;
+    padding-left: 16px;
+  }
+
+  .waiting-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #1a1a1a;
+    margin: 0 0 2px;
+  }
+
+  .waiting-subtext {
+    font-size: 13px;
+    color: #5f6368;
+    margin: 0;
+  }
+
+  /* CTA Button - MTN brand colors */
+  .cta-container {
+    text-align: center;
+    margin-bottom: 12px;
+  }
+
+  .cta-button {
+    display: inline-block;
+    background-color: #FFCC00;
+    color: #000000 !important;
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 15px;
+    padding: 16px 44px;
+    border-radius: 50px;
+    letter-spacing: 0.3px;
+    box-shadow: 0 4px 14px rgba(255, 204, 0, 0.4);
+  }
+
+  .cta-subtext {
+    text-align: center;
+    font-size: 12px;
+    color: #E63946;
+    font-weight: 700;
+    margin: 16px 0 0;
+  }
+
+  /* Footer */
+  .footer {
+    background-color: #fafafa;
+    padding: 32px 40px;
+    text-align: center;
+    border-top: 1px solid #eeeeee;
+  }
+
+  .footer-thanks {
+    font-size: 14px;
+    color: #5f6368;
+    margin: 0 0 4px;
+  }
+
+  .footer-team {
+    font-size: 14px;
+    font-weight: 700;
+    color: #000000;
+    margin: 0 0 20px;
+  }
+
+  .footer-links {
+    margin: 0 0 16px;
+  }
+
+  .footer-links a {
+    color: #8a8f98;
+    text-decoration: none;
+    font-size: 12px;
+    margin: 0 8px;
+  }
+
+  .footer-copyright {
+    font-size: 11px;
+    color: #b0b3b8;
+    margin: 0;
+  }
+
+  @media only screen and (max-width: 600px) {
+    .email-wrapper { padding: 0; }
+    .email-container { border-radius: 0; }
+    .header, .alert-banner, .content, .footer {
+      padding-left: 24px !important;
+      padding-right: 24px !important;
+    }
+    .waiting-card { display: block; }
+    .waiting-icon-cell, .waiting-text-cell { display: block; padding: 0; }
+    .waiting-text-cell { margin-top: 12px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="email-wrapper">
+  <div class="email-container">
+
+    <!-- Urgency Strip -->
+    <div class="urgency-strip"></div>
+
+    <!-- Header -->
+    <div class="header">
+      <!--
+        ⚠️ Replace with official MTN logo:
+        <img src="https://your-cdn.com/assets/mtn-logo.png" width="80" alt="MTN Nigeria" style="display:block; margin:0 auto;" />
+      -->
+      <table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td class="logo-mark">
+            <svg width="56" height="56" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="50" cy="50" r="48" fill="#FFCC00"/>
+              <text x="50" y="60"
+                    font-family="'MTN Brighter Sans', Arial, sans-serif"
+                    font-size="22"
+                    font-weight="700"
+                    fill="#000000"
+                    text-anchor="middle">MTN</text>
+            </svg>
+          </td>
+        </tr>
+      </table>
+      <p class="header-tagline">MTN Nigeria EV Charging System</p>
+    </div>
+
+    <!-- Alert Banner -->
+    <div class="alert-banner">
+      <span class="urgent-tag">
+        <span class="pulse-dot"></span>Final Reminder
+      </span>
+      <div class="alert-icon">
+        <span>🚨</span>
+        <span class="badge-dot"></span>
+      </div>
+      <p class="alert-title">Please Move Your Vehicle Now</p>
+    </div>
+
+    <!-- Content -->
+    <div class="content">
+      <p class="greeting">Hi {{ $json.user_name }},</p>
+      <p class="main-message">
+        This is an <strong>urgent reminder</strong> — please move your vehicle immediately.
+        The next person in queue is waiting to charge.
+      </p>
+
+      <!-- Waiting Notice -->
+      <div class="waiting-card">
+        <div class="waiting-icon-cell">
+          <div class="waiting-icon">
+            <span>👤</span>
+          </div>
+        </div>
+        <div class="waiting-text-cell">
+          <p class="waiting-title">Someone is waiting</p>
+          <p class="waiting-subtext">The next person in queue is ready to charge</p>
+        </div>
+      </div>
+
+      <!-- CTA -->
+      <div class="cta-container">
+        <a href="#" class="cta-button">I've Moved My Car</a>
+      </div>
+      <p class="cta-subtext">⚠ Please act now to avoid inconveniencing others</p>
+
+    </div>
+
+    <!-- Footer -->
+    <div class="footer">
+      <p class="footer-thanks">Thanks,</p>
+      <p class="footer-team">MTN Nigeria EV Charging Team</p>
+      <div class="footer-links">
+        <a href="#">Help Center</a> •
+        <a href="#">Contact Support</a>
+      </div>
+      <p class="footer-copyright">© 2026 MTN Nigeria. All rights reserved.</p>
+    </div>
+
+  </div>
+</div>
+
+</body>
+</html>

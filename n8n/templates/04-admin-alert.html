@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Manual Attention Required - MTN EV Charging Ops</title>
+
+<style>
+  @font-face {
+    font-family: 'MTN Brighter Sans';
+    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Regular.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: 'MTN Brighter Sans';
+    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Bold.woff2') format('woff2');
+    font-weight: 700;
+    font-style: normal;
+  }
+
+  body, table, td, a {
+    -webkit-text-size-adjust: 100%;
+    -ms-text-size-adjust: 100%;
+  }
+  table, td {
+    mso-table-lspace: 0pt;
+    mso-table-rspace: 0pt;
+  }
+  img {
+    -ms-interpolation-mode: bicubic;
+    border: 0;
+    height: auto;
+    line-height: 100%;
+    outline: none;
+    text-decoration: none;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    width: 100% !important;
+    background-color: #f4f5f7;
+    font-family: 'MTN Brighter Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  .email-wrapper {
+    width: 100%;
+    background-color: #f4f5f7;
+    padding: 40px 0;
+  }
+
+  .email-container {
+    max-width: 600px;
+    margin: 0 auto;
+    background-color: #ffffff;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);
+  }
+
+  .urgency-strip {
+    background-color: #E63946;
+    height: 5px;
+    width: 100%;
+  }
+
+  /* Header */
+  .header {
+    background-color: #000000;
+    padding: 24px 40px;
+    text-align: center;
+  }
+
+  .logo-mark {
+    display: inline-block;
+    margin-bottom: 6px;
+  }
+
+  .header-tagline {
+    color: #FFCC00;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    margin: 4px 0 0;
+  }
+
+  /* Alert Banner */
+  .alert-banner {
+    background-color: #1a1a1a;
+    padding: 28px 40px;
+    text-align: left;
+    display: table;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .alert-icon-cell {
+    display: table-cell;
+    width: 56px;
+    vertical-align: middle;
+  }
+
+  .alert-icon {
+    width: 48px;
+    height: 48px;
+    background-color: #E63946;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .alert-icon span {
+    font-size: 22px;
+    line-height: 48px;
+  }
+
+  .alert-text-cell {
+    display: table-cell;
+    vertical-align: middle;
+    padding-left: 16px;
+  }
+
+  .alert-tag {
+    color: #FF8A8F;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    margin: 0 0 4px;
+  }
+
+  .alert-title {
+    color: #ffffff;
+    font-size: 18px;
+    font-weight: 700;
+    margin: 0;
+    line-height: 1.3;
+  }
+
+  /* Content */
+  .content {
+    padding: 36px 40px 40px;
+  }
+
+  .summary-text {
+    font-size: 14px;
+    color: #5f6368;
+    line-height: 1.6;
+    margin: 0 0 28px;
+  }
+
+  /* Info Card - structured data */
+  .info-card {
+    background-color: #fafafa;
+    border: 1px solid #eeeeee;
+    border-radius: 12px;
+    overflow: hidden;
+    margin-bottom: 24px;
+  }
+
+  .info-row {
+    display: table;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 16px 20px;
+    border-bottom: 1px solid #eeeeee;
+  }
+
+  .info-row:last-child {
+    border-bottom: none;
+  }
+
+  .info-row-label {
+    display: table-cell;
+    width: 40%;
+    font-size: 12px;
+    color: #8a8f98;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    vertical-align: middle;
+  }
+
+  .info-row-value {
+    display: table-cell;
+    width: 60%;
+    font-size: 14px;
+    color: #1a1a1a;
+    font-weight: 700;
+    text-align: right;
+    vertical-align: middle;
+  }
+
+  .info-row-value.mono {
+    font-family: 'Courier New', monospace;
+    color: #2b7de9;
+  }
+
+  .info-row-value.slot-badge {
+    display: inline-block;
+    background-color: #000000;
+    color: #FFCC00;
+    padding: 4px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+  }
+
+  /* Escalation Timeline */
+  .timeline-title {
+    font-size: 12px;
+    color: #8a8f98;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin: 0 0 14px;
+  }
+
+  .timeline {
+    margin-bottom: 28px;
+  }
+
+  .timeline-item {
+    display: table;
+    width: 100%;
+    box-sizing: border-box;
+    margin-bottom: 12px;
+  }
+
+  .timeline-dot-cell {
+    display: table-cell;
+    width: 28px;
+    vertical-align: top;
+    padding-top: 2px;
+  }
+
+  .timeline-dot {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background-color: #FFCC00;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .timeline-dot.critical {
+    background-color: #E63946;
+  }
+
+  .timeline-dot span {
+    font-size: 10px;
+    color: #000000;
+    font-weight: 700;
+  }
+
+  .timeline-dot.critical span {
+    color: #ffffff;
+  }
+
+  .timeline-text-cell {
+    display: table-cell;
+    vertical-align: top;
+    padding-left: 10px;
+  }
+
+  .timeline-label {
+    font-size: 13px;
+    color: #1a1a1a;
+    font-weight: 700;
+    margin: 0 0 2px;
+  }
+
+  .timeline-sub {
+    font-size: 12px;
+    color: #8a8f98;
+    margin: 0;
+  }
+
+  /* Action Buttons */
+  .action-grid {
+    display: table;
+    width: 100%;
+    border-spacing: 8px 0;
+    margin-bottom: 8px;
+  }
+
+  .action-cell {
+    display: table-cell;
+    width: 50%;
+  }
+
+  .btn-primary, .btn-secondary {
+    display: block;
+    text-align: center;
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 14px;
+    padding: 14px 12px;
+    border-radius: 10px;
+    box-sizing: border-box;
+  }
+
+  .btn-primary {
+    background-color: #FFCC00;
+    color: #000000 !important;
+  }
+
+  .btn-secondary {
+    background-color: #ffffff;
+    color: #E63946 !important;
+    border: 1.5px solid #E63946;
+  }
+
+  /* Footer */
+  .footer {
+    background-color: #fafafa;
+    padding: 28px 40px;
+    text-align: center;
+    border-top: 1px solid #eeeeee;
+  }
+
+  .footer-text {
+    font-size: 12px;
+    color: #8a8f98;
+    margin: 0 0 4px;
+  }
+
+  .footer-copyright {
+    font-size: 11px;
+    color: #b0b3b8;
+    margin: 8px 0 0;
+  }
+
+  @media only screen and (max-width: 600px) {
+    .email-wrapper { padding: 0; }
+    .email-container { border-radius: 0; }
+    .header, .alert-banner, .content, .footer {
+      padding-left: 20px !important;
+      padding-right: 20px !important;
+    }
+    .info-row-label, .info-row-value {
+      display: block;
+      width: 100%;
+      text-align: left;
+    }
+    .info-row-value { margin-top: 4px; }
+    .action-grid { display: block; }
+    .action-cell { display: block; width: 100%; margin-bottom: 8px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="email-wrapper">
+  <div class="email-container">
+
+    <div class="urgency-strip"></div>
+
+    <!-- Header -->
+    <div class="header">
+      <!--
+        ⚠️ Replace with official MTN logo:
+        <img src="https://your-cdn.com/assets/mtn-logo.png" width="70" alt="MTN Nigeria" style="display:block; margin:0 auto;" />
+      -->
+      <table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td class="logo-mark">
+            <svg width="48" height="48" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="50" cy="50" r="48" fill="#FFCC00"/>
+              <text x="50" y="60"
+                    font-family="'MTN Brighter Sans', Arial, sans-serif"
+                    font-size="20"
+                    font-weight="700"
+                    fill="#000000"
+                    text-anchor="middle">MTN</text>
+            </svg>
+          </td>
+        </tr>
+      </table>
+      <p class="header-tagline">MTN Nigeria EV Charging System — Facilities Console</p>
+    </div>
+
+    <!-- Alert Banner -->
+    <div class="alert-banner">
+      <div class="alert-icon-cell">
+        <div class="alert-icon"><span>🛠️</span></div>
+      </div>
+      <div class="alert-text-cell">
+        <p class="alert-tag">Manual Intervention Required</p>
+        <p class="alert-title">Unresponsive User — Slot Escalation</p>
+      </div>
+    </div>
+
+    <!-- Content -->
+    <div class="content">
+      <p class="summary-text">
+        A user has not moved their EV after <strong>2 automated reminders</strong>.
+        This slot now requires manual follow-up from the operations team.
+      </p>
+
+      <!-- Info Card -->
+      <div class="info-card">
+        <div class="info-row">
+          <div class="info-row-label">User Name</div>
+          <div class="info-row-value">{{ $json.user_name }}</div>
+        </div>
+        <div class="info-row">
+          <div class="info-row-label">Email</div>
+          <div class="info-row-value mono">{{ $json.user_email }}</div>
+        </div>
+        <div class="info-row">
+          <div class="info-row-label">Slot</div>
+          <div class="info-row-value">
+            <span class="slot-badge">#{{ $json.queue_position }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Timeline -->
+      <p class="timeline-title">Reminder History</p>
+      <div class="timeline">
+        <div class="timeline-item">
+          <div class="timeline-dot-cell">
+            <div class="timeline-dot"><span>1</span></div>
+          </div>
+          <div class="timeline-text-cell">
+            <p class="timeline-label">First reminder sent</p>
+            <p class="timeline-sub">45-minute session limit reached</p>
+          </div>
+        </div>
+        <div class="timeline-item">
+          <div class="timeline-dot-cell">
+            <div class="timeline-dot"><span>2</span></div>
+          </div>
+          <div class="timeline-text-cell">
+            <p class="timeline-label">Final reminder sent</p>
+            <p class="timeline-sub">10-minute grace period expired</p>
+          </div>
+        </div>
+        <div class="timeline-item">
+          <div class="timeline-dot-cell">
+            <div class="timeline-dot critical"><span>!</span></div>
+          </div>
+          <div class="timeline-text-cell">
+            <p class="timeline-label">No response from user</p>
+            <p class="timeline-sub">Escalated to ops team</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="action-grid">
+        <div class="action-cell" style="padding-right:8px;">
+          <a href="#" class="btn-primary">Contact User</a>
+        </div>
+        <div class="action-cell" style="padding-left:8px;">
+          <a href="#" class="btn-secondary">View Slot Details</a>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Footer -->
+    <div class="footer">
+      <p class="footer-text">Automated escalation alert from MTN EV Charging System</p>
+      <p class="footer-copyright">© 2026 MTN Nigeria. All rights reserved.</p>
+    </div>
+
+  </div>
+</div>
+
+</body>
+</html>

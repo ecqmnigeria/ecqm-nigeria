@@ -18,7 +18,9 @@ async function callN8n(event: string, payload: Record<string, unknown>): Promise
     reminder: `${base}/slot-reminder`,
     cancelled: `${base}/booking-cancelled`,
     queue_update: `${base}/queue-update`,
+    almost_done: `${base}/ten-minute-warning`,
     admin_escalation: `${base}/admin-escalation`,
+    driver_escalation: `${base}/driver-escalation`,
     welcome: `${base}/welcome`,
   };
   const url = urls[event] ?? `${base}/${event}`;
@@ -215,6 +217,7 @@ export const dispatch = internalAction({
     logId: v.id("notificationLogs"),
     userId: v.id("users"),
     email: v.union(v.string(), v.null()),
+    userName: v.optional(v.union(v.string(), v.null())),
     type: v.string(),
     title: v.string(),
     message: v.string(),
@@ -249,14 +252,31 @@ export const dispatch = internalAction({
       }
     }
 
+    const extra =
+      typeof args.payload === "object" && args.payload !== null
+        ? (args.payload as Record<string, unknown>)
+        : {};
     const eventPayload: Record<string, unknown> = {
       event_type: args.type,
       user: {
         id: args.userId,
         email: args.email,
+        name: args.userName ?? null,
         push_subscription: args.pushSubscription,
       },
+      // Convenience fields the n8n email templates reference directly:
+      // {{ $json.user_name }}, {{ $json.user_email }}
+      user_name: args.userName ?? null,
+      user_email: args.email ?? null,
+      // Aliases for the welcome template ({{ $json.name }}, {{ $json.email }})
+      name: args.userName ?? null,
+      email: args.email ?? null,
       message: args.message,
+      // snake_case aliases matching the MTN email templates:
+      grace_minutes: extra.graceMinutes,
+      charge_minutes: extra.chargeMinutes,
+      queue_position: extra.queuePosition,
+      end_time: extra.endTime,
       ...(typeof args.payload === "object" && args.payload !== null
         ? (args.payload as Record<string, unknown>)
         : {}),

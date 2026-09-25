@@ -86,6 +86,7 @@ export const logNotification = internalMutation({
       logId,
       userId: args.userId,
       email: user?.email ?? null,
+      userName: user?.name ?? null,
       type: args.notificationType,
       title: args.title,
       message: args.message,

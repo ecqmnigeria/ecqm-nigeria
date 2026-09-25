@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>It's Your Turn! - MTN EV Charging</title>
+
+<style>
+  @font-face {
+    font-family: 'MTN Brighter Sans';
+    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Regular.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: 'MTN Brighter Sans';
+    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Bold.woff2') format('woff2');
+    font-weight: 700;
+    font-style: normal;
+  }
+
+  body, table, td, a {
+    -webkit-text-size-adjust: 100%;
+    -ms-text-size-adjust: 100%;
+  }
+  table, td {
+    mso-table-lspace: 0pt;
+    mso-table-rspace: 0pt;
+  }
+  img {
+    -ms-interpolation-mode: bicubic;
+    border: 0;
+    height: auto;
+    line-height: 100%;
+    outline: none;
+    text-decoration: none;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    width: 100% !important;
+    background-color: #f4f5f7;
+    font-family: 'MTN Brighter Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  .email-wrapper {
+    width: 100%;
+    background-color: #f4f5f7;
+    padding: 40px 0;
+  }
+
+  .email-container {
+    max-width: 600px;
+    margin: 0 auto;
+    background-color: #ffffff;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);
+  }
+
+  /* Header */
+  .header {
+    background-color: #000000;
+    padding: 28px 40px 20px;
+    text-align: center;
+  }
+
+  .logo-mark {
+    display: inline-block;
+    margin-bottom: 8px;
+  }
+
+  .header-tagline {
+    color: #FFCC00;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    margin: 4px 0 0;
+  }
+
+  /* Hero Banner - big celebratory moment */
+  .hero-banner {
+    background: linear-gradient(160deg, #FFCC00 0%, #FFD633 55%, #FFE066 100%);
+    padding: 44px 40px 40px;
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .hero-banner::before {
+    content: "";
+    position: absolute;
+    top: -30px;
+    right: -30px;
+    width: 140px;
+    height: 140px;
+    background-color: rgba(0,0,0,0.04);
+    border-radius: 50%;
+  }
+
+  .hero-banner::after {
+    content: "";
+    position: absolute;
+    bottom: -50px;
+    left: -40px;
+    width: 160px;
+    height: 160px;
+    background-color: rgba(0,0,0,0.04);
+    border-radius: 50%;
+  }
+
+  .hero-icon {
+    width: 80px;
+    height: 80px;
+    background-color: #000000;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 20px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .hero-icon span {
+    font-size: 36px;
+    line-height: 80px;
+  }
+
+  .hero-title {
+    color: #000000;
+    font-size: 28px;
+    font-weight: 700;
+    margin: 0 0 8px;
+    line-height: 1.2;
+    position: relative;
+    z-index: 1;
+  }
+
+  .hero-subtitle {
+    color: #4a3d00;
+    font-size: 15px;
+    font-weight: 400;
+    margin: 0;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Body Content */
+  .content {
+    padding: 40px;
+  }
+
+  .greeting {
+    font-size: 16px;
+    color: #1a1a1a;
+    margin: 0 0 8px;
+    font-weight: 700;
+  }
+
+  .main-message {
+    font-size: 15px;
+    color: #2c2c2c;
+    line-height: 1.7;
+    margin: 0 0 28px;
+  }
+
+  /* Action Card */
+  .action-card {
+    background-color: #000000;
+    border-radius: 14px;
+    padding: 28px 24px;
+    margin-bottom: 28px;
+    text-align: center;
+  }
+
+  .action-card-label {
+    color: #FFCC00;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin: 0 0 10px;
+  }
+
+  .action-card-main {
+    color: #ffffff;
+    font-size: 20px;
+    font-weight: 700;
+    margin: 0 0 4px;
+  }
+
+  .action-card-sub {
+    color: #a0a0a0;
+    font-size: 13px;
+    margin: 0;
+  }
+
+  /* Steps */
+  .steps-title {
+    font-size: 12px;
+    color: #8a8f98;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin: 0 0 16px;
+  }
+
+  .step-row {
+    display: table;
+    width: 100%;
+    box-sizing: border-box;
+    margin-bottom: 16px;
+  }
+
+  .step-number-cell {
+    display: table-cell;
+    width: 36px;
+    vertical-align: top;
+  }
+
+  .step-number {
+    width: 28px;
+    height: 28px;
+    background-color: #FFF3CD;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 700;
+    color: #8a6d00;
+  }
+
+  .step-text-cell {
+    display: table-cell;
+    vertical-align: top;
+    padding-left: 12px;
+    padding-top: 3px;
+  }
+
+  .step-text {
+    font-size: 14px;
+    color: #2c2c2c;
+    margin: 0;
+    line-height: 1.5;
+  }
+
+  /* Note */
+  .time-note {
+    background-color: #f0f7ff;
+    border-left: 4px solid #2b7de9;
+    border-radius: 8px;
+    padding: 16px 20px;
+    margin: 28px 0;
+  }
+
+  .time-note p {
+    margin: 0;
+    font-size: 13px;
+    color: #1a4d80;
+    line-height: 1.5;
+  }
+
+  /* CTA Button */
+  .cta-container {
+    text-align: center;
+    margin-bottom: 8px;
+  }
+
+  .cta-button {
+    display: inline-block;
+    background-color: #FFCC00;
+    color: #000000 !important;
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 15px;
+    padding: 16px 44px;
+    border-radius: 50px;
+    letter-spacing: 0.3px;
+    box-shadow: 0 4px 14px rgba(255, 204, 0, 0.35);
+  }
+
+  /* Footer */
+  .footer {
+    background-color: #fafafa;
+    padding: 32px 40px;
+    text-align: center;
+    border-top: 1px solid #eeeeee;
+  }
+
+  .footer-thanks {
+    font-size: 14px;
+    color: #5f6368;
+    margin: 0 0 4px;
+  }
+
+  .footer-team {
+    font-size: 14px;
+    font-weight: 700;
+    color: #000000;
+    margin: 0 0 20px;
+  }
+
+  .footer-links {
+    margin: 0 0 16px;
+  }
+
+  .footer-links a {
+    color: #8a8f98;
+    text-decoration: none;
+    font-size: 12px;
+    margin: 0 8px;
+  }
+
+  .footer-copyright {
+    font-size: 11px;
+    color: #b0b3b8;
+    margin: 0;
+  }
+
+  @media only screen and (max-width: 600px) {
+    .email-wrapper { padding: 0; }
+    .email-container { border-radius: 0; }
+    .header, .hero-banner, .content, .footer {
+      padding-left: 24px !important;
+      padding-right: 24px !important;
+    }
+    .hero-title { font-size: 24px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="email-wrapper">
+  <div class="email-container">
+
+    <!-- Header -->
+    <div class="header">
+      <!--
+        ⚠️ Replace with official MTN logo:
+        <img src="https://your-cdn.com/assets/mtn-logo.png" width="80" alt="MTN Nigeria" style="display:block; margin:0 auto;" />
+      -->
+      <table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td class="logo-mark">
+            <svg width="56" height="56" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="50" cy="50" r="48" fill="#FFCC00"/>
+              <text x="50" y="60"
+                    font-family="'MTN Brighter Sans', Arial, sans-serif"
+                    font-size="22"
+                    font-weight="700"
+                    fill="#000000"
+                    text-anchor="middle">MTN</text>
+            </svg>
+          </td>
+        </tr>
+      </table>
+      <p class="header-tagline">MTN Nigeria EV Charging System</p>
+    </div>
+
+    <!-- Hero Banner -->
+    <div class="hero-banner">
+      <div class="hero-icon">
+        <span>⚡</span>
+      </div>
+      <p class="hero-title">It's Your Turn!</p>
+      <p class="hero-subtitle">Your charging slot is ready now</p>
+    </div>
+
+    <!-- Content -->
+    <div class="content">
+      <p class="greeting">Hi {{ $json.user_name }},</p>
+      <p class="main-message">
+        The wait is over — please head to the charging station now
+        and plug in your EV to begin your session.
+      </p>
+
+      <!-- Action Card -->
+      <div class="action-card">
+        <p class="action-card-label">Action Required</p>
+        <p class="action-card-main">Move to the Charging Station</p>
+        <p class="action-card-sub">Your slot is active and waiting for you</p>
+      </div>
+
+      <!-- Steps -->
+      <p class="steps-title">Quick Steps</p>
+
+      <div class="step-row">
+        <div class="step-number-cell"><div class="step-number">1</div></div>
+        <div class="step-text-cell">
+          <p class="step-text">Drive to the designated charging bay</p>
+        </div>
+      </div>
+
+      <div class="step-row">
+        <div class="step-number-cell"><div class="step-number">2</div></div>
+        <div class="step-text-cell">
+          <p class="step-text">Plug in your EV to start charging</p>
+        </div>
+      </div>
+
+      <div class="step-row">
+        <div class="step-number-cell"><div class="step-number">3</div></div>
+        <div class="step-text-cell">
+          <p class="step-text">Confirm your session has started below</p>
+        </div>
+      </div>
+
+      <!-- Time Note -->
+      <div class="time-note">
+        <p>⏱ Please arrive within {{ $json.grace_minutes }} minutes to keep your slot — unclaimed slots may be passed to the next person in queue.</p>
+      </div>
+
+      <!-- CTA -->
+      <div class="cta-container">
+        <a href="#" class="cta-button">I've Arrived — Start Charging</a>
+      </div>
+
+    </div>
+
+    <!-- Footer -->
+    <div class="footer">
+      <p class="footer-thanks">Thanks,</p>
+      <p class="footer-team">MTN Nigeria EV Charging Team</p>
+      <div class="footer-links">
+        <a href="#">Help Center</a> •
+        <a href="#">Contact Support</a>
+      </div>
+      <p class="footer-copyright">© 2026 MTN Nigeria. All rights reserved.</p>
+    </div>
+
+  </div>
+</div>
+
+</body>
+</html>

@@ -110,6 +110,19 @@ export const sweep = internalMutation({
       await ctx.db.patch(b._id, { escalationSentAt: now, updatedAt: now });
       actions.push(`escalation:${b._id}`);
 
+      // Driver-facing "final reminder" (grace expired) — urgent move-now email.
+      await notifyUser(ctx, {
+        userId: b.userId,
+        bookingId: b._id,
+        type: "driver_escalation",
+        title: "Final reminder — move your vehicle now",
+        message: `Please move your vehicle from ${station?.name ?? "the bay"} immediately — the next person in queue is waiting to charge.`,
+        payload: {
+          station: station?.name ?? "",
+          graceMinutes: GRACE_PERIOD_MINUTES,
+        },
+      });
+
       for (const admin of admins) {
         await notifyUser(ctx, {
           userId: admin._id,
@@ -124,6 +137,7 @@ export const sweep = internalMutation({
             vehicleReg: user?.vehicleReg ?? "",
             phone: user?.phone ?? "",
             completedAt: b.completedAt ? fmtTime(b.completedAt) : "",
+            queuePosition: b.queuePosition ?? "—",
           },
         });
       }
