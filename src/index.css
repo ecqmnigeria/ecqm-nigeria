@@ -3,6 +3,40 @@
 @import "tw-animate-css";
 @custom-variant dark (&:is(.dark *));
 
+/* Brand typeface — MTNBrighterSans, self-hosted (served from /fonts).
+   Weight mapping mirrors MTN's own CSS: Bold→600, ExtraBold→700, so
+   Tailwind's font-bold renders ExtraBold per the brandguide. */
+@font-face {
+  font-family: "MTNBrighterSans";
+  src: url("/fonts/MTNBrighterSans-Light.ttf") format("truetype");
+  font-weight: 300;
+  font-display: swap;
+}
+@font-face {
+  font-family: "MTNBrighterSans";
+  src: url("/fonts/MTNBrighterSans-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "MTNBrighterSans";
+  src: url("/fonts/MTNBrighterSans-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "MTNBrighterSans";
+  src: url("/fonts/MTNBrighterSans-Bold.ttf") format("truetype");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "MTNBrighterSans";
+  src: url("/fonts/MTNBrighterSans-ExtraBold.ttf") format("truetype");
+  font-weight: 700;
+  font-display: swap;
+}
+
 /* DO NOT CHANGE */
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);

@@ -679,3 +679,16 @@ Whitespace is used generously to create breathing room and guide visual hierarch
 - **Link Underline Styling:** The default link colour was extracted, but underline thickness, style (solid vs. dotted), and opacity were not measured. Assume 1px solid underline in the measured link colour unless otherwise specified.
 
 - **Cross-browser & Device Compatibility:** Testing was performed on a single viewport simulation. Real-world rendering on older browsers, assistive technologies, and edge-case devices was not evaluated.
+## Font implementation (added 2026-09-25)
+
+MTNBrighterSans is **self-hosted** — all 5 weights live in `public/fonts/`:
+
+- `MTNBrighterSans-Light.ttf` → weight 300
+- `MTNBrighterSans-Regular.ttf` → weight 400
+- `MTNBrighterSans-Medium.ttf` → weight 500
+- `MTNBrighterSans-Bold.ttf` → weight **600** (matches MTN's own mapping)
+- `MTNBrighterSans-ExtraBold.ttf` → weight **700** (renders for `font-bold`)
+
+Wired via `@font-face` in `src/index.css` (global `body` font stack) and
+preloaded in `index.html` (Regular + ExtraBold) to avoid a fallback flash.
+Source: files fetched from MTN's own production site (shop.mtn.ng).
