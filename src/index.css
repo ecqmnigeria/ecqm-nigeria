@@ -42,7 +42,7 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
-/* CHANGE VALUES FOR THEME — Voltline · MTN-inspired gold + ink + warm canvas */
+/* CHANGE VALUES FOR THEME — MTN ECQM · MTN yellow + ink + warm canvas */
 :root {
   --radius: 0.75rem;
   --background: #161309;
@@ -129,7 +129,7 @@
   }
 }
 
-/* ---- Voltline brand utilities (gold glow, grid, pulse) ---- */
+/* ---- MTN ECQM brand utilities (gold glow, grid, pulse) ---- */
 @layer utilities {
   .glow-lime {
     box-shadow:

@@ -141,6 +141,16 @@ const schema = defineSchema(
       .index("by_user", ["userId"])
       .index("by_user_created", ["userId", "createdAt"]),
 
+    // Per-user notification preferences (independent of the global
+    // businessSettings toggles, which act as the default for users who
+    // haven't set their own).
+    userNotificationPrefs: defineTable({
+      userId: v.id("users"),
+      emailEnabled: v.boolean(),
+      pushEnabled: v.boolean(),
+      updatedAt: v.number(),
+    }).index("by_user", ["userId"]),
+
     pushKeys: defineTable({
       publicKey: v.string(),
       privateKey: v.string(),

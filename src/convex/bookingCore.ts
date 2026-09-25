@@ -10,6 +10,7 @@ import {
   todayKey,
   MAX_ADVANCE_DAYS,
   isValidDateKey,
+  isWeekday,
 } from "./util";
 import { ensureSettings, getSettingsOrDefault } from "./helpers";
 
@@ -35,6 +36,8 @@ export async function buildSlots(
   ctx: QueryCtx | MutationCtx,
   dateKey: string,
 ): Promise<SlotInfo[]> {
+  // The station only operates Monday–Friday (MTN ECQM schedule).
+  if (!isWeekday(dateKey)) return [];
   const settings = await getSettingsOrDefault(ctx);
   const stations = await ctx.db.query("chargingStations").collect();
   const capacity = usableStationCount(stations);
@@ -115,6 +118,39 @@ export async function getQueue(
     .sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
 }
 
+/**
+ * Every driver waiting for charging time on a date: FIFO-queued entries
+ * (no slot yet) plus drivers who booked a slot window but haven't started
+ * charging. This is what "Drivers in queue" counts — a driver who books a
+ * future slot while someone else is charging IS waiting and must show up.
+ */
+export async function getWaitingDrivers(
+  ctx: QueryCtx | MutationCtx,
+  dateKey: string,
+): Promise<BookingDoc[]> {
+  const rows = await ctx.db
+    .query("bookings")
+    .withIndex("by_date", (q) => q.eq("bookingDate", dateKey))
+    .collect();
+  const fifo = rows.filter(
+    (b) => b.isQueued && b.status === "confirmed",
+  );
+  const slotHolders = rows.filter(
+    (b) => !b.isQueued && ["pending", "confirmed"].includes(b.status),
+  );
+  fifo.sort(
+    (a, b) =>
+      (a.queuePosition ?? 0) - (b.queuePosition ?? 0) ||
+      a.createdAt - b.createdAt,
+  );
+  slotHolders.sort(
+    (a, b) =>
+      (a.slotStartTime ?? a.createdAt) - (b.slotStartTime ?? b.createdAt) ||
+      a.createdAt - b.createdAt,
+  );
+  return [...fifo, ...slotHolders];
+}
+
 /** Free an occupied bay (station + booking bookkeeping). */
 export async function releaseStation(
   ctx: MutationCtx,
@@ -181,7 +217,7 @@ export async function promoteNextInQueue(
     bookingId: next._id,
     type: "your_turn",
     title: "It's your turn to charge!",
-    message: `A bay is ready at ${freeBay.name}. Move your EV, plug in, then confirm "I've started charging" in Voltline.`,
+    message: `A bay is ready at ${freeBay.name}. Move your EV, plug in, then confirm "I've started charging" in ECQM.`,
     payload: { station: freeBay.name, chargeMinutes: settings.slotDurationMinutes },
   });
 
@@ -208,6 +244,11 @@ export function validateBookingDate(dateKey: string): string {
   const today = todayKey();
   if (dateKey < today) {
     throw new Error("You can't book a slot in the past.");
+  }
+  if (!isWeekday(dateKey)) {
+    throw new Error(
+      "The station is closed on weekends — bookings are Monday to Friday.",
+    );
   }
   const maxDate = dateKeyFromTs(Date.now() + MAX_ADVANCE_DAYS * 86_400_000);
   if (dateKey > maxDate) {

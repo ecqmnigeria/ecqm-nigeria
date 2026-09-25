@@ -71,6 +71,17 @@ export const logNotification = internalMutation({
         .first(),
     ]);
 
+    // Per-user preferences win; businessSettings toggles are the fallback for
+    // users who haven't customised their own settings yet.
+    const prefs = await ctx.db
+      .query("userNotificationPrefs")
+      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .unique();
+    const emailEnabled = prefs
+      ? prefs.emailEnabled
+      : settings.emailNotifications;
+    const pushEnabled = prefs ? prefs.pushEnabled : settings.pushNotifications;
+
     await ctx.scheduler.runAfter(0, internal.notify.dispatch, {
       logId,
       userId: args.userId,
@@ -82,8 +93,8 @@ export const logNotification = internalMutation({
       pushSubscription: sub
         ? { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth }
         : null,
-      emailEnabled: settings.emailNotifications,
-      pushEnabled: settings.pushNotifications,
+      emailEnabled,
+      pushEnabled,
       removeSubscription: true,
     });
 

@@ -1,14 +1,19 @@
 import { useMemo, useState } from "react";
 import { useConvex, useMutation, useQuery } from "convex/react";
+import { useAuthActions } from "@convex-dev/auth/react";
 import { toast } from "sonner";
 import {
   BatteryCharging,
+  Bell,
+  BellOff,
   BellRing,
   CalendarClock,
   Car,
   CheckCircle2,
   Clock,
+  KeyRound,
   ListOrdered,
+  Loader2,
   LogIn,
   MapPin,
   Phone,
@@ -23,6 +28,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Switch } from "@/components/ui/switch";
 import { enablePushNotifications } from "@/lib/push";
 import {
   dateKeyOffset,
@@ -137,9 +143,12 @@ export function UserDashboard({
         {profileLoading ? (
           <Skeleton className="h-64 w-full" />
         ) : profile ? (
-          <ProfileForm
-            initial={{ name: profile.name, phone: profile.phone, vehicleReg: profile.vehicleReg }}
-          />
+          <div className="space-y-6">
+            <ProfileForm
+              initial={{ name: profile.name, phone: profile.phone, vehicleReg: profile.vehicleReg }}
+            />
+            <NotificationPrefsCard />
+          </div>
         ) : null}
       </TabsContent>
     </Tabs>
@@ -169,10 +178,16 @@ function ChargePanel() {
 
   const [pendingSlot, setPendingSlot] = useState<number | null>(null);
 
-  const next7Days = useMemo(
-    () => Array.from({ length: 7 }, (_, i) => dateKeyOffset(i)),
-    [],
-  );
+  // Station operates Monday–Friday only — skip weekends in the day picker.
+  const next7Days = useMemo(() => {
+    const days: string[] = [];
+    for (let i = 0; days.length < 7; i++) {
+      const key = dateKeyOffset(i);
+      const dow = new Date(`${key}T12:00:00Z`).getUTCDay();
+      if (dow >= 1 && dow <= 5) days.push(key);
+    }
+    return days;
+  }, []);
 
   const myQueuePos =
     queue?.find((q) => q.bookingId === myToday?._id)?.position ?? myToday?.queuePosition ?? null;
@@ -349,33 +364,44 @@ function ChargePanel() {
               ))}
             </div>
           ) : slots.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No slots this day.</p>
+            <div className="rounded-lg border border-dashed border-border p-4">
+              <p className="text-sm font-medium">No available slots this day</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {dayOffset === 0
+                  ? "Every remaining window is taken or already past — join the queue and we'll alert you when a bay frees up."
+                  : "This day is fully booked or the station is closed (weekends). Join the queue to hold your place in line."}
+              </p>
+              <Button
+                className="glow-lime-sm mt-3 gap-2"
+                size="sm"
+                onClick={handleJoinQueue}
+                disabled={myToday !== null && dayOffset === 0}
+              >
+                <ListOrdered className="size-4" />
+                Join the queue
+              </Button>
+            </div>
           ) : (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
               {slots.map((s: Slot) => {
                 const disabled =
-                  s.status !== "available" || pendingSlot !== null || (myToday !== null && dayOffset === 0);
-                const free = s.capacity - s.booked;
+                  pendingSlot !== null || (myToday !== null && dayOffset === 0);
                 return (
                   <button
                     key={s.startTs}
                     disabled={disabled}
                     onClick={() => handleBook(s.startTs)}
                     className={`rounded-lg border p-3 text-left transition-all ${
-                      s.status === "available"
-                        ? "border-primary/40 bg-primary/5 hover:border-primary hover:bg-primary/15"
-                        : "border-border/60 bg-muted/30 opacity-60"
+                      disabled
+                        ? "border-border/60 bg-muted/30 opacity-60"
+                        : "border-primary/40 bg-primary/5 hover:border-primary hover:bg-primary/15"
                     } ${pendingSlot === s.startTs ? "animate-pulse" : ""}`}
                   >
                     <p className="text-sm font-semibold">{s.label}</p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      {s.status === "past"
-                        ? "Past"
-                        : s.status === "maintenance"
-                          ? "Maintenance"
-                          : free > 0
-                            ? `${free} bay${free > 1 ? "s" : ""} free`
-                            : "Full"}
+                      {s.capacity - s.booked > 0
+                        ? `${s.capacity - s.booked} bay${s.capacity - s.booked > 1 ? "s" : ""} free`
+                        : "Available"}
                     </p>
                   </button>
                 );
@@ -386,24 +412,6 @@ function ChargePanel() {
             <p className="mt-3 text-xs text-muted-foreground">
               You already have a booking today — cancel it above to rebook.
             </p>
-          )}
-          {slots !== undefined &&
-            slots.length > 0 &&
-            slots.every(
-              (s: { status: string }) =>
-                s.status === "full" || s.status === "past" || s.status === "maintenance",
-            ) &&
-            (slots.some((s: { status: string }) => s.status === "full") ||
-              dayOffset > 0) &&
-            dayOffset === 0 && (
-            <Button
-              className="glow-lime-sm mt-4 gap-2"
-              onClick={handleJoinQueue}
-              disabled={myToday !== null}
-            >
-              <ListOrdered className="size-4" />
-              All full — join the queue
-            </Button>
           )}
         </CardContent>
       </Card>
@@ -626,10 +634,29 @@ function ProfileForm({
 }) {
   const profile = useQuery(api.profiles.myProfile);
   const saveProfile = useMutation(api.profiles.saveProfile);
+  const { signIn } = useAuthActions();
   const [name, setName] = useState(initial.name);
   const [phone, setPhone] = useState(initial.phone);
   const [vehicleReg, setVehicleReg] = useState(initial.vehicleReg);
   const [saving, setSaving] = useState(false);
+  const [sendingCode, setSendingCode] = useState(false);
+
+  const sendNewCode = async () => {
+    if (!profile?.email) return;
+    setSendingCode(true);
+    try {
+      await signIn("email-otp", { email: profile.email });
+      toast.success(
+        `A fresh 6-digit sign-in code was sent to ${profile.email}. It's valid for 15 minutes.`,
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Couldn't send a new code. Try again.",
+      );
+    } finally {
+      setSendingCode(false);
+    }
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -637,7 +664,7 @@ function ProfileForm({
     try {
       await saveProfile({ name, phone, vehicleReg });
       toast.success(
-        required ? "Profile saved — welcome to Voltline!" : "Profile updated.",
+        required ? "Profile saved — welcome to MTN EV Charging!" : "Profile updated.",
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Save failed.");
@@ -690,6 +717,131 @@ function ProfileForm({
             {saving ? "Saving…" : required ? "Save & continue" : "Save changes"}
           </Button>
         </form>
+
+        {!required && (
+          <div className="mt-6 space-y-3 border-t border-border/60 pt-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="flex items-center gap-2 text-sm font-medium">
+                  <KeyRound className="size-4 text-primary" />
+                  Forgot password / new sign-in code
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  MTN ECQM uses passwordless sign-in — there's no password to reset. If you're
+                  locked out or want to sign in on a new device, we'll email you a fresh
+                  6-digit code (valid for 15 minutes).
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              className="gap-2"
+              onClick={sendNewCode}
+              disabled={sendingCode || !profile?.email}
+            >
+              {sendingCode ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <KeyRound className="size-4" />
+              )}
+              {sendingCode ? "Sending code…" : "Email me a new sign-in code"}
+            </Button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/* ---------------- Notification preferences ---------------- */
+
+function NotificationPrefsCard() {
+  const prefs = useQuery(api.notificationPrefs.myPrefs) as
+    | { email: boolean; push: boolean; custom: boolean }
+    | undefined;
+  const update = useMutation(api.notificationPrefs.updateMine);
+  const [saving, setSaving] = useState(false);
+
+  const setPref = async (key: "email" | "push", value: boolean) => {
+    setSaving(true);
+    try {
+      await update({ [key]: value });
+      toast.success(
+        value
+          ? key === "email"
+            ? "Email notifications on."
+            : "Push notifications on."
+          : key === "email"
+            ? "Email notifications off."
+            : "Push notifications off.",
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't save preference.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card className="max-w-xl">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <BellRing className="size-4 text-primary" />
+          Notification preferences
+        </CardTitle>
+        <p className="text-sm text-muted-foreground">
+          Choose how MTN ECQM reaches you — your settings are independent of everyone else's
+          and of the station-wide defaults.
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex items-center justify-between rounded-lg border border-border/60 p-3">
+          <div className="flex items-start gap-3">
+            {prefs?.email ? (
+              <Bell className="mt-0.5 size-4 text-primary" />
+            ) : (
+              <BellOff className="mt-0.5 size-4 text-muted-foreground" />
+            )}
+            <div>
+              <p className="text-sm font-medium">Email notifications</p>
+              <p className="text-xs text-muted-foreground">
+                Booking confirmations, your-turn alerts and full-charge reminders.
+              </p>
+            </div>
+          </div>
+          <Switch
+            checked={prefs?.email ?? false}
+            onCheckedChange={(v) => setPref("email", v)}
+            disabled={saving || prefs === undefined}
+          />
+        </div>
+        <div className="flex items-center justify-between rounded-lg border border-border/60 p-3">
+          <div className="flex items-start gap-3">
+            {prefs?.push ? (
+              <Bell className="mt-0.5 size-4 text-primary" />
+            ) : (
+              <BellOff className="mt-0.5 size-4 text-muted-foreground" />
+            )}
+            <div>
+              <p className="text-sm font-medium">Push notifications</p>
+              <p className="text-xs text-muted-foreground">
+                Browser/device alerts — enable push below to receive them.
+              </p>
+            </div>
+          </div>
+          <Switch
+            checked={prefs?.push ?? false}
+            onCheckedChange={(v) => setPref("push", v)}
+            disabled={saving || prefs === undefined}
+          />
+        </div>
+        {prefs && !prefs.custom && (
+          <p className="text-xs text-muted-foreground">
+            Currently following the station-wide defaults. Saving a change creates your personal
+            override.
+          </p>
+        )}
       </CardContent>
     </Card>
   );

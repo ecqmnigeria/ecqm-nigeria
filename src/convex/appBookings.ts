@@ -2,16 +2,21 @@ import { v } from "convex/values";
 import { query, mutation } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { requireUserId } from "./helpers";
-import { todayKey, fmtTime } from "./util";
-import { buildSlots, getQueue, notifyUser, promoteNextInQueue, releaseStation, type SlotInfo } from "./bookingCore";
+import { todayKey, fmtTime, isValidDateKey, isWeekday } from "./util";
+import { buildSlots, getQueue, getWaitingDrivers, notifyUser, promoteNextInQueue, releaseStation, type SlotInfo } from "./bookingCore";
 
-/** Slot grid + queue + stations + settings for the signed-in user's app view. */
+/**
+ * Slot grid for the signed-in user. Full windows are hidden entirely so the
+ * list always shows only genuinely bookable times — as drivers book, taken
+ * slots disappear for everyone else in real time.
+ */
 export const slots = query({
   args: { date: v.string() },
   handler: async (ctx, args): Promise<SlotInfo[]> => {
     await requireUserId(ctx);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(args.date)) return [];
-    return await buildSlots(ctx, args.date);
+    const all = await buildSlots(ctx, args.date);
+    return all.filter((s) => s.status === "available");
   },
 });
 
@@ -124,7 +129,9 @@ export const daySummary = query({
       upcoming.length > 0 &&
       upcoming.every((s) => s.status === "full" || s.status === "maintenance");
 
-    const q = await getQueue(ctx, dateKey);
+    // "Drivers in queue" = everyone waiting for charging time today: FIFO
+    // queue entries AND drivers holding a booked slot but not yet charging.
+    const waiting = await getWaitingDrivers(ctx, dateKey);
     return {
       slotsRemaining: freeBaySlots,
       slotsTotal: freeBaySlots + upcoming.reduce((acc, s) => acc + s.booked, 0),
@@ -132,7 +139,7 @@ export const daySummary = query({
       allFull,
       nextSlotStart:
         upcoming.find((s) => s.status === "available")?.startTs ?? null,
-      queueLength: q.length,
+      queueLength: waiting.length,
     };
   },
 });
@@ -144,6 +151,11 @@ export const joinQueue = mutation({
     const userId = await requireUserId(ctx);
     const dateKey = args.date ?? todayKey();
     if (dateKey < todayKey()) throw new Error("You can't queue for a past day.");
+    if (!isWeekday(dateKey)) {
+      throw new Error(
+        "The station is closed on weekends — bookings are Monday to Friday.",
+      );
+    }
     const now = Date.now();
 
     const existing = await ctx.db
@@ -214,6 +226,15 @@ export const bookSlot = mutation({
       )
     ) {
       throw new Error("You already have an active booking for this day.");
+    }
+
+    if (!isValidDateKey(dateKey)) {
+      throw new Error("Date must be in YYYY-MM-DD format.");
+    }
+    if (!isWeekday(dateKey)) {
+      throw new Error(
+        "The station is closed on weekends — bookings are Monday to Friday.",
+      );
     }
 
     const settingsRow = await ctx.db.query("businessSettings").first();

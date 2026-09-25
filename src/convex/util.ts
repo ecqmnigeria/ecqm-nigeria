@@ -12,7 +12,7 @@ export const MAX_ADVANCE_DAYS = 14;
 
 export const DEFAULT_SETTINGS = {
   openingTime: "08:00",
-  closingTime: "20:00",
+  closingTime: "16:00",
   slotDurationMinutes: CHARGE_SESSION_MINUTES,
   maxQueueSize: 10,
   maxBookingDurationMinutes: CHARGE_SESSION_MINUTES,
@@ -33,6 +33,15 @@ export function todayKey(now = Date.now()): string {
 
 export function isValidDateKey(s: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(s);
+}
+
+/**
+ * The station operates Monday–Friday only (MTN ECQM). Saturday/Sunday
+ * date keys produce an empty slot grid and are rejected on booking.
+ */
+export function isWeekday(dateKey: string): boolean {
+  const d = new Date(`${dateKey}T12:00:00Z`).getUTCDay();
+  return d >= 1 && d <= 5;
 }
 
 /** "HH:MM" → minutes since midnight. */

@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { query, mutation } from "./_generated/server";
 import { requireAdminId } from "./helpers";
 import { todayKey, fmtTime } from "./util";
-import { getQueue, notifyUser, promoteNextInQueue, releaseStation } from "./bookingCore";
+import { getQueue, getWaitingDrivers, notifyUser, promoteNextInQueue, releaseStation } from "./bookingCore";
 import { GRACE_PERIOD_MINUTES } from "./util";
 
 /** All bookings for a day (admin), with user + station names. */
@@ -40,15 +40,15 @@ export const dayBookings = query({
   },
 });
 
-/** Queue with user details (admin). */
+/** Queue with user details (admin): FIFO entries first, then slot holders. */
 export const queueDetail = query({
   args: { date: v.optional(v.string()) },
   handler: async (ctx, args) => {
     await requireAdminId(ctx);
     const dateKey = args.date ?? todayKey();
-    const q = await getQueue(ctx, dateKey);
+    const waiting = await getWaitingDrivers(ctx, dateKey);
     return await Promise.all(
-      q.map(async (b, i) => {
+      waiting.map(async (b, i) => {
         const user = await ctx.db.get(b.userId);
         return {
           position: i + 1,
@@ -56,6 +56,8 @@ export const queueDetail = query({
           name: user?.name ?? user?.email ?? "Driver",
           email: user?.email ?? null,
           joinedAt: b.createdAt,
+          isQueued: b.isQueued,
+          slotStartTime: b.slotStartTime ?? null,
         };
       }),
     );
@@ -75,7 +77,7 @@ export const overview = query({
       .query("bookings")
       .withIndex("by_date", (q) => q.eq("bookingDate", today))
       .collect();
-    const queue = await getQueue(ctx, today);
+    const queue = await getWaitingDrivers(ctx, today);
     const active = todays.filter((b) =>
       ["pending", "confirmed", "charging"].includes(b.status),
     );

@@ -151,6 +151,7 @@ export function AdminDashboard({
           <UsersPanel />
         </TabsContent>        <TabsContent value="settings" className="mt-4">
           <div className="space-y-4">
+            <AdminNotificationPrefs />
             {settings && overview && (
               <SettingsPanel
                 initial={settings}
@@ -881,7 +882,80 @@ function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBay
       </CardContent>
     </Card>
   );
-}function Field({ label, children }: { label: string; children: React.ReactNode }) {
+}/**
+ * The signed-in admin's own notification preferences — independent of the
+ * station-wide defaults and of every other user's settings.
+ */
+function AdminNotificationPrefs() {
+  const prefs = useQuery(api.notificationPrefs.myPrefs) as
+    | { email: boolean; push: boolean; custom: boolean }
+    | undefined;
+  const update = useMutation(api.notificationPrefs.updateMine);
+  const [saving, setSaving] = useState(false);
+
+  const setPref = async (key: "email" | "push", value: boolean) => {
+    setSaving(true);
+    try {
+      await update({ [key]: value });
+      toast.success(value ? "Notifications on." : "Notifications off.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't save preference.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card className="max-w-2xl">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <BellRing className="size-4 text-primary" />
+          My notification preferences
+        </CardTitle>
+        <p className="text-sm text-muted-foreground">
+          Controls how you personally receive alerts (escalations, queue events, etc.) —
+          separate from the station-wide defaults below and from each user's own settings.
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex items-center justify-between rounded-lg border border-border/60 p-3">
+          <div>
+            <p className="text-sm font-medium">Email me</p>
+            <p className="text-xs text-muted-foreground">
+              Overstay escalations and operational alerts.
+            </p>
+          </div>
+          <Switch
+            checked={prefs?.email ?? false}
+            onCheckedChange={(v) => setPref("email", v)}
+            disabled={saving || prefs === undefined}
+          />
+        </div>
+        <div className="flex items-center justify-between rounded-lg border border-border/60 p-3">
+          <div>
+            <p className="text-sm font-medium">Push me</p>
+            <p className="text-xs text-muted-foreground">
+              Browser push on this device (enable Web Push below first).
+            </p>
+          </div>
+          <Switch
+            checked={prefs?.push ?? false}
+            onCheckedChange={(v) => setPref("push", v)}
+            disabled={saving || prefs === undefined}
+          />
+        </div>
+        {prefs && !prefs.custom && (
+          <p className="text-xs text-muted-foreground">
+            Currently following station-wide defaults — flip any switch to create your personal
+            override.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="space-y-1.5">
       <span className="text-xs font-medium text-muted-foreground">{label}</span>

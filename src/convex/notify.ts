@@ -14,9 +14,12 @@ async function callN8n(event: string, payload: Record<string, unknown>): Promise
     ev_fully_charged: `${base}/ev-fully-charged`,
     your_turn: `${base}/your-turn`,
     booking_confirmed: `${base}/booking-confirmed`,
+    charging_started: `${base}/charging-started`,
     reminder: `${base}/slot-reminder`,
     cancelled: `${base}/booking-cancelled`,
     queue_update: `${base}/queue-update`,
+    admin_escalation: `${base}/admin-escalation`,
+    welcome: `${base}/welcome`,
   };
   const url = urls[event] ?? `${base}/${event}`;
   try {
@@ -86,10 +89,10 @@ async function sendEmail(
   }
 }
 
-const LIME = "#ffcc00";
-const INK = "#111111";
+const MTN_YELLOW = "#ffcc00";
+const MTN_INK = "#111111";
 
-/** Branded email shell for all Voltline notifications. */
+/** Branded email shell for all MTN ECQM notifications. */
 function emailShell(title: string, bodyHtml: string): string {
   return `<!doctype html>
 <html>
@@ -98,9 +101,9 @@ function emailShell(title: string, bodyHtml: string): string {
       <tr><td align="center">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
           <tr>
-            <td style="background:${INK};padding:20px 28px;">
-              <span style="display:inline-block;width:34px;height:34px;line-height:34px;text-align:center;border-radius:8px;background:${LIME};color:#000000;font-size:18px;font-weight:800;">⚡</span>
-              <span style="color:#ffffff;font-size:16px;font-weight:700;margin-left:8px;vertical-align:middle;">Voltline</span>
+            <td style="background:${MTN_INK};padding:20px 28px;">
+              <span style="display:inline-block;width:34px;height:34px;line-height:34px;text-align:center;border-radius:8px;background:${MTN_YELLOW};color:#000000;font-size:15px;font-weight:800;">ECQM</span>
+              <span style="color:#ffffff;font-size:16px;font-weight:700;margin-left:8px;vertical-align:middle;">MTN EV Charging</span>
             </td>
           </tr>
           <tr>
@@ -111,7 +114,7 @@ function emailShell(title: string, bodyHtml: string): string {
           </tr>
           <tr>
             <td style="padding:16px 28px;background:#f4f5f2;color:#6b7280;font-size:12px;">
-              You're receiving this because you have a Voltline charging account.
+              You're receiving this because you have an MTN EV Charging (ECQM) account.
             </td>
           </tr>
         </table>
@@ -127,7 +130,7 @@ function emailTemplate(type: string, title: string, message: string, extra: Reco
   switch (type) {
     case "welcome":
       return {
-        subject: `Welcome to Voltline, ${p("name") || "driver"}!`,
+        subject: `Welcome to MTN EV Charging, ${p("name") || "driver"}!`,
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your account is ready. Here's how charging works:</p>
           <ol style="margin:0 0 12px;padding-left:20px;color:#374151;font-size:14px;line-height:1.8;">
@@ -148,14 +151,14 @@ function emailTemplate(type: string, title: string, message: string, extra: Reco
             <tr><td style="padding:6px 0;color:#6b7280;">Session length</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("chargeMinutes") || "45"} minutes</td></tr>
             <tr><td style="padding:6px 0;color:#6b7280;">Queue position</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("queuePosition") || "—"}</td></tr>
           </table>
-          <p style="margin:14px 0 0;color:#6b7280;font-size:13px;">Once you're plugged in, open Voltline and confirm “I've started charging” to begin your session timer.</p>`,
+          <p style="margin:14px 0 0;color:#6b7280;font-size:13px;">Once you're plugged in, open MTN EV Charging (ECQM) and confirm “I've started charging” to begin your session timer.</p>`,
       };
     case "your_turn":
       return {
         subject: `It's your turn — plug in now`,
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">A bay is ready for you at ${p("station") || "the station"}.</p>
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your EV now</b>, plug in, then confirm “I've started charging” in Voltline to start your ${p("chargeMinutes") || "45"}-minute session.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your EV now</b>, plug in, then confirm “I've started charging” in ECQM to start your ${p("chargeMinutes") || "45"}-minute session.</p>
           <p style="margin:0;color:#6b7280;font-size:13px;">Your session timer only starts after you confirm — but don't linger, other drivers are waiting.</p>`,
       };
     case "charging_started":
@@ -179,7 +182,7 @@ function emailTemplate(type: string, title: string, message: string, extra: Reco
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at ${p("station") || "the station"} is <b>fully charged</b>.</p>
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your vehicle within ${p("graceMinutes") || "10"} minutes.</b> After that the bay is reassigned to the next driver and the operator is notified.</p>
-          <p style="margin:0;color:#6b7280;font-size:13px;">Tap “I've moved my EV” in Voltline once done.</p>`,
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Tap “I've moved my EV” in MTN EV Charging once done.</p>`,
       }
     case "admin_escalation":
       return {

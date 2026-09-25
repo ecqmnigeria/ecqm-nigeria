@@ -1,4 +1,4 @@
-/* Voltline service worker — Web Push notification handler. */
+/* MTN ECQM service worker — Web Push notification handler. */
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -9,7 +9,7 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("push", (event) => {
-  let data = { title: "Voltline", body: "" };
+  let data = { title: "MTN EV Charging", body: "" };
   try {
     if (event.data) {
       const parsed = event.data.json();
@@ -27,7 +27,7 @@ self.addEventListener("push", (event) => {
       body: data.body,
       icon: "/logo.svg",
       badge: "/logo.svg",
-      tag: "voltline-" + Date.now(),
+      tag: "ecqm-" + Date.now(),
       data: { url: "/dashboard" },
     }),
   );
