@@ -1,7 +1,7 @@
 {
-  "name": "Voltline — EV Charging Queue",
-  "short_name": "Voltline",
-  "description": "Book, queue and charge your EV without the waiting-lot guesswork.",
+  "name": "MTN Nigeria EV Charging Queue Manager (ECQM)",
+  "short_name": "MTN ECQM",
+  "description": "Book a slot, join the queue and get notified when it's your turn — fair, organized on-premises EV charging for MTN employees.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#161309",
