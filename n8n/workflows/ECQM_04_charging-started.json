@@ -81,6 +81,9 @@
       ]
     }
   },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
   "settings": {
     "executionOrder": "v1"
   },

@@ -167,6 +167,7 @@ function workflowFor(spec: Spec) {
     name: spec.name,
     nodes,
     connections,
+    meta: { templateCredsSetupCompleted: false },
     settings: { executionOrder: "v1" },
     pinData: {},
     active: false,
