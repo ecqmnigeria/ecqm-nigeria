@@ -1,0 +1,30 @@
+{
+  "name": "ECQM 11 · Admin Escalation (Ops Alert)",
+  "nodes": [
+    {
+      "parameters": { "httpMethod": "POST", "path": "admin-escalation", "responseMode": "onReceived", "options": {} },
+      "id": "wh-11", "name": "Webhook", "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [-200, 0], "webhookId": "ecqm-admin-escalation"
+    },
+    {
+      "parameters": { "jsCode": "// Verify the shared secret sent by the ECQM app.\nconst body = $json.body ?? $json;\nconst EXPECTED_SECRET = '';\nif (EXPECTED_SECRET && body.secret !== EXPECTED_SECRET) {\n  throw new Error('Invalid secret — request rejected');\n}\nreturn [{ json: body }];" },
+      "id": "code-11", "name": "Verify Secret", "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [40, 0]
+    },
+    {
+      "parameters": {
+        "fromEmail": "evcharging@mtn.com",
+        "toEmail": "={{ $json.admin_email || 'facilities@mtn.com' }}",
+        "subject": "🚨 Ops alert · {{ $json.user_name || 'Driver' }} has not moved their EV",
+        "emailFormat": "html",
+        "html": "<!doctype html><html><body style=\"margin:0;background:#f4f5f2;font-family:Arial,Helvetica,sans-serif;\"><table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"padding:24px 12px;\"><tr><td align=\"center\"><table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden;\"><tr><td style=\"background:#111111;padding:20px 28px;\"><span style=\"display:inline-block;width:36px;height:36px;line-height:36px;text-align:center;border-radius:50%;background:#ffcc00;color:#111111;font-weight:bold;\">!</span> <b style=\"font-size:18px;color:#ffffff;\">Ops Alert</b></td></tr><tr><td style=\"padding:28px;\"><h1 style=\"margin:0 0 12px;font-size:22px;color:#111111;\">Overstay: {{ $json.user_name || 'Driver' }}</h1><p style=\"margin:0 0 12px;font-size:15px;line-height:1.6;color:#374151;\"><b>{{ $json.user_name || 'A driver' }}</b> ({{ $json.user_email || '—' }}) has not moved their EV from {{ $json.station || 'the bay' }} after two automated reminders.</p><table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"font-size:14px;color:#374151;background:#fafaf7;border-radius:8px;\"><tr><td style=\"padding:10px 16px;color:#6b7280;\">Vehicle reg</td><td style=\"padding:10px 16px;text-align:right;font-weight:bold;\">{{ $json.vehicleReg || $json.vehicle_reg || '—' }}</td></tr><tr><td style=\"padding:10px 16px;color:#6b7280;\">Phone</td><td style=\"padding:10px 16px;text-align:right;font-weight:bold;\">{{ $json.phone || '—' }}</td></tr><tr><td style=\"padding:10px 16px;color:#6b7280;\">Fully charged at</td><td style=\"padding:10px 16px;text-align:right;font-weight:bold;\">{{ $json.completedAt || $json.completed_at || '—' }}</td></tr></table><p style=\"margin:14px 0 0;font-size:13px;color:#6b7280;\">The grace period has expired. Contact the driver or arrange a move.</p></td></tr><tr><td style=\"background:#111111;padding:16px 28px;color:#9ca3af;font-size:12px;\">MTN EV Charging Queue Manager</td></tr></table></td></tr></table></body></html>",
+        "options": {}
+      },
+      "id": "mail-11", "name": "Send Email", "type": "n8n-nodes-base.emailSend", "typeVersion": 2.1, "position": [280, 0]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Verify Secret", "type": "main", "index": 0 }]] },
+    "Verify Secret": { "main": [[{ "node": "Send Email", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false
+}

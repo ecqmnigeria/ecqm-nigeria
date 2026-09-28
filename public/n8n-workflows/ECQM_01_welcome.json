@@ -1,0 +1,50 @@
+{
+  "name": "ECQM 01 · Welcome",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "welcome",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "wh-01",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-200, 0],
+      "webhookId": "ecqm-welcome"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verify the shared secret sent by the ECQM app.\nconst body = $json.body ?? $json;\nconst EXPECTED_SECRET = '';\nif (EXPECTED_SECRET && body.secret !== EXPECTED_SECRET) {\n  throw new Error('Invalid secret — request rejected');\n}\nreturn [{ json: body }];"
+      },
+      "id": "code-01",
+      "name": "Verify Secret",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [40, 0]
+    },
+    {
+      "parameters": {
+        "fromEmail": "evcharging@mtn.com",
+        "toEmail": "={{ $json.email || $json.user_email || $json.user?.email }}",
+        "subject": "Welcome to MTN EV Charging",
+        "emailFormat": "html",
+        "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Welcome to MTN EV Charging</title></head><body style=\"margin:0;padding:0;background:#f4f5f2;\"><table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f4f5f2;padding:32px 16px;font-family:'MTNBrighterSans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;\"><tr><td align=\"center\"><table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden;\"><tr><td style=\"background:#ffcc00;padding:24px 32px;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\"><tr><td style=\"vertical-align:middle;padding-right:12px;\"><div style=\"width:40px;height:40px;border-radius:50%;background:#111111;\"></div></td><td style=\"vertical-align:middle;\"><div style=\"font-size:20px;font-weight:700;color:#111111;letter-spacing:-0.02em;\">MTN <span style=\"font-weight:300;\">EV Charging</span></div></td></tr></table></td></tr><tr><td style=\"padding:40px 32px 8px 32px;\"><h1 style=\"margin:0 0 8px;font-size:26px;line-height:1.2;font-weight:700;color:#111111;\">Welcome aboard, {{ $json.name }}!</h1><p style=\"margin:0;font-size:15px;line-height:1.6;color:#6b7280;\">Your MTN EV Charging account is ready. Book a bay, get notified when it's your turn, and never queue blind again.</p></td></tr><tr><td style=\"padding:24px 32px 0 32px;\"><table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#fafaf7;border-radius:8px;border:1px solid #e5e5e5;\"><tr><td style=\"padding:20px 24px;\"><p style=\"margin:0 0 12px;font-size:14px;font-weight:700;color:#111111;\">How it works</p><table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"font-size:14px;color:#374151;\"><tr><td style=\"padding:6px 0;width:24px;font-weight:700;color:#111111;\">1.</td><td style=\"padding:6px 0;\">Book a charging slot — every driver gets a {{ $json.charge_minutes || 45 }}-minute session.</td></tr><tr><td style=\"padding:6px 0;font-weight:700;color:#111111;\">2.</td><td style=\"padding:6px 0;\">Arrive &amp; confirm — tap “I've started charging” once plugged in.</td></tr><tr><td style=\"padding:6px 0;font-weight:700;color:#111111;\">3.</td><td style=\"padding:6px 0;\">Get warned at 10 minutes left — in-app and by email.</td></tr><tr><td style=\"padding:6px 0;font-weight:700;color:#111111;\">4.</td><td style=\"padding:6px 0;\">Move your EV within 10 minutes of the full-charge alert.</td></tr></table></td></tr></table></td></tr><tr><td style=\"padding:28px 32px 0 32px;\"><a href=\"{{ $json.app_url || '#' }}\" style=\"display:inline-block;background:#ffcc00;color:#111111;font-size:15px;font-weight:700;text-decoration:none;padding:14px 36px;border-radius:9999px;\">Open ECQM</a></td></tr><tr><td style=\"padding:24px 32px;\"><p style=\"margin:0;font-size:13px;line-height:1.6;color:#6b7280;\">Overstay past your grace window and the operator is alerted automatically — so please keep an eye on your timer.</p></td></tr><tr><td style=\"background:#111111;padding:20px 32px;\"><p style=\"margin:0;font-size:12px;color:#9ca3af;\">MTN EV Charging Queue Manager · You're receiving this because you have an ECQM account.</p></td></tr></table></td></tr></table></body></html>",
+        "options": {}
+      },
+      "id": "mail-01",
+      "name": "Send Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [280, 0]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Verify Secret", "type": "main", "index": 0 }]] },
+    "Verify Secret": { "main": [[{ "node": "Send Email", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false
+}

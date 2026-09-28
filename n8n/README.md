@@ -1,169 +1,139 @@
-# MTN ECQM · n8n Email Workflows
+# n8n Workflows for MTN ECQM
 
-n8n owns all email delivery for MTN ECQM. The app POSTs an event to
-`{N8N_WEBHOOK_BASE_URL}/{event}` and the matching n8n workflow sends the
-branded MTN email (your templates) to the recipient.
+The app fires every notification event as a JSON **POST to `{N8N_WEBHOOK_BASE_URL}/{event}`**.
+Each event has a ready-made n8n workflow you can import in seconds.
 
-```
-n8n/
-├── README.md                  ← this guide
-├── build-workflows.ts         ← rebuilds workflows if you edit templates
-├── templates/                 ← the 10 MTN-branded HTML emails (source of truth)
-│   ├── 01-welcome.html
-│   ├── 02-charging-time-up.html
-│   ├── 03-first-escalation.html
-│   ├── 04-admin-alert.html
-│   ├── 05-your-turn.html
-│   ├── 06-booking-cancelled.html
-│   ├── 07-booking-confirmed.html      ┐
-│   ├── 08-charging-started.html       │ added by us, matching your
-│   ├── 09-ten-minute-warning.html     │ design language
-│   └── 10-queue-update.html           ┘
-└── workflows/                 ← READY TO IMPORT (generated)
-    ├── ECQM_01_welcome.json
-    ├── ECQM_02_booking-confirmed.json
-    ├── ECQM_03_your-turn.json
-    ├── ECQM_04_charging-started.json
-    ├── ECQM_05_ten-minute-warning.json
-    ├── ECQM_06_ev-fully-charged.json
-    ├── ECQM_07_driver-escalation.json
-    ├── ECQM_08_queue-update.json
-    ├── ECQM_09_booking-cancelled.json
-    └── ECQM_10_admin-escalation.json
-```
+## Where to get the workflows
 
----
+**⬇️ Download page: open `/n8n-workflows/` in the app preview.**
 
-## Quick start
+That page lists all 11 workflow JSONs with one-click download links, import
+steps, the env-var setup and the escalation timeline. The raw files are at:
 
-### 1. Import
-n8n → **Workflows → Import from File** → import each JSON from `n8n/workflows/`
-(10 files).
+| # | File | Webhook path | Fired when |
+|---|------|--------------|------------|
+| 01 | [`ECQM_01_welcome.json`](../public/n8n-workflows/ECQM_01_welcome.json) | `/welcome` | First profile save → onboarding email |
+| 02 | [`ECQM_02_ev-fully-charged.json`](../public/n8n-workflows/ECQM_02_ev-fully-charged.json) | `/ev-fully-charged` | Session complete → grace window starts |
+| 03 | [`ECQM_03_your-turn.json`](../public/n8n-workflows/ECQM_03_your-turn.json) | `/your-turn` | Bay freed → next driver promoted |
+| 04 | [`ECQM_04_booking-confirmed.json`](../public/n8n-workflows/ECQM_04_booking-confirmed.json) | `/booking-confirmed` | Slot booked or driver joins queue |
+| 05 | [`ECQM_05_charging-started.json`](../public/n8n-workflows/ECQM_05_charging-started.json) | `/charging-started` | Driver confirms "I've started charging" |
+| 06 | [`ECQM_06_slot-reminder.json`](../public/n8n-workflows/ECQM_06_slot-reminder.json) | `/slot-reminder` | 15-minute slot reminder |
+| 07 | [`ECQM_07_booking-cancelled.json`](../public/n8n-workflows/ECQM_07_booking-cancelled.json) | `/booking-cancelled` | Booking cancelled (driver or admin) |
+| 08 | [`ECQM_08_queue-update.json`](../public/n8n-workflows/ECQM_08_queue-update.json) | `/queue-update` | Driver's queue position changed |
+| 09 | [`ECQM_09_ten-minute-warning.json`](../public/n8n-workflows/ECQM_09_ten-minute-warning.json) | `/ten-minute-warning` | 10 minutes left in session |
+| 10 | [`ECQM_10_driver-escalation.json`](../public/n8n-workflows/ECQM_10_driver-escalation.json) | `/driver-escalation` | Grace expired → final reminder to driver |
+| 11 | [`ECQM_11_admin-escalation.json`](../public/n8n-workflows/ECQM_11_admin-escalation.json) | `/admin-escalation` | Driver overstayed → ops alert to facilities |
 
-### 2. SMTP credential (once)
-**Credentials → Add → Send Email (SMTP)** — ask MTN IT for the relay host/port.
-Name it **`MTN SMTP`**. Then open each workflow's **Send Email** node and select
-this credential.
+(If the app is running at `https://your-app.vly.sh`, the files are served at
+`https://your-app.vly.sh/n8n-workflows/ECQM_01_welcome.json`, etc.)
 
-### 3. Shared secret
-- App side: Keys tab → `N8N_WEBHOOK_BASE_URL` = `https://n8n…/webhook`
-  (no trailing slash) and `N8N_WEBHOOK_SECRET` = a random string.
-- n8n side: in each workflow, open **Verify Secret** and set
-  `const EXPECTED_SECRET = '<same value>'`. Leave `''` to skip.
+## Import steps (click-by-click)
 
-### 4. Activate
-Toggle each workflow **Active** (production URLs only work when active).
+1. Open `/n8n-workflows/` in the app preview and download all 11 JSON files.
+2. In n8n: **Workflows → ⋯ (top-right) → Import from File** — or drag the JSON
+   onto an empty canvas. Repeat for each file.
+3. Each workflow is **Webhook → Verify Secret → Send Email**:
+   - **Send Email** node: create/select your SMTP credential (call it **MTN SMTP**).
+     The default sender is `evcharging@mtn.com` — change the *From* field if needed.
+   - **Verify Secret** node: replace the empty `EXPECTED_SECRET = ''` with your
+     `N8N_WEBHOOK_SECRET` value (or leave it empty to skip the check).
+   - **Admin Escalation** only: recipient is `{{ $json.admin_email || "facilities@mtn.com" }}`
+     — change `facilities@mtn.com` to your real ops mailbox.
+4. **Save** each workflow, then toggle it **Active**. n8n returns 404 for
+   inactive production webhooks, so this step is mandatory.
 
-### 5. Test
+## Environment variables (Keys tab)
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `N8N_WEBHOOK_BASE_URL` | **Yes** | n8n base URL, no trailing slash, no event path — e.g. `https://n8n.yourcompany.com/webhook` |
+| `N8N_WEBHOOK_SECRET` | Recommended | Any long random string; sent as `secret` in every payload and checked by Verify Secret |
+
+## Test without booking anything
+
 ```bash
-curl -X POST https://n8n…/webhook/ev-fully-charged \
+curl -X POST https://n8n.yourcompany.com/webhook/ev-fully-charged \
   -H "Content-Type: application/json" \
-  -d '{"event_type":"ev_fully_charged",
-       "user":{"id":"t","email":"you@mtn.com","name":"Test Driver","push_subscription":null},
-       "user_name":"Test Driver","user_email":"you@mtn.com",
-       "message":"test","station":"Bay 1","grace_minutes":10,
-       "timestamp":"2026-09-25T13:00:00Z","secret":"<YOUR_SECRET>"}'
+  -d '{
+    "event_type":"ev_fully_charged",
+    "user":{"id":"test","email":"you@mtn.com","push_subscription":null},
+    "user_name":"Test Driver","user_email":"you@mtn.com",
+    "message":"Test from ECQM",
+    "station":"Bay 1","graceMinutes":"10","grace_minutes":"10",
+    "timestamp":"2026-09-28T13:00:00Z","secret":"YOUR_SECRET"
+  }'
 ```
 
----
+A 200 + delivered email = workflow side done.
 
-## Event → template mapping
+## Payload reference
 
-| # | Workflow file | Webhook path | When the app fires it | Template | Recipient |
-|---|---|---|---|---|---|
-| 01 | `ECQM_01_welcome.json` | `/welcome` | Account created (first profile save) | 01 Welcome | `user_email` |
-| 02 | `ECQM_02_booking-confirmed.json` | `/booking-confirmed` | Slot booked / joined queue | 07 Booking Confirmed | `user_email` |
-| 03 | `ECQM_03_your-turn.json` | `/your-turn` | Bay freed → next driver promoted | 05 Your Turn | `user_email` |
-| 04 | `ECQM_04_charging-started.json` | `/charging-started` | Driver confirms "I've started charging" | 08 Charging Started | `user_email` |
-| 05 | `ECQM_05_ten-minute-warning.json` | `/ten-minute-warning` | 10 minutes left in session | 09 10-Minute Warning | `user_email` |
-| 06 | `ECQM_06_ev-fully-charged.json` | `/ev-fully-charged` | 45 min elapsed → grace window opens | 02 Charging Time Up | `user_email` |
-| 07 | `ECQM_07_driver-escalation.json` | `/driver-escalation` | Grace expired, EV not moved | 03 First Escalation | `user_email` |
-| 08 | `ECQM_08_queue-update.json` | `/queue-update` | Driver's queue position changed | 10 Queue Update | `user_email` |
-| 09 | `ECQM_09_booking-cancelled.json` | `/booking-cancelled` | Booking cancelled | 06 Booking Cancelled | `user_email` |
-| 10 | `ECQM_10_admin-escalation.json` | `/admin-escalation` | Grace expired → ops alert | 04 Admin Alert | `admin_email` (fallback `facilities@mtn.com`) |
-
-### Escalation timeline (matches your Admin Alert template)
-
-```
-Session ends (45 min)          → 06 Charging Time Up        (reminder 1)
-   └─ 10-min grace expires     → 07 Final Reminder (driver) (reminder 2)
-                                  10 Admin Alert (ops)      ← manual follow-up
-```
-
----
-
-## Payload reference (fields your templates use)
-
-Every webhook POST includes:
+Every event POSTs the same envelope; extra fields vary:
 
 ```json
 {
   "event_type": "ev_fully_charged",
-  "user": { "id": "…", "email": "…", "name": "…", "push_subscription": null },
-  "user_name": "Ada Obi",
-  "user_email": "ada@mtn.com",
-  "name": "Ada Obi",
-  "email": "ada@mtn.com",
+  "user": { "id": "jd7…", "email": "driver@mtn.com", "name": "Driver", "push_subscription": null },
+  "user_name": "Driver",
+  "user_email": "driver@mtn.com",
+  "name": "Driver",
+  "email": "driver@mtn.com",
   "message": "…",
-  "station": "Bay 1",
-  "grace_minutes": 10,
-  "charge_minutes": 45,
-  "queue_position": 3,
-  "end_time": "1:45 PM",
-  "when": "2026-09-25",
-  "byAdmin": "false",
-  "timestamp": "2026-09-25T13:04:11.000Z",
-  "secret": "…"
+  "grace_minutes": "10", "charge_minutes": "45", "queue_position": "3", "end_time": "1:45 PM",
+  "station": "Bay 1", "when": "2026-09-28",
+  "timestamp": "…", "secret": "…"
 }
 ```
 
-Notes:
-- `name`/`email` (top level) exist for template 01's `{{ $json.name }}` /
-  `{{ $json.email }}`.
-- Event-specific fields: `end_time` on charging-started & ten-minute-warning;
-  `queue_position` on booking-confirmed (when queued), queue-update and
-  admin-escalation; `when` on booking-confirmed, queue-update,
-  booking-cancelled, slot-reminder.
-- Missing fields render blank in email clients — that's safe; each field is
-  only used by the template that gets it.
+| Event | Extra fields |
+|---|---|
+| `welcome` | `name`, `chargeMinutes`/`charge_minutes` |
+| `booking_confirmed` | `when`, `station`, `chargeMinutes`, `queuePosition` (+ snake_case aliases) |
+| `your_turn` | `station`, `chargeMinutes` |
+| `charging_started` | `station`, `endTime`, `chargeMinutes` |
+| `reminder` | `when`, `station` |
+| `ev_fully_charged` | `station`, `graceMinutes` |
+| `almost_done` | `station` |
+| `queue_update` | `when`, `queuePosition` |
+| `cancelled` | `when`, `byAdmin`, `userName`, `userEmail`, `vehicleReg`, `phone` |
+| `driver_escalation` | `station`, `graceMinutes`, `queuePosition` |
+| `admin_escalation` | `station`, `userName`, `userEmail`, `vehicleReg`, `phone`, `completedAt` |
 
-### Admin escalation recipient
-Workflow 10 sends to `{{ $json.admin_email }}` with fallback
-`facilities@mtn.com`. The app doesn't send `admin_email` yet — either hardcode
-your ops mailbox in the **Send Email** node's "To Email" field, or add
-`admin_email` via a Set node. (A future app update can emit the admin's address
-automatically.)
+Templates use the top-level snake_case fields (`{{ $json.user_name }}`,
+`{{ $json.grace_minutes }}`, …) with camelCase fallbacks inside the payload.
 
----
+## Escalation timeline (2 automated reminders)
 
-## Editing templates
+1. Session end → **Charging Time Up** (reminder 1) — the `/ev-fully-charged` workflow
+2. Grace expires → **Final Reminder** to driver (reminder 2) — `/driver-escalation`
+3. Still not moved → **Ops Alert** to facilities — `/admin-escalation`
+   (recipient `{{ $json.admin_email || "facilities@mtn.com" }}`)
 
-The HTML files in `templates/` are the source of truth. To change any email:
+## Verify the app → n8n connection
 
-1. Edit the `.html` file (keep the `{{ $json.* }}` expressions).
-2. Rebuild: `bun n8n/build-workflows.ts`
-3. Re-import the changed workflow JSON into n8n (or paste the new HTML into the
-   Send Email node directly).
-
----
+1. Set the env vars in the Keys tab.
+2. Trigger any event (book a slot, or the curl above).
+3. Admin dashboard → **Settings → Notification delivery**: the *n8n webhooks*
+   chip flips to **Active** once `N8N_WEBHOOK_BASE_URL` exists.
+4. **Recent deliveries** shows per-channel results:
+   - `n8n: sent` → POST succeeded
+   - `n8n: skipped (N8N_WEBHOOK_BASE_URL not set)` → env var missing
+   - `n8n: skipped (webhook call failed)` → wrong URL, n8n down, or workflow inactive
+5. n8n **Executions** tab shows every received call and node errors.
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| App shows `n8n: skipped (not set)` | `N8N_WEBHOOK_BASE_URL` missing in Keys tab |
-| `n8n: skipped (webhook call failed)` | Workflow not **Active** (404), path typo, n8n unreachable from Convex |
-| Execution succeeds, no email | SMTP credential/relay issue — check **Executions → Send Email** node error |
-| `{{ $json.field }}` blank in received email | Payload wrapped: the Verify Secret node unwraps `body`; ensure Send Email connects after it |
-| Empty executions (dropped) | Secret mismatch — align `EXPECTED_SECRET` with the Keys tab |
-| 404 from curl | Used `/webhook-test/…` instead of production `/webhook/…`, or workflow inactive |
+| Can't find the workflows | They're served from the app: open `/n8n-workflows/` in the preview |
+| `n8n: skipped (not set)` in Recent deliveries | `N8N_WEBHOOK_BASE_URL` not saved in Keys tab |
+| `webhook call failed` | Workflow not **Active** (404), wrong path, or n8n unreachable |
+| Email never arrives despite `n8n: sent` | Check n8n Executions — SMTP credential is the usual culprit |
+| Payload empty in n8n expressions | The Verify Secret code node unwraps `$json.body` — reference fields directly (`{{ $json.user_name }}`) |
 
----
+## Customizing the email design
 
-## Security
-
-- The shared secret is checked **before** any email is sent; spoofed requests
-  produce empty executions.
-- Webhook URLs are URL-path auth only — set `N8N_WEBHOOK_SECRET` in production.
-- Sender `evcharging@mtn.com`: ensure the SMTP relay is authorized (SPF/DKIM)
-  for that address or mail will fail / land in spam.
+Each workflow's **Send Email** node contains the full HTML template inline.
+Edit it right in n8n (Expression editor), or ask me to regenerate the files —
+they live in `public/n8n-workflows/` and are rebuilt with the persistent file
+tools, so they survive redeploys.

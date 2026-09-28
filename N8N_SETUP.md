@@ -1,10 +1,11 @@
 # n8n Email Setup for MTN ECQM
 
-> **TL;DR:** Ready-to-import workflow JSONs for all 9 events are in
-> [`n8n/workflows/`](n8n/workflows/) — import them, attach your SMTP credential,
-> paste the shared secret into each **Verify Secret** node, activate. Full
-> per-workflow guide: [`n8n/README.md`](n8n/README.md). Everything below
-> explains how the integration works and how to build workflows from scratch.
+> **TL;DR:** Ready-to-import workflow JSONs for all 11 events are served from
+> the app itself — open **`/n8n-workflows/`** in the preview for a download
+> page (files like `/n8n-workflows/ECQM_01_welcome.json`). Import them, attach
+> your SMTP credential, paste the shared secret into each **Verify Secret**
+> node, activate. Full guide: [`n8n/README.md`](n8n/README.md). Everything
+> below explains how the integration works and how to build from scratch.
 
 The app fires every notification event as a JSON **POST to an n8n webhook**, and
 n8n handles email delivery (SMTP, Gmail, SendGrid, Mailgun — whatever your n8n
@@ -33,9 +34,9 @@ URL base (it contains `/webhook/`, not `/webhook-test/`).
 
 ## 2. Create the workflows — import the ready-made JSONs (or build from scratch)
 
-**Fastest path:** import the 9 ready-made workflow files from
-[`n8n/workflows/`](n8n/workflows/) (one per event, pre-wired with secret check
-and branded MTN templates) — see [`n8n/README.md`](n8n/README.md) for the
+**Fastest path:** download the 11 ready-made workflow files from
+**`/n8n-workflows/`** in the app preview (one per event, pre-wired with secret
+check and branded MTN templates) — see [`n8n/README.md`](n8n/README.md) for the
 click-by-click guide, then skip to section 4.
 
 ### Building from scratch (reference)
@@ -52,6 +53,8 @@ The app POSTs to `{N8N_WEBHOOK_BASE_URL}/{event}`:
 | `queue_update` | `/queue-update` | Driver's queue position changed |
 | `cancelled` | `/booking-cancelled` | Booking cancelled (by driver or admin) |
 | `admin_escalation` | `/admin-escalation` | Driver overstayed grace period → ops alert |
+| `driver_escalation` | `/driver-escalation` | Grace expired → final reminder to driver |
+| `almost_done` | `/ten-minute-warning` | 10 minutes left in session |
 | `welcome` | `/welcome` | First profile save → onboarding email |
 
 **Recommended structure:** one workflow per event (easier debugging), or a single
