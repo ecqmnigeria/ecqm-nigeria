@@ -9,6 +9,7 @@ import {
   Cog,
   Forward,
   Play,
+  Search,
   Undo2,
   Users,
   Zap,
@@ -94,6 +95,8 @@ type AppUserRow = {
   _id: string;
   name: string | null;
   email: string | null;
+  phone: string | null;
+  vehicleReg: string | null;
   role: string;
   isAnonymous: boolean;
   totalBookings: number;
@@ -581,15 +584,55 @@ function AnalyticsPanel() {
 function UsersPanel() {
   const users = useQuery(api.adminUsers.allUsers) as AppUserRow[] | undefined;
   const setRole = useMutation(api.adminUsers.setRole);
+  const [search, setSearch] = useState("");
+
+  if (users === undefined) {
+    return (
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Registered users</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Skeleton className="h-40 w-full" />
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const q = search.trim().toLowerCase();
+  const filtered =
+    q === ""
+      ? users
+      : users.filter((u) =>
+          [u.name, u.email, u.phone, u.vehicleReg].some((v) =>
+            (v ?? "").toLowerCase().includes(q),
+          ),
+        );
 
   return (
     <Card>
       <CardHeader className="pb-3">
-        <CardTitle className="text-base">Registered users</CardTitle>
+        <CardTitle className="text-base">
+          Registered users
+          <span className="ml-2 text-xs font-normal text-muted-foreground">
+            {filtered.length} of {users.length}
+          </span>
+        </CardTitle>
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by name, email, phone or vehicle reg…"
+            className="pl-9"
+          />
+        </div>
       </CardHeader>
       <CardContent>
-        {users === undefined ? (
-          <Skeleton className="h-40 w-full" />
+        {filtered.length === 0 ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            No users match “{search}”.
+          </p>
         ) : (
           <Table>
             <TableHeader>
@@ -601,11 +644,16 @@ function UsersPanel() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {users.map((u) => (
+              {filtered.map((u) => (
                 <TableRow key={u._id}>
                   <TableCell>
                     <p className="font-medium">{u.name ?? u.email ?? "Anonymous"}</p>
                     <p className="text-xs text-muted-foreground">{u.email ?? "—"}</p>
+                    {(u.phone || u.vehicleReg) && (
+                      <p className="text-xs text-muted-foreground">
+                        {[u.phone, u.vehicleReg].filter(Boolean).join(" · ")}
+                      </p>
+                    )}
                   </TableCell>
                   <TableCell>
                     <Badge variant={u.role === "admin" ? "default" : "outline"}>

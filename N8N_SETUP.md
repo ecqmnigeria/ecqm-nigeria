@@ -1,11 +1,11 @@
 # n8n Email Setup for MTN ECQM
 
-> **TL;DR:** Ready-to-import workflow JSONs for all 11 events are served from
-> the app itself — open **`/n8n-workflows/`** in the preview for a download
-> page (files like `/n8n-workflows/ECQM_01_welcome.json`). Import them, attach
-> your SMTP credential, paste the shared secret into each **Verify Secret**
-> node, activate. Full guide: [`n8n/README.md`](n8n/README.md). Everything
-> below explains how the integration works and how to build from scratch.
+> **TL;DR:** Ready-to-import workflow JSONs for all 10 events live in
+> [`n8n/workflows/`](n8n/workflows/) in the project file tree (open it in the
+> editor). Import them, connect a **Gmail credential** on each **Send Gmail**
+> node, paste the shared secret into each **Verify Secret** node, activate.
+> Full guide: [`n8n/README.md`](n8n/README.md). Everything
+> below explains how the integration works and how to build workflows from scratch.
 
 The app fires every notification event as a JSON **POST to an n8n webhook**, and
 n8n handles email delivery (SMTP, Gmail, SendGrid, Mailgun — whatever your n8n
@@ -34,10 +34,11 @@ URL base (it contains `/webhook/`, not `/webhook-test/`).
 
 ## 2. Create the workflows — import the ready-made JSONs (or build from scratch)
 
-**Fastest path:** download the 11 ready-made workflow files from
-**`/n8n-workflows/`** in the app preview (one per event, pre-wired with secret
-check and branded MTN templates) — see [`n8n/README.md`](n8n/README.md) for the
-click-by-click guide, then skip to section 4.
+**Fastest path:** import the 10 ready-made workflow files from
+[`n8n/workflows/`](n8n/workflows/) in the project file tree (one per event,
+pre-wired with secret check and branded MTN templates) — see
+[`n8n/README.md`](n8n/README.md) for the click-by-click guide, then skip to
+section 4.
 
 ### Building from scratch (reference)
 

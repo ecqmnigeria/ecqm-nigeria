@@ -14,6 +14,8 @@ export const allUsers = query({
       _id: u._id,
       name: u.name ?? null,
       email: u.email ?? null,
+      phone: u.phone ?? null,
+      vehicleReg: u.vehicleReg ?? null,
       role: u.role ?? "user",
       isAnonymous: u.isAnonymous ?? false,
       createdAt: u._creationTime,

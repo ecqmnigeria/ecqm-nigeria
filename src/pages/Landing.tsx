@@ -278,15 +278,9 @@ export default function Landing() {
       <footer className="border-t border-border/60 py-8">
         <div className="mx-auto flex w-full max-w-6xl flex-col items-center justify-between gap-4 px-4 text-sm text-muted-foreground sm:flex-row sm:px-6">
           <Logo />
-          <p className="text-center">
+          <p>
             © 2026 MTN Group. All rights reserved. | EV Charging Management System v1.0
           </p>
-          <Link
-            to="/n8n-workflows"
-            className="text-xs underline-offset-4 transition-colors hover:text-foreground hover:underline"
-          >
-            n8n Workflows
-          </Link>
         </div>
       </footer>
     </div>

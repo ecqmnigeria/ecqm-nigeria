@@ -5,36 +5,36 @@ Each event has a ready-made n8n workflow you can import in seconds.
 
 ## Where to get the workflows
 
-**⬇️ Download page: open `/n8n-workflows/` in the app preview.**
-
-That page lists all 11 workflow JSONs with one-click download links, import
-steps, the env-var setup and the escalation timeline. The raw files are at:
+The importable JSON files live in **`n8n/workflows/`** in the project (open the
+file tree in the editor). Import each one, or duplicate a workflow in n8n and
+swap the webhook path + template.
 
 | # | File | Webhook path | Fired when |
 |---|------|--------------|------------|
-| 01 | [`ECQM_01_welcome.json`](../public/n8n-workflows/ECQM_01_welcome.json) | `/welcome` | First profile save → onboarding email |
-| 02 | [`ECQM_02_ev-fully-charged.json`](../public/n8n-workflows/ECQM_02_ev-fully-charged.json) | `/ev-fully-charged` | Session complete → grace window starts |
-| 03 | [`ECQM_03_your-turn.json`](../public/n8n-workflows/ECQM_03_your-turn.json) | `/your-turn` | Bay freed → next driver promoted |
-| 04 | [`ECQM_04_booking-confirmed.json`](../public/n8n-workflows/ECQM_04_booking-confirmed.json) | `/booking-confirmed` | Slot booked or driver joins queue |
-| 05 | [`ECQM_05_charging-started.json`](../public/n8n-workflows/ECQM_05_charging-started.json) | `/charging-started` | Driver confirms "I've started charging" |
-| 06 | [`ECQM_06_slot-reminder.json`](../public/n8n-workflows/ECQM_06_slot-reminder.json) | `/slot-reminder` | 15-minute slot reminder |
-| 07 | [`ECQM_07_booking-cancelled.json`](../public/n8n-workflows/ECQM_07_booking-cancelled.json) | `/booking-cancelled` | Booking cancelled (driver or admin) |
-| 08 | [`ECQM_08_queue-update.json`](../public/n8n-workflows/ECQM_08_queue-update.json) | `/queue-update` | Driver's queue position changed |
-| 09 | [`ECQM_09_ten-minute-warning.json`](../public/n8n-workflows/ECQM_09_ten-minute-warning.json) | `/ten-minute-warning` | 10 minutes left in session |
-| 10 | [`ECQM_10_driver-escalation.json`](../public/n8n-workflows/ECQM_10_driver-escalation.json) | `/driver-escalation` | Grace expired → final reminder to driver |
-| 11 | [`ECQM_11_admin-escalation.json`](../public/n8n-workflows/ECQM_11_admin-escalation.json) | `/admin-escalation` | Driver overstayed → ops alert to facilities |
-
-(If the app is running at `https://your-app.vly.sh`, the files are served at
-`https://your-app.vly.sh/n8n-workflows/ECQM_01_welcome.json`, etc.)
+| 01 | `ECQM_01_welcome.json` | `/welcome` | First profile save → onboarding email |
+| 02 | `ECQM_02_booking-confirmed.json` | `/booking-confirmed` | Slot booked or driver joins queue |
+| 03 | `ECQM_03_your-turn.json` | `/your-turn` | Bay freed → next driver promoted |
+| 04 | `ECQM_04_charging-started.json` | `/charging-started` | Driver confirms "I've started charging" |
+| 05 | `ECQM_05_ten-minute-warning.json` | `/ten-minute-warning` | 10 minutes left in session |
+| 06 | `ECQM_06_ev-fully-charged.json` | `/ev-fully-charged` | Session complete → grace window starts |
+| 07 | `ECQM_07_driver-escalation.json` | `/driver-escalation` | Grace expired → final reminder to driver |
+| 08 | `ECQM_08_queue-update.json` | `/queue-update` | Driver's queue position changed |
+| 09 | `ECQM_09_booking-cancelled.json` | `/booking-cancelled` | Booking cancelled (driver or admin) |
+| 10 | `ECQM_10_admin-escalation.json` | `/admin-escalation` | Driver overstayed → ops alert to facilities |
 
 ## Import steps (click-by-click)
 
-1. Open `/n8n-workflows/` in the app preview and download all 11 JSON files.
+1. Open the project file tree and grab the JSONs from `n8n/workflows/`.
 2. In n8n: **Workflows → ⋯ (top-right) → Import from File** — or drag the JSON
-   onto an empty canvas. Repeat for each file.
-3. Each workflow is **Webhook → Verify Secret → Send Email**:
-   - **Send Email** node: create/select your SMTP credential (call it **MTN SMTP**).
-     The default sender is `evcharging@mtn.com` — change the *From* field if needed.
+   onto an empty canvas (Ctrl/Cmd+V with the JSON copied also works). Repeat for each file.
+3. Each workflow is **ECQM Event (Webhook) → Verify Secret → Send Gmail**:
+   - **Send Gmail** node: connect your **Gmail credential** (OAuth2 — n8n walks
+     you through "Sign in with Google"; a regular Gmail account can send ~500
+     emails/day, Google Workspace ~2,000). All 10 nodes reference a credential
+     named "Gmail account (MTN)" — either create one with that name or pick your
+     own in each node.
+   - Sender name shows as **MTN EV Charging**; emails come from your Gmail
+     account's address (Gmail always sends from the connected account).
    - **Verify Secret** node: replace the empty `EXPECTED_SECRET = ''` with your
      `N8N_WEBHOOK_SECRET` value (or leave it empty to skip the check).
    - **Admin Escalation** only: recipient is `{{ $json.admin_email || "facilities@mtn.com" }}`
@@ -125,15 +125,15 @@ Templates use the top-level snake_case fields (`{{ $json.user_name }}`,
 
 | Symptom | Fix |
 |---|---|
-| Can't find the workflows | They're served from the app: open `/n8n-workflows/` in the preview |
+| Can't find the workflows | They live in `n8n/workflows/` in the project file tree (open via the editor) |
 | `n8n: skipped (not set)` in Recent deliveries | `N8N_WEBHOOK_BASE_URL` not saved in Keys tab |
 | `webhook call failed` | Workflow not **Active** (404), wrong path, or n8n unreachable |
-| Email never arrives despite `n8n: sent` | Check n8n Executions — SMTP credential is the usual culprit |
+| Email never arrives despite `n8n: sent` | Check n8n Executions — the Gmail credential (re-auth) is the usual culprit |
 | Payload empty in n8n expressions | The Verify Secret code node unwraps `$json.body` — reference fields directly (`{{ $json.user_name }}`) |
 
 ## Customizing the email design
 
-Each workflow's **Send Email** node contains the full HTML template inline.
-Edit it right in n8n (Expression editor), or ask me to regenerate the files —
-they live in `public/n8n-workflows/` and are rebuilt with the persistent file
-tools, so they survive redeploys.
+Each workflow's **Send Gmail** node contains the full HTML template inline
+(**Message** field, expression editor). Edit it right in n8n, or edit the
+source HTML in `n8n/templates/` and run `bun n8n/build-workflows.ts` to
+regenerate all 10 JSONs, then re-import the changed ones.

@@ -137,20 +137,19 @@ function workflowFor(spec: Spec) {
     },
     {
       parameters: {
-        fromEmail: "evcharging@mtn.com",
-        toEmail: recipient,
+        sendTo: recipient,
         subject: spec.subject,
-        emailFormat: "html",
-        html,
-        options: {},
+        emailType: "html",
+        message: html,
+        options: { senderName: "MTN EV Charging" },
       },
       id: `mail-00000000-0000-4000-8000-${slugOf(spec.path).padEnd(12, "0").slice(0, 12)}`,
-      name: "Send Email",
-      type: "n8n-nodes-base.emailSend",
+      name: "Send Gmail",
+      type: "n8n-nodes-base.gmail",
       typeVersion: 2.1,
       position: [440, 0],
       credentials: {
-        smtp: { id: "REPLACE_WITH_YOUR_SMTP_CREDENTIAL_ID", name: "MTN SMTP" },
+        gmailOAuth2: { id: "REPLACE_WITH_YOUR_GMAIL_CREDENTIAL_ID", name: "Gmail account (MTN)" },
       },
     },
   ];
@@ -160,7 +159,7 @@ function workflowFor(spec: Spec) {
       main: [[{ node: "Verify Secret", type: "main", index: 0 }]],
     },
     "Verify Secret": {
-      main: [[{ node: "Send Email", type: "main", index: 0 }]],
+      main: [[{ node: "Send Gmail", type: "main", index: 0 }]],
     },
   };
 
@@ -190,6 +189,6 @@ for (const spec of SPECS) {
 }
 
 console.log(
-  "\nDone. Import each JSON into n8n, attach your SMTP credential to the",
-  "'Send Email' node, paste N8N_WEBHOOK_SECRET into 'Verify Secret', activate.",
+  "\nDone. Import each JSON into n8n, select your Gmail credential on the",
+  "'Send Gmail' node, paste N8N_WEBHOOK_SECRET into 'Verify Secret', activate.",
 );
