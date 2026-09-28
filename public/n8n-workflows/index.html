@@ -5,39 +5,27 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>MTN ECQM · n8n Workflow Downloads</title>
   <style>
-    body {
-      margin: 0;
-      background: #f4f5f2;
-      font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      color: #111111;
-    }
-    header { background: #ffcc00; padding: 40px 16px; }
-    header .inner { max-width: 720px; margin: 0 auto; display: flex; align-items: center; gap: 14px; }
-    .logo-dot { width: 48px; height: 48px; border-radius: 50%; background: #111111; color: #ffcc00; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 22px; }
-    header h1 { margin: 0; font-size: 24px; }
-    header p { margin: 2px 0 0; font-size: 14px; color: #333; }
+    body { margin: 0; background: #f4f5f7; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #111; }
+    header { background: #000; padding: 40px 16px; text-align: center; }
+    header h1 { color: #FFCC00; font-size: 24px; margin: 0; }
+    header p { color: #fff; font-size: 14px; margin: 6px 0 0; }
     main { max-width: 720px; margin: 0 auto; padding: 32px 16px 64px; }
     h2 { font-size: 18px; margin: 32px 0 12px; }
     ol.steps { line-height: 1.8; font-size: 15px; color: #333; padding-left: 20px; }
-    .card { background: #fff; border: 1px solid #e5e5e5; border-radius: 12px; padding: 18px 20px; margin: 10px 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .card { background: #fff; border: 1px solid #e5e5e5; border-radius: 12px; padding: 16px 20px; margin: 10px 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
     .card .name { font-weight: 700; font-size: 15px; }
     .card .desc { font-size: 13px; color: #6b7280; margin-top: 2px; }
     .card .path { font-family: ui-monospace, monospace; font-size: 12px; background: #fafaf7; border: 1px solid #e5e5e5; padding: 2px 8px; border-radius: 6px; color: #374151; }
-    a.dl { background: #111111; color: #ffcc00; text-decoration: none; font-size: 14px; font-weight: 700; padding: 10px 18px; border-radius: 9999px; white-space: nowrap; }
-    a.dl:hover { background: #000; }
-    .note { background: #fff; border-left: 4px solid #ffcc00; border-radius: 8px; padding: 14px 16px; font-size: 14px; color: #374151; }
+    a.dl { background: #FFCC00; color: #111; text-decoration: none; font-size: 14px; font-weight: 700; padding: 10px 18px; border-radius: 9999px; white-space: nowrap; }
+    a.dl:hover { filter: brightness(0.95); }
+    .note { background: #fff; border-left: 4px solid #FFCC00; border-radius: 8px; padding: 14px 16px; font-size: 14px; color: #374151; }
     code { background: #fafaf7; border: 1px solid #e5e5e5; border-radius: 4px; padding: 1px 5px; font-size: 13px; }
   </style>
 </head>
 <body>
   <header>
-    <div class="inner">
-      <div class="logo-dot">M</div>
-      <div>
-        <h1>MTN ECQM — n8n Workflows</h1>
-        <p>11 ready-to-import automation workflows · one per notification event</p>
-      </div>
-    </div>
+    <h1>MTN ECQM — n8n Workflows</h1>
+    <p>10 ready-to-import automation workflows · one per notification event</p>
   </header>
 
   <main>
@@ -45,7 +33,7 @@
     <ol class="steps">
       <li>Download the JSON files below.</li>
       <li>In n8n: <b>Workflows → ⋯ → Import from File</b> (or drag the file onto the canvas).</li>
-      <li>Create one <b>Send Email</b> SMTP credential ("MTN SMTP") and select it in each workflow's Send Email node.</li>
+      <li>Create one SMTP credential ("MTN SMTP") and select it in each workflow's <b>Send Email</b> node.</li>
       <li>Paste your <code>N8N_WEBHOOK_SECRET</code> value into each <b>Verify Secret</b> node (the <code>EXPECTED_SECRET</code> line).</li>
       <li>Save and toggle each workflow <b>Active</b> (production webhooks only respond when active).</li>
     </ol>
@@ -53,124 +41,44 @@
     <h2>Downloads</h2>
 
     <div class="card">
-      <div>
-        <div class="name">01 · Welcome</div>
-        <div class="desc">Onboarding email for new drivers</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:10px;">
-        <span class="path">/welcome</span>
-        <a class="dl" href="ECQM_01_welcome.json" download>Download</a>
-      </div>
+      <div><div class="name">01 · Welcome</div><div class="desc">Onboarding email for new drivers</div></div>
+      <div style="display:flex;align-items:center;gap:10px;"><span class="path">/welcome</span><a class="dl" href="ECQM_01_welcome.json" download>Download</a></div>
     </div>
-
     <div class="card">
-      <div>
-        <div class="name">02 · EV Fully Charged</div>
-        <div class="desc">Grace-window notice to move the EV</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:10px;">
-        <span class="path">/ev-fully-charged</span>
-        <a class="dl" href="ECQM_02_ev-fully-charged.json" download>Download</a>
-      </div>
+      <div><div class="name">02 · Booking Confirmed</div><div class="desc">Slot booked or queue joined</div></div>
+      <div style="display:flex;align-items:center;gap:10px;"><span class="path">/booking-confirmed</span><a class="dl" href="ECQM_02_booking-confirmed.json" download>Download</a></div>
     </div>
-
     <div class="card">
-      <div>
-        <div class="name">03 · Your Turn</div>
-        <div class="desc">Bay freed up — plug in now</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:10px;">
-        <span class="path">/your-turn</span>
-        <a class="dl" href="ECQM_03_your-turn.json" download>Download</a>
-      </div>
+      <div><div class="name">03 · Your Turn</div><div class="desc">Bay freed — plug in now</div></div>
+      <div style="display:flex;align-items:center;gap:10px;"><span class="path">/your-turn</span><a class="dl" href="ECQM_03_your-turn.json" download>Download</a></div>
     </div>
-
     <div class="card">
-      <div>
-        <div class="name">04 · Booking Confirmed</div>
-        <div class="desc">Slot booked or queue joined</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:10px;">
-        <span class="path">/booking-confirmed</span>
-        <a class="dl" href="ECQM_04_booking-confirmed.json" download>Download</a>
-      </div>
+      <div><div class="name">04 · Charging Started</div><div class="desc">Session timer begins</div></div>
+      <div style="display:flex;align-items:center;gap:10px;"><span class="path">/charging-started</span><a class="dl" href="ECQM_04_charging-started.json" download>Download</a></div>
     </div>
-
     <div class="card">
-      <div>
-        <div class="name">05 · Charging Started</div>
-        <div class="desc">Session timer begins</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:10px;">
-        <span class="path">/charging-started</span>
-        <a class="dl" href="ECQM_05_charging-started.json" download>Download</a>
-      </div>
+      <div><div class="name">05 · 10-Minute Warning</div><div class="desc">Session ending soon</div></div>
+      <div style="display:flex;align-items:center;gap:10px;"><span class="path">/ten-minute-warning</span><a class="dl" href="ECQM_05_ten-minute-warning.json" download>Download</a></div>
     </div>
-
     <div class="card">
-      <div>
-        <div class="name">06 · Slot Reminder</div>
-        <div class="desc">Upcoming slot reminder</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:10px;">
-        <span class="path">/slot-reminder</span>
-        <a class="dl" href="ECQM_06_slot-reminder.json" download>Download</a>
-      </div>
+      <div><div class="name">06 · Charging Time Up</div><div class="desc">Grace window starts (reminder 1)</div></div>
+      <div style="display:flex;align-items:center;gap:10px;"><span class="path">/ev-fully-charged</span><a class="dl" href="ECQM_06_ev-fully-charged.json" download>Download</a></div>
     </div>
-
     <div class="card">
-      <div>
-        <div class="name">07 · Booking Cancelled</div>
-        <div class="desc">Cancellation confirmation</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:10px;">
-        <span class="path">/booking-cancelled</span>
-        <a class="dl" href="ECQM_07_booking-cancelled.json" download>Download</a>
-      </div>
+      <div><div class="name">07 · Final Reminder to Driver</div><div class="desc">Grace expired (reminder 2)</div></div>
+      <div style="display:flex;align-items:center;gap:10px;"><span class="path">/driver-escalation</span><a class="dl" href="ECQM_07_driver-escalation.json" download>Download</a></div>
     </div>
-
     <div class="card">
-      <div>
-        <div class="name">08 · Queue Update</div>
-        <div class="desc">Queue position changed</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:10px;">
-        <span class="path">/queue-update</span>
-        <a class="dl" href="ECQM_08_queue-update.json" download>Download</a>
-      </div>
+      <div><div class="name">08 · Queue Update</div><div class="desc">Queue position changed</div></div>
+      <div style="display:flex;align-items:center;gap:10px;"><span class="path">/queue-update</span><a class="dl" href="ECQM_08_queue-update.json" download>Download</a></div>
     </div>
-
     <div class="card">
-      <div>
-        <div class="name">09 · Ten Minute Warning</div>
-        <div class="desc">Session ending soon</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:10px;">
-        <span class="path">/ten-minute-warning</span>
-        <a class="dl" href="ECQM_09_ten-minute-warning.json" download>Download</a>
-      </div>
+      <div><div class="name">09 · Booking Cancelled</div><div class="desc">Cancellation confirmation</div></div>
+      <div style="display:flex;align-items:center;gap:10px;"><span class="path">/booking-cancelled</span><a class="dl" href="ECQM_09_booking-cancelled.json" download>Download</a></div>
     </div>
-
     <div class="card">
-      <div>
-        <div class="name">10 · Driver Escalation</div>
-        <div class="desc">Final reminder after grace expires (reminder 2)</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:10px;">
-        <span class="path">/driver-escalation</span>
-        <a class="dl" href="ECQM_10_driver-escalation.json" download>Download</a>
-      </div>
-    </div>
-
-    <div class="card">
-      <div>
-        <div class="name">11 · Admin Escalation</div>
-        <div class="desc">Ops alert to facilities after 2 reminders</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:10px;">
-        <span class="path">/admin-escalation</span>
-        <a class="dl" href="ECQM_11_admin-escalation.json" download>Download</a>
-      </div>
+      <div><div class="name">10 · Admin Escalation (Ops)</div><div class="desc">Ops alert after 2 reminders</div></div>
+      <div style="display:flex;align-items:center;gap:10px;"><span class="path">/admin-escalation</span><a class="dl" href="ECQM_10_admin-escalation.json" download>Download</a></div>
     </div>
 
     <h2>Environment variables (Keys tab)</h2>
@@ -181,9 +89,9 @@
 
     <h2>Escalation timeline</h2>
     <ol class="steps">
-      <li>Session ends → <b>Charging Time Up</b> email (reminder 1)</li>
+      <li>Session ends → <b>Charging Time Up</b> (reminder 1)</li>
       <li>Grace expires → <b>Final Reminder</b> to driver (reminder 2)</li>
-      <li>Still not moved → <b>Ops Alert</b> to facilities</li>
+      <li>Still not moved → <b>Admin Alert</b> to ops team</li>
     </ol>
   </main>
 </body>
