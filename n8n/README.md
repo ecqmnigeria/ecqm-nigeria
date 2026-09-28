@@ -5,9 +5,10 @@ Each event has a ready-made n8n workflow you can import in seconds.
 
 ## Where to get the workflows
 
-The importable JSON files live in **`n8n/workflows/`** in the project (open the
-file tree in the editor). Import each one, or duplicate a workflow in n8n and
-swap the webhook path + template.
+The importable JSON files live in **`public/n8n-workflows/`** in the project —
+this folder is indexed by the editor's file tree (and shipped as static app
+assets), so you can open and copy each JSON right from the tree. The build
+source stays in `n8n/templates/` + `n8n/build-workflows.ts`.
 
 | # | File | Webhook path | Fired when |
 |---|------|--------------|------------|
@@ -24,7 +25,8 @@ swap the webhook path + template.
 
 ## Import steps (click-by-click)
 
-1. Open the project file tree and grab the JSONs from `n8n/workflows/`.
+1. Open `public/n8n-workflows/` in the editor's file tree and copy each JSON
+   (or download it).
 2. In n8n: **Workflows → ⋯ (top-right) → Import from File** — or drag the JSON
    onto an empty canvas (Ctrl/Cmd+V with the JSON copied also works). Repeat for each file.
 3. Each workflow is **ECQM Event (Webhook) → Verify Secret → Send Gmail**:
@@ -125,7 +127,7 @@ Templates use the top-level snake_case fields (`{{ $json.user_name }}`,
 
 | Symptom | Fix |
 |---|---|
-| Can't find the workflows | They live in `n8n/workflows/` in the project file tree (open via the editor) |
+| Can't find the workflows | They live in `public/n8n-workflows/` in the file tree (that folder is always indexed) |
 | `n8n: skipped (not set)` in Recent deliveries | `N8N_WEBHOOK_BASE_URL` not saved in Keys tab |
 | `webhook call failed` | Workflow not **Active** (404), wrong path, or n8n unreachable |
 | Email never arrives despite `n8n: sent` | Check n8n Executions — the Gmail credential (re-auth) is the usual culprit |
@@ -136,4 +138,5 @@ Templates use the top-level snake_case fields (`{{ $json.user_name }}`,
 Each workflow's **Send Gmail** node contains the full HTML template inline
 (**Message** field, expression editor). Edit it right in n8n, or edit the
 source HTML in `n8n/templates/` and run `bun n8n/build-workflows.ts` to
-regenerate all 10 JSONs, then re-import the changed ones.
+regenerate all 10 JSONs, then copy the changed ones from `n8n/workflows/`
+into `public/n8n-workflows/` so they appear in the editor tree again.
