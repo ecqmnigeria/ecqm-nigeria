@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
+import { useSearchParams } from "react-router";
 import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
@@ -9,9 +10,30 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Loader2 } from "lucide-react";
 
+const VALID_TABS = new Set([
+  "charge",
+  "bookings",
+  "profile",
+  "live",
+  "analytics",
+  "users",
+  "settings",
+]);
+
+/**
+ * Deep links like /dashboard?tab=users (from email CTA buttons) open the
+ * dashboard directly on that tab. Defaults to "charge" for unknown/missing
+ * values — the user dashboard's primary view.
+ */
+function initialTabFromUrl(): string {
+  const requested = new URLSearchParams(window.location.search).get("tab");
+  return requested && VALID_TABS.has(requested) ? requested : "charge";
+}
+
 export default function Dashboard() {
   const { user, isLoading } = useAuth();
-  const [tab, setTab] = useState("charge");
+  const [tab, setTab] = useState(initialTabFromUrl);
+  const [, setSearchParams] = useSearchParams();
   const claimFirstAdmin = useMutation(api.roleBootstrap.claimFirstAdmin);
   const ensureBootstrap = useMutation(api.roleBootstrap.ensureBootstrap);
 
@@ -34,7 +56,11 @@ export default function Dashboard() {
     !isLoading && user && !user.isAnonymous && role === undefined;
   const displayName = user?.name?.trim() || user?.email || "";
 
-  const handleTabChange = (id: string) => setTab(id);
+  const handleTabChange = (id: string) => {
+    setTab(id);
+    // Keep the URL in sync so a refreshed tab or a shared link reopens it.
+    setSearchParams(id === "charge" ? {} : { tab: id }, { replace: true });
+  };
 
   return (
     <DashboardShell

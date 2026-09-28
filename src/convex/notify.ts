@@ -271,6 +271,10 @@ export const dispatch = internalAction({
       // Aliases for the welcome template ({{ $json.name }}, {{ $json.email }})
       name: args.userName ?? null,
       email: args.email ?? null,
+      // Base app URL for email CTA deep links, e.g.
+      // {{ $json.app_url }}/dashboard?tab=charge — set APP_URL in the Keys tab
+      // (prod URL, no trailing slash).
+      app_url: process.env.APP_URL ?? null,
       message: args.message,
       // snake_case aliases matching the MTN email templates:
       grace_minutes: extra.graceMinutes,

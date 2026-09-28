@@ -50,6 +50,7 @@ source stays in `n8n/templates/` + `n8n/build-workflows.ts`.
 |---|---|---|
 | `N8N_WEBHOOK_BASE_URL` | **Yes** | n8n base URL, no trailing slash, no event path — e.g. `https://n8n.yourcompany.com/webhook` |
 | `N8N_WEBHOOK_SECRET` | Recommended | Any long random string; sent as `secret` in every payload and checked by Verify Secret |
+| `APP_URL` | **Yes** (for working buttons) | This app's public URL, no trailing slash — e.g. `https://friendly-ermine-41.vly.sh`. Injected as `app_url` in every payload so the email CTA buttons can deep-link to `/dashboard?tab=…` |
 
 ## Test without booking anything
 
@@ -80,6 +81,7 @@ Every event POSTs the same envelope; extra fields vary:
   "user_email": "driver@mtn.com",
   "name": "Driver",
   "email": "driver@mtn.com",
+  "app_url": "https://friendly-ermine-41.vly.sh",
   "message": "…",
   "grace_minutes": "10", "charge_minutes": "45", "queue_position": "3", "end_time": "1:45 PM",
   "station": "Bay 1", "when": "2026-09-28",

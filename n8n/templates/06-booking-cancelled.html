@@ -371,14 +371,14 @@
 
       <!-- CTA -->
       <div class="cta-container">
-        <a href="#" class="cta-button">Contact Facilities Team</a>
+        <a href="mailto:facilities@mtn.com" class="cta-button">Contact Facilities Team</a>
       </div>
       <p class="cta-subtext">Our team is ready to assist you</p>
 
       <hr class="divider" />
 
       <p class="rebooking-text">
-        Want to try again? <a href="#">Book a new charging slot</a>
+        Want to try again? <a href="{{ $json.app_url }}/dashboard?tab=charge">Book a new charging slot</a>
       </p>
 
     </div>
@@ -388,8 +388,8 @@
       <p class="footer-thanks">Thanks,</p>
       <p class="footer-team">MTN Nigeria EV Charging Team</p>
       <div class="footer-links">
-        <a href="#">Help Center</a> •
-        <a href="#">Contact Support</a>
+        <a href="{{ $json.app_url }}">Help Center</a> •
+        <a href="mailto:facilities@mtn.com">Contact Support</a>
       </div>
       <p class="footer-copyright">© 2026 MTN Nigeria. All rights reserved.</p>
     </div>

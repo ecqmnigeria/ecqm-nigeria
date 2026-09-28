@@ -459,14 +459,14 @@
 
       <!-- CTA -->
       <div class="cta-container">
-        <a href="#" class="cta-button">Book Your First Slot</a>
+        <a href="{{ $json.app_url }}/dashboard?tab=charge" class="cta-button">Book Your First Slot</a>
       </div>
       <p class="cta-subtext">It only takes a minute to get started</p>
 
       <hr class="divider" />
 
       <p class="help-text">
-        Need help? <a href="#">Visit our Help Center</a>
+        Need help? <a href="{{ $json.app_url }}">Visit our Help Center</a>
       </p>
 
     </div>
@@ -476,8 +476,8 @@
       <p class="footer-thanks">Thanks,</p>
       <p class="footer-team">MTN Nigeria EV Charging Team</p>
       <div class="footer-links">
-        <a href="#">Help Center</a> •
-        <a href="#">Contact Support</a>
+        <a href="{{ $json.app_url }}">Help Center</a> •
+        <a href="mailto:facilities@mtn.com">Contact Support</a>
       </div>
       <p class="footer-copyright">© 2026 MTN Nigeria. All rights reserved.</p>
     </div>
