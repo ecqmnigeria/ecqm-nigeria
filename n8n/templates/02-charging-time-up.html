@@ -6,15 +6,18 @@
 <title>Charging Time Up - MTN EV Charging</title>
 
 <style>
+  /* MTN Brighter Sans — self-hosted by the app (public/fonts/).
+     Note: Gmail strips @font-face and falls back to the system fonts below;
+     Apple Mail, iOS Mail and Thunderbird render the real MTN font. */
   @font-face {
     font-family: 'MTN Brighter Sans';
-    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Regular.woff2') format('woff2');
+    src: url('{{ $json.app_url || "https://friendly-ermine-41.vly.sh" }}/fonts/MTNBrighterSans-Regular.ttf') format('truetype');
     font-weight: 400;
     font-style: normal;
   }
   @font-face {
     font-family: 'MTN Brighter Sans';
-    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Bold.woff2') format('woff2');
+    src: url('{{ $json.app_url || "https://friendly-ermine-41.vly.sh" }}/fonts/MTNBrighterSans-Bold.ttf') format('truetype');
     font-weight: 700;
     font-style: normal;
   }
@@ -302,7 +305,7 @@
 
     <!-- Content -->
     <div class="content">
-      <p class="greeting">Hi {{ $json.user_name }},</p>
+      <p class="greeting">Hi {{ $json.user_name || "driver" }},</p>
       <p class="main-message">
         Your <strong>45 minutes</strong> of charging time have ended.
         Please move your EV now so the <strong>next person in queue</strong> can begin charging.
@@ -312,7 +315,7 @@
       <div class="countdown-card">
         <p class="countdown-label">Grace Period Remaining</p>
         <div class="countdown-timer">
-          <span class="countdown-number">{{ $json.grace_minutes }}</span>
+          <span class="countdown-number">{{ $json.grace_minutes || "10" }}</span>
           <span class="countdown-unit">Minutes</span>
         </div>
         <p class="countdown-subtext">Before the next reminder is sent</p>

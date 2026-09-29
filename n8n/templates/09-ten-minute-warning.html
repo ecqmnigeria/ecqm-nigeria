@@ -6,15 +6,18 @@
 <title>10 Minutes Remaining - MTN EV Charging</title>
 
 <style>
+  /* MTN Brighter Sans — self-hosted by the app (public/fonts/).
+     Note: Gmail strips @font-face and falls back to the system fonts below;
+     Apple Mail, iOS Mail and Thunderbird render the real MTN font. */
   @font-face {
     font-family: 'MTN Brighter Sans';
-    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Regular.woff2') format('woff2');
+    src: url('{{ $json.app_url || "https://friendly-ermine-41.vly.sh" }}/fonts/MTNBrighterSans-Regular.ttf') format('truetype');
     font-weight: 400;
     font-style: normal;
   }
   @font-face {
     font-family: 'MTN Brighter Sans';
-    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Bold.woff2') format('woff2');
+    src: url('{{ $json.app_url || "https://friendly-ermine-41.vly.sh" }}/fonts/MTNBrighterSans-Bold.ttf') format('truetype');
     font-weight: 700;
     font-style: normal;
   }
@@ -280,9 +283,9 @@
 
     <!-- Content -->
     <div class="content">
-      <p class="greeting">Hi {{ $json.user_name }},</p>
+      <p class="greeting">Hi {{ $json.user_name || "driver" }},</p>
       <p class="main-message">
-        Your charging session at {{ $json.station }} has <strong>10 minutes remaining</strong>.
+        Your charging session at {{ $json.station || "the station" }} has <strong>10 minutes remaining</strong>.
         Please make your way back to your EV so you can move it promptly when the
         full-charge alert arrives.
       </p>
@@ -294,7 +297,7 @@
           <span class="countdown-number">10</span>
           <span class="countdown-unit">Minutes</span>
         </div>
-        <p class="countdown-subtext">Ends around {{ $json.end_time }}</p>
+        <p class="countdown-subtext">Ends around {{ $json.end_time || "shortly" }}</p>
       </div>
 
       <!-- Action Note -->

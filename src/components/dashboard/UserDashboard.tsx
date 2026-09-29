@@ -164,7 +164,7 @@ function ChargePanel() {
   const now = useNow(10_000);
 
   const settings = useQuery(api.settings.getPublic);
-  const slots = useQuery(api.appBookings.slots, { date: dateKey });
+  const allSlots = useQuery(api.appBookings.allSlots, { date: dateKey });
   const myToday = useQuery(api.appBookings.myToday) as MyToday | undefined;
   const summary = useQuery(api.appBookings.daySummary) as DaySummary | undefined;
   const queue = useQuery(api.appBookings.queue, { date: dateKey }) as QueueRow[] | undefined;
@@ -177,6 +177,18 @@ function ChargePanel() {
   const confirmMoved = useMutation(api.appBookings.confirmMoved);
 
   const [pendingSlot, setPendingSlot] = useState<number | null>(null);
+
+  // Past-slot handling: a window whose start time has already passed is no
+  // longer bookable and shows as "Passed". Computed against the live clock
+  // (useNow ticks every 10s) because Convex queries only re-run on DB
+  // changes — without this, stale "available" slots linger for hours.
+  const gridSlots = useMemo(() => {
+    return (allSlots ?? [])
+      .map((s) => ({ ...s, isPast: s.startTs <= now }))
+      .filter((s) => s.isPast || s.status === "available")
+      .sort((a, b) => a.startTs - b.startTs);
+  }, [allSlots, now]);
+  const bookableCount = gridSlots.filter((s) => !s.isPast).length;
 
   // Station operates Monday–Friday only — skip weekends in the day picker.
   const next7Days = useMemo(() => {
@@ -357,13 +369,13 @@ function ChargePanel() {
           <CardTitle className="text-base">Pick a slot · {fmtDateKey(dateKey)}</CardTitle>
         </CardHeader>
         <CardContent>
-          {slots === undefined ? (
+          {allSlots === undefined ? (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
               {Array.from({ length: 12 }).map((_, i) => (
                 <Skeleton key={i} className="h-16" />
               ))}
             </div>
-          ) : slots.length === 0 ? (
+          ) : gridSlots.length === 0 ? (
             <div className="rounded-lg border border-dashed border-border p-4">
               <p className="text-sm font-medium">No available slots this day</p>
               <p className="mt-1 text-xs text-muted-foreground">
@@ -382,31 +394,56 @@ function ChargePanel() {
               </Button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-              {slots.map((s: Slot) => {
-                const disabled =
-                  pendingSlot !== null || (myToday !== null && dayOffset === 0);
-                return (
-                  <button
-                    key={s.startTs}
-                    disabled={disabled}
-                    onClick={() => handleBook(s.startTs)}
-                    className={`rounded-lg border p-3 text-left transition-all ${
-                      disabled
-                        ? "border-border/60 bg-muted/30 opacity-60"
-                        : "border-primary/40 bg-primary/5 hover:border-primary hover:bg-primary/15"
-                    } ${pendingSlot === s.startTs ? "animate-pulse" : ""}`}
+            <>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+                {gridSlots.map((s) => {
+                  const disabled =
+                    s.isPast ||
+                    pendingSlot !== null ||
+                    (myToday !== null && dayOffset === 0);
+                  return (
+                    <button
+                      key={s.startTs}
+                      disabled={disabled}
+                      onClick={() => handleBook(s.startTs)}
+                      className={`rounded-lg border p-3 text-left transition-all ${
+                        disabled
+                          ? "border-border/60 bg-muted/30 opacity-60"
+                          : "border-primary/40 bg-primary/5 hover:border-primary hover:bg-primary/15"
+                      } ${pendingSlot === s.startTs ? "animate-pulse" : ""}`}
+                    >
+                      <p className="text-sm font-semibold">{s.label}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {s.isPast
+                          ? "Passed"
+                          : s.capacity - s.booked > 0
+                            ? `${s.capacity - s.booked} bay${s.capacity - s.booked > 1 ? "s" : ""} free`
+                            : "Available"}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+              {bookableCount === 0 && (
+                <div className="mt-3 rounded-lg border border-dashed border-border p-4">
+                  <p className="text-sm font-medium">No bookable windows left</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {dayOffset === 0
+                      ? "Every remaining window has already passed or is taken — join the queue and we'll alert you when a bay frees up."
+                      : "This day is fully booked. Join the queue to hold your place in line."}
+                  </p>
+                  <Button
+                    className="glow-lime-sm mt-3 gap-2"
+                    size="sm"
+                    onClick={handleJoinQueue}
+                    disabled={myToday !== null && dayOffset === 0}
                   >
-                    <p className="text-sm font-semibold">{s.label}</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {s.capacity - s.booked > 0
-                        ? `${s.capacity - s.booked} bay${s.capacity - s.booked > 1 ? "s" : ""} free`
-                        : "Available"}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
+                    <ListOrdered className="size-4" />
+                    Join the queue
+                  </Button>
+                </div>
+              )}
+            </>
           )}
           {myToday !== null && dayOffset === 0 && (
             <p className="mt-3 text-xs text-muted-foreground">

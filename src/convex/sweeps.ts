@@ -52,7 +52,10 @@ export const sweep = internalMutation({
           type: "almost_done",
           title: "10 minutes left",
           message: `Your charging session has 10 minutes remaining. Please get ready to move your EV when the full-charge alert arrives.`,
-          payload: { station: station?.name ?? "", endTime: fmtTime(b.slotEndTime) },
+          payload: {
+            station: station?.name ?? "",
+            endTime: fmtTime(b.slotEndTime),
+          },
         });
       }
 

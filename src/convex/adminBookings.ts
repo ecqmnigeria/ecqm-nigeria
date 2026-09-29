@@ -163,6 +163,7 @@ export const adminCancel = mutation({
       type: "cancelled",
       title: "Booking cancelled",
       message: `Your booking for ${booking.bookingDate} was cancelled by the station operator.`,
+      payload: { when: booking.bookingDate },
     });
     if (wasCharging) await promoteNextInQueue(ctx, booking.bookingDate, now);
     return { ok: true };
@@ -257,6 +258,7 @@ export const adminPrioritize = mutation({
       type: "queue_update",
       title: "Queue priority updated",
       message: `You've been moved to the front of the queue for ${dateKey}.`,
+      payload: { when: dateKey, queuePosition: "1" },
     });
     return { ok: true };
   },
@@ -285,12 +287,19 @@ export const adminForceStart = mutation({
         currentBookingId: booking._id,
       });
     }
+    const station = booking.stationId ? await ctx.db.get(booking.stationId) : null;
+    const settingsRow = await ctx.db.query("businessSettings").first();
     await notifyUser(ctx, {
       userId: booking.userId,
       bookingId: booking._id,
       type: "your_turn",
       title: "Charging session started",
       message: `Your charging session has started${booking.slotStartTime !== undefined ? ` (scheduled ${fmtTime(booking.slotStartTime)} UTC)` : ""}. Please plug in your EV.`,
+      payload: {
+        station: station?.name ?? "",
+        chargeMinutes: String(settingsRow?.slotDurationMinutes ?? 45),
+        graceMinutes: String(GRACE_PERIOD_MINUTES),
+      },
     });
     return { ok: true };
   },

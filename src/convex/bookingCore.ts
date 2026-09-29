@@ -233,6 +233,7 @@ export async function promoteNextInQueue(
       type: "queue_update",
       title: "Queue update",
       message: `Your queue position is now #${i + 1} for ${dateKey}.`,
+      payload: { when: dateKey, queuePosition: String(i + 1) },
     });
   }
   return true;

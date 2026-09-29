@@ -6,15 +6,18 @@
 <title>Booking Confirmed - MTN EV Charging</title>
 
 <style>
+  /* MTN Brighter Sans — self-hosted by the app (public/fonts/).
+     Note: Gmail strips @font-face and falls back to the system fonts below;
+     Apple Mail, iOS Mail and Thunderbird render the real MTN font. */
   @font-face {
     font-family: 'MTN Brighter Sans';
-    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Regular.woff2') format('woff2');
+    src: url('{{ $json.app_url || "https://friendly-ermine-41.vly.sh" }}/fonts/MTNBrighterSans-Regular.ttf') format('truetype');
     font-weight: 400;
     font-style: normal;
   }
   @font-face {
     font-family: 'MTN Brighter Sans';
-    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Bold.woff2') format('woff2');
+    src: url('{{ $json.app_url || "https://friendly-ermine-41.vly.sh" }}/fonts/MTNBrighterSans-Bold.ttf') format('truetype');
     font-weight: 700;
     font-style: normal;
   }
@@ -344,7 +347,7 @@
 
     <!-- Content -->
     <div class="content">
-      <p class="greeting">Hi {{ $json.user_name }},</p>
+      <p class="greeting">Hi {{ $json.user_name || "driver" }},</p>
       <p class="main-message">
         Your EV charging booking has been confirmed. Here are your session details:
       </p>
@@ -353,19 +356,19 @@
       <div class="info-card">
         <div class="info-row">
           <div class="info-row-label">Date</div>
-          <div class="info-row-value">{{ $json.when }}</div>
+          <div class="info-row-value">{{ $json.when || "your booked day" }}</div>
         </div>
         <div class="info-row">
           <div class="info-row-label">Session Length</div>
-          <div class="info-row-value">{{ $json.charge_minutes }} minutes</div>
+          <div class="info-row-value">{{ $json.charge_minutes || "45" }} minutes</div>
         </div>
         <div class="info-row">
           <div class="info-row-label">Station</div>
-          <div class="info-row-value">{{ $json.station }}</div>
+          <div class="info-row-value">{{ $json.station || "MTN charging station" }}</div>
         </div>
         <div class="info-row">
           <div class="info-row-label">Queue Position</div>
-          <div class="info-row-value">{{ $json.queue_position }}</div>
+          <div class="info-row-value">#{{ $json.queue_position || "1" }}</div>
         </div>
       </div>
 

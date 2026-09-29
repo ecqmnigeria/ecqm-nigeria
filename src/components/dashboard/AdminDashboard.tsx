@@ -10,6 +10,7 @@ import {
   Forward,
   Play,
   Search,
+  Trash2,
   Undo2,
   Users,
   Zap,
@@ -22,6 +23,16 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Tabs,
   TabsContent,
@@ -584,7 +595,24 @@ function AnalyticsPanel() {
 function UsersPanel() {
   const users = useQuery(api.adminUsers.allUsers) as AppUserRow[] | undefined;
   const setRole = useMutation(api.adminUsers.setRole);
+  const deleteUser = useMutation(api.adminUsers.deleteUser);
   const [search, setSearch] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<AppUserRow | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await deleteUser({ userId: deleteTarget._id as Id<"users"> });
+      toast.success("User deleted.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Delete failed.");
+    } finally {
+      setDeleting(false);
+      setDeleteTarget(null);
+    }
+  };
 
   if (users === undefined) {
     return (
@@ -680,6 +708,17 @@ function UsersPanel() {
                         Make admin
                       </Button>
                     )}
+                    {u.role !== "admin" && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="ml-1 h-7 gap-1 px-2 text-xs text-destructive hover:text-destructive"
+                        onClick={() => setDeleteTarget(u)}
+                      >
+                        <Trash2 className="size-3" />
+                        Delete
+                      </Button>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -687,6 +726,39 @@ function UsersPanel() {
           </Table>
         )}
       </CardContent>
+
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete user?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently removes{" "}
+              <span className="font-semibold text-foreground">
+                {deleteTarget?.name ?? deleteTarget?.email ?? "this user"}
+              </span>{" "}
+              along with all their bookings, queue entries and notification
+              history. Any bay assigned to them is freed. This action cannot be
+              undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90"
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmDelete();
+              }}
+            >
+              {deleting ? "Deleting…" : "Delete user"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   );
 }/**

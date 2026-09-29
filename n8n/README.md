@@ -92,19 +92,32 @@ Every event POSTs the same envelope; extra fields vary:
 | Event | Extra fields |
 |---|---|
 | `welcome` | `name`, `chargeMinutes`/`charge_minutes` |
-| `booking_confirmed` | `when`, `station`, `chargeMinutes`, `queuePosition` (+ snake_case aliases) |
-| `your_turn` | `station`, `chargeMinutes` |
+| `booking_confirmed` | `when`, `station`, `chargeMinutes`, `queuePosition` (+ snake_case aliases). For a direct slot booking `station` is the assigned bay name and `queuePosition` is the **day ordinal** (first booking that day = 1, second = 2, …); for queued bookings it's the FIFO position |
+| `your_turn` | `station`, `chargeMinutes`, `graceMinutes` |
 | `charging_started` | `station`, `endTime`, `chargeMinutes` |
 | `reminder` | `when`, `station` |
 | `ev_fully_charged` | `station`, `graceMinutes` |
 | `almost_done` | `station` |
-| `queue_update` | `when`, `queuePosition` |
+| `queue_update` | `when`, `queuePosition` (always present) |
 | `cancelled` | `when`, `byAdmin`, `userName`, `userEmail`, `vehicleReg`, `phone` |
 | `driver_escalation` | `station`, `graceMinutes`, `queuePosition` |
 | `admin_escalation` | `station`, `userName`, `userEmail`, `vehicleReg`, `phone`, `completedAt` |
 
 Templates use the top-level snake_case fields (`{{ $json.user_name }}`,
 `{{ $json.grace_minutes }}`, …) with camelCase fallbacks inside the payload.
+Every template also carries expression fallbacks (e.g. `{{ $json.station || "the station" }}`)
+so a missing field can never render as `[undefined]`.
+
+## Email fonts (MTN Brighter Sans)
+
+The fonts live in `public/fonts/` in this project and are served at
+`https://<your-app>/fonts/MTNBrighterSans-*.ttf`. Each template's `@font-face`
+points at `{{ $json.app_url }}/fonts/…` (with a hardcoded fallback URL), so the
+font is always served by the app itself — no external CDN needed.
+
+> **Gmail caveat:** Gmail strips `@font-face` from all email HTML and renders
+> the fallback system fonts instead — no workaround exists for Gmail. Apple
+> Mail, iOS Mail and Thunderbird will display the real MTN Brighter Sans.
 
 ## Escalation timeline (2 automated reminders)
 

@@ -6,9 +6,10 @@ import { todayKey, fmtTime, isValidDateKey, isWeekday } from "./util";
 import { buildSlots, getQueue, getWaitingDrivers, notifyUser, promoteNextInQueue, releaseStation, type SlotInfo } from "./bookingCore";
 
 /**
- * Slot grid for the signed-in user. Full windows are hidden entirely so the
- * list always shows only genuinely bookable times — as drivers book, taken
- * slots disappear for everyone else in real time.
+ * Slot grid for the signed-in user. Full windows AND windows whose start time
+ * has already passed are hidden entirely so the list always shows only
+ * genuinely bookable times — as drivers book (and as the clock moves), taken
+ * or passed slots disappear for everyone else.
  */
 export const slots = query({
   args: { date: v.string() },
@@ -16,7 +17,22 @@ export const slots = query({
     await requireUserId(ctx);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(args.date)) return [];
     const all = await buildSlots(ctx, args.date);
-    return all.filter((s) => s.status === "available");
+    const now = Date.now();
+    return all.filter((s) => s.status === "available" && s.startTs > now);
+  },
+});
+
+/**
+ * Full day grid (every window with its status, including past/full) for the
+ * booking UI. Callers must derive pass-due state against the current time —
+ * Convex queries only re-run when DB rows change, not when the clock moves.
+ */
+export const allSlots = query({
+  args: { date: v.string() },
+  handler: async (ctx, args): Promise<SlotInfo[]> => {
+    await requireUserId(ctx);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(args.date)) return [];
+    return await buildSlots(ctx, args.date);
   },
 });
 
@@ -199,7 +215,11 @@ export const joinQueue = mutation({
       type: "booking_confirmed",
       title: "Added to queue",
       message: `You're #${q.length + 1} in the queue for ${dateKey}. We'll notify you when it's your turn.`,
-      payload: { queuePosition: String(q.length + 1), when: dateKey },
+      payload: {
+        queuePosition: String(q.length + 1),
+        when: dateKey,
+        chargeMinutes: String(slotDuration),
+      },
     });
     return { bookingId, queuePosition: q.length + 1 };
   },
@@ -235,6 +255,11 @@ export const bookSlot = mutation({
       throw new Error(
         "The station is closed on weekends — bookings are Monday to Friday.",
       );
+    }
+    // A window whose start time has already passed can't be booked — the
+    // grid may still show it briefly if the page was open for a while.
+    if (dateKey === todayKey() && args.slotStart <= now) {
+      throw new Error("That time has already passed — pick a later slot.");
     }
 
     const settingsRow = await ctx.db.query("businessSettings").first();
@@ -277,7 +302,11 @@ export const bookSlot = mutation({
         type: "booking_confirmed",
         title: "Added to queue",
         message: `All bays were taken for that window — you're #${q.length + 1} in the queue for ${dateKey}.`,
-        payload: { queuePosition: String(q.length + 1), when: dateKey },
+        payload: {
+          queuePosition: String(q.length + 1),
+          when: dateKey,
+          chargeMinutes: String(settingsRow?.slotDurationMinutes ?? 45),
+        },
       });
       return { bookingId, isQueued: true, queuePosition: q.length + 1 };
     }
@@ -303,6 +332,13 @@ export const bookSlot = mutation({
       updatedAt: now,
     });
 
+    // Booking ordinal for the day: first booking of the day = #1, the next
+    // driver = #2, and so on (mirrors the FIFO queue position for queued
+    // bookings). This is what the confirmation email shows.
+    const dayBookingCount = dayBookings.filter(
+      (b) => ["pending", "confirmed", "charging", "completed"].includes(b.status),
+    ).length;
+
     await notifyUser(ctx, {
       userId,
       bookingId,
@@ -312,6 +348,8 @@ export const bookSlot = mutation({
       payload: {
         when: dateKey,
         chargeMinutes: String(settingsRow?.slotDurationMinutes ?? 45),
+        station: freeBay?.name ?? "the charging station",
+        queuePosition: String(dayBookingCount + 1),
       },
     });
     return { bookingId, isQueued: false, queuePosition: null };

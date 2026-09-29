@@ -23,13 +23,13 @@ const SPECS: Spec[] = [
     file: "01-welcome.html",
     name: "ECQM 01 · Welcome",
     path: "welcome",
-    subject: `Welcome to MTN EV Charging, {{ $json.user_name }}!`,
+    subject: `Welcome to MTN EV Charging, {{ $json.user_name || "driver" }}!`,
   },
   {
     file: "07-booking-confirmed.html",
     name: "ECQM 02 · Booking Confirmed",
     path: "booking-confirmed",
-    subject: `Your charging slot is confirmed · {{ $json.when }}`,
+    subject: `Your charging slot is confirmed · {{ $json.when || "today" }}`,
   },
   {
     file: "05-your-turn.html",
@@ -41,7 +41,7 @@ const SPECS: Spec[] = [
     file: "08-charging-started.html",
     name: "ECQM 04 · Charging Started",
     path: "charging-started",
-    subject: `Charging started · {{ $json.station }}`,
+    subject: `Charging started · {{ $json.station || "session active" }}`,
   },
   {
     file: "09-ten-minute-warning.html",
@@ -65,7 +65,7 @@ const SPECS: Spec[] = [
     file: "10-queue-update.html",
     name: "ECQM 08 · Queue Update",
     path: "queue-update",
-    subject: `Queue update — you're now #{{ $json.queue_position }}`,
+    subject: `Queue update — you're now #{{ $json.queue_position || "1" }}`,
   },
   {
     file: "06-booking-cancelled.html",

@@ -6,15 +6,18 @@
 <title>Welcome to MTN EV Charging</title>
 
 <style>
+  /* MTN Brighter Sans — self-hosted by the app (public/fonts/).
+     Note: Gmail strips @font-face and falls back to the system fonts below;
+     Apple Mail, iOS Mail and Thunderbird render the real MTN font. */
   @font-face {
     font-family: 'MTN Brighter Sans';
-    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Regular.woff2') format('woff2');
+    src: url('{{ $json.app_url || "https://friendly-ermine-41.vly.sh" }}/fonts/MTNBrighterSans-Regular.ttf') format('truetype');
     font-weight: 400;
     font-style: normal;
   }
   @font-face {
     font-family: 'MTN Brighter Sans';
-    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Bold.woff2') format('woff2');
+    src: url('{{ $json.app_url || "https://friendly-ermine-41.vly.sh" }}/fonts/MTNBrighterSans-Bold.ttf') format('truetype');
     font-weight: 700;
     font-style: normal;
   }

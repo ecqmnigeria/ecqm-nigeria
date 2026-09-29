@@ -176,6 +176,20 @@ export const create = mutation({
       message: isQueued
         ? `You're #${queuePosition} in the queue for ${dateKey}. We'll notify you when it's your turn.`
         : `Your charging slot on ${startLabel} is confirmed.`,
+      payload: isQueued
+        ? {
+            queuePosition: String(queuePosition ?? 1),
+            when: dateKey,
+            chargeMinutes: String(settings.slotDurationMinutes),
+          }
+        : {
+            when: dateKey,
+            chargeMinutes: String(settings.slotDurationMinutes),
+            station: assignedStation
+              ? (stations.find((s) => s._id === assignedStation)?.name ??
+                  "the charging station")
+              : "the charging station",
+          },
     });
 
     return { bookingId, isQueued, queuePosition: queuePosition ?? null };
@@ -218,6 +232,7 @@ export const cancel = mutation({
       type: "cancelled",
       title: "Booking cancelled",
       message: `Your booking for ${booking.bookingDate} has been cancelled.`,
+      payload: { when: booking.bookingDate },
     });
 
     // Free bay → promote next in queue.
@@ -261,6 +276,10 @@ export const markCharged = mutation({
       type: "fully_charged",
       title: "Your EV is fully charged!",
       message: `Your EV is fully charged! Please move your vehicle from ${station.name} within ${GRACE_PERIOD_MINUTES} minutes.`,
+      payload: {
+        station: station.name,
+        graceMinutes: String(GRACE_PERIOD_MINUTES),
+      },
     });
 
     await promoteNextInQueue(ctx, booking.bookingDate, now);

@@ -6,15 +6,18 @@
 <title>Booking Cancelled - MTN EV Charging</title>
 
 <style>
+  /* MTN Brighter Sans — self-hosted by the app (public/fonts/).
+     Note: Gmail strips @font-face and falls back to the system fonts below;
+     Apple Mail, iOS Mail and Thunderbird render the real MTN font. */
   @font-face {
     font-family: 'MTN Brighter Sans';
-    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Regular.woff2') format('woff2');
+    src: url('{{ $json.app_url || "https://friendly-ermine-41.vly.sh" }}/fonts/MTNBrighterSans-Regular.ttf') format('truetype');
     font-weight: 400;
     font-style: normal;
   }
   @font-face {
     font-family: 'MTN Brighter Sans';
-    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Bold.woff2') format('woff2');
+    src: url('{{ $json.app_url || "https://friendly-ermine-41.vly.sh" }}/fonts/MTNBrighterSans-Bold.ttf') format('truetype');
     font-weight: 700;
     font-style: normal;
   }
@@ -345,7 +348,7 @@
 
     <!-- Content -->
     <div class="content">
-      <p class="greeting">Hi {{ $json.user_name }},</p>
+      <p class="greeting">Hi {{ $json.user_name || "driver" }},</p>
       <p class="main-message">
         We're writing to let you know that your charging booking has been
         cancelled by an administrator. We understand this may be inconvenient,

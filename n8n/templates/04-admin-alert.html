@@ -6,15 +6,18 @@
 <title>Manual Attention Required - MTN EV Charging Ops</title>
 
 <style>
+  /* MTN Brighter Sans — self-hosted by the app (public/fonts/).
+     Note: Gmail strips @font-face and falls back to the system fonts below;
+     Apple Mail, iOS Mail and Thunderbird render the real MTN font. */
   @font-face {
     font-family: 'MTN Brighter Sans';
-    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Regular.woff2') format('woff2');
+    src: url('{{ $json.app_url || "https://friendly-ermine-41.vly.sh" }}/fonts/MTNBrighterSans-Regular.ttf') format('truetype');
     font-weight: 400;
     font-style: normal;
   }
   @font-face {
     font-family: 'MTN Brighter Sans';
-    src: url('https://your-cdn.com/fonts/MTNBrighterSans-Bold.woff2') format('woff2');
+    src: url('{{ $json.app_url || "https://friendly-ermine-41.vly.sh" }}/fonts/MTNBrighterSans-Bold.ttf') format('truetype');
     font-weight: 700;
     font-style: normal;
   }
@@ -405,16 +408,16 @@
       <div class="info-card">
         <div class="info-row">
           <div class="info-row-label">User Name</div>
-          <div class="info-row-value">{{ $json.user_name }}</div>
+          <div class="info-row-value">{{ $json.user_name || "Unknown driver" }}</div>
         </div>
         <div class="info-row">
           <div class="info-row-label">Email</div>
-          <div class="info-row-value mono">{{ $json.user_email }}</div>
+          <div class="info-row-value mono">{{ $json.user_email || "unknown" }}</div>
         </div>
         <div class="info-row">
           <div class="info-row-label">Slot</div>
           <div class="info-row-value">
-            <span class="slot-badge">#{{ $json.queue_position }}</span>
+            <span class="slot-badge">#{{ $json.queue_position || "—" }}</span>
           </div>
         </div>
       </div>
