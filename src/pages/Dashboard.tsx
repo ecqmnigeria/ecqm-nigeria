@@ -30,6 +30,25 @@ function initialTabFromUrl(): string {
   return requested && VALID_TABS.has(requested) ? requested : "charge";
 }
 
+const USER_TABS = new Set(["charge", "bookings", "profile"]);
+const ADMIN_TABS = new Set(["live", "analytics", "users", "settings"]);
+
+/**
+ * Resolve a requested tab to one the current dashboard actually renders.
+ * Email CTAs deep-link to ?tab=charge (the driver booking screen) — for an
+ * admin that tab doesn't exist, so land on Live ops instead of a blank panel
+ * (and vice versa for admin-only tabs opened by a regular user).
+ */
+function resolveTab(tab: string, isAdmin: boolean): string {
+  return isAdmin
+    ? ADMIN_TABS.has(tab)
+      ? tab
+      : "live"
+    : USER_TABS.has(tab)
+      ? tab
+      : "charge";
+}
+
 export default function Dashboard() {
   const { user, isLoading } = useAuth();
   const [tab, setTab] = useState(initialTabFromUrl);
@@ -48,6 +67,7 @@ export default function Dashboard() {
 
   const role = user?.role;
   const isAdmin = role === "admin";
+  const effectiveTab = resolveTab(tab, isAdmin);
   // First-run provisioning is in flight; show it as a badge but never block
   // the dashboards on it. If the bootstrap mutation errors (caught below), a
   // role-less user just sees the user dashboard with a "member" badge instead
@@ -85,7 +105,7 @@ export default function Dashboard() {
           </Badge>
         )
       }
-      activeTab={tab}
+      activeTab={effectiveTab}
       onTabChange={handleTabChange}
       isAdmin={isAdmin}
     >
@@ -95,9 +115,9 @@ export default function Dashboard() {
           <Skeleton className="h-64 w-full" />
         </div>
       ) : isAdmin ? (
-        <AdminDashboard tab={tab} onTabChange={handleTabChange} />
+        <AdminDashboard tab={effectiveTab} onTabChange={handleTabChange} />
       ) : (
-        <UserDashboard tab={tab} onTabChange={handleTabChange} />
+        <UserDashboard tab={effectiveTab} onTabChange={handleTabChange} />
       )}
     </DashboardShell>
   );

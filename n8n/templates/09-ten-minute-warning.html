@@ -237,6 +237,20 @@
     margin: 0;
   }
 
+  /* CTA button */
+  .cta-container { text-align: center; margin: 28px 0 0; }
+  .cta-button {
+    display: inline-block;
+    background-color: #FFCC00;
+    color: #000000;
+    font-size: 15px;
+    font-weight: 700;
+    text-decoration: none;
+    padding: 14px 36px;
+    border-radius: 10px;
+    letter-spacing: 0.3px;
+  }
+
   @media only screen and (max-width: 600px) {
     .email-wrapper { padding: 0; }
     .email-container { border-radius: 0; }
@@ -303,6 +317,11 @@
       <!-- Action Note -->
       <div class="action-box">
         <p>🚗 When your session ends, you'll have a grace period to move your EV — the next person in queue is waiting for the bay.</p>
+      </div>
+
+      <!-- CTA -->
+      <div class="cta-container">
+        <a href="{{ $json.app_url || "https://mtnnigeriaevqueuemanager.freebuff.app" }}/dashboard?tab=charge" class="cta-button">View My Session</a>
       </div>
 
     </div>
