@@ -116,9 +116,10 @@ so a missing field can never render as `[undefined]`.
 ## Email fonts (MTN Brighter Sans)
 
 The fonts live in `public/fonts/` in this project and are served at
-`https://<your-app>/fonts/MTNBrighterSans-*.ttf`. Each template's `@font-face`
-points at `{{ $json.app_url }}/fonts/…` (with a hardcoded fallback URL), so the
-font is always served by the app itself — no external CDN needed.
+`https://mtnnigeriaevqueuemanager.freebuff.app/fonts/MTNBrighterSans-*.ttf`.
+Every template's `@font-face` hardcodes this production URL directly, so the
+font is always served by the app itself — no external CDN and no dependency on
+the `APP_URL` variable.
 
 > **Gmail caveat:** Gmail strips `@font-face` from all email HTML and renders
 > the fallback system fonts instead — no workaround exists for Gmail. Apple
