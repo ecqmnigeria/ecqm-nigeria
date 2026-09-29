@@ -315,15 +315,26 @@ export const dispatch = internalAction({
       results.push({ channel: "push", status: "skipped" });
     }
 
-    // 3. Email — branded per-event template
+    // 3. Email — branded per-event template.
+    // n8n is the primary email channel (ECQM email workflows). The built-in
+    // provider is only used as a fallback when n8n webhooks are NOT configured,
+    // so the same event never produces two emails.
     if (args.emailEnabled && args.email) {
-      const extra =
-        typeof args.payload === "object" && args.payload !== null
-          ? (args.payload as Record<string, unknown>)
-          : {};
-      const tpl = emailTemplate(args.type, args.title, args.message, extra);
-      const email = await sendEmail(args.email, tpl.subject, emailShell(tpl.subject, tpl.body), args.message);
-      results.push({ channel: "email", status: email.status, error: email.error });
+      if (process.env.N8N_WEBHOOK_BASE_URL) {
+        results.push({
+          channel: "email",
+          status: "skipped",
+          error: "handled by n8n workflow",
+        });
+      } else {
+        const extra =
+          typeof args.payload === "object" && args.payload !== null
+            ? (args.payload as Record<string, unknown>)
+            : {};
+        const tpl = emailTemplate(args.type, args.title, args.message, extra);
+        const email = await sendEmail(args.email, tpl.subject, emailShell(tpl.subject, tpl.body), args.message);
+        results.push({ channel: "email", status: email.status, error: email.error });
+      }
     } else {
       results.push({ channel: "email", status: "skipped" });
     }

@@ -870,7 +870,11 @@ function PushDeliveryPanel() {
               {recent.map((n) => {
                 const delivery = deliveryOf(n.payload);
                 const emailRow = delivery.find((d) => d.channel === "email");
-                const emailFailed = emailRow && emailRow.status !== "sent";
+                // "skipped (handled by n8n workflow)" is intentional, not a failure.
+                const emailFailed =
+                  emailRow &&
+                  emailRow.status !== "sent" &&
+                  !(emailRow.error ?? "").includes("handled by n8n");
                 return (
                   <div
                     key={n._id}

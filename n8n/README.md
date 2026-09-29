@@ -23,6 +23,11 @@ source stays in `n8n/templates/` + `n8n/build-workflows.ts`.
 | 09 | `ECQM_09_booking-cancelled.json` | `/booking-cancelled` | Booking cancelled (driver or admin) |
 | 10 | `ECQM_10_admin-escalation.json` | `/admin-escalation` | Driver overstayed → ops alert to facilities |
 
+> **Links in every email:** CTA buttons deep-link to `/dashboard?tab=…`, the
+> **Help Center** button opens `/help`, and the legal pages live at `/privacy`
+> and `/terms` — those last two are the URLs Google asks for in the OAuth
+> consent-screen verification form.
+
 ## Import steps (click-by-click)
 
 1. Open `public/n8n-workflows/` in the editor's file tree and copy each JSON
@@ -50,7 +55,7 @@ source stays in `n8n/templates/` + `n8n/build-workflows.ts`.
 |---|---|---|
 | `N8N_WEBHOOK_BASE_URL` | **Yes** | n8n base URL, no trailing slash, no event path — e.g. `https://n8n.yourcompany.com/webhook` |
 | `N8N_WEBHOOK_SECRET` | Recommended | Any long random string; sent as `secret` in every payload and checked by Verify Secret |
-| `APP_URL` | **Yes** (for working buttons) | This app's public URL, no trailing slash — e.g. `https://friendly-ermine-41.vly.sh`. Injected as `app_url` in every payload so the email CTA buttons can deep-link to `/dashboard?tab=…` |
+| `APP_URL` | **Yes** (for working buttons) | This app's **public** URL, no trailing slash — use `https://mtnnigeriaevqueuemanager.freebuff.app` (the domain you actually open the app on). Injected as `app_url` in every payload so the email CTA buttons and `@font-face` URLs resolve. Every template also carries this URL as a hardcoded fallback, so buttons work even if `APP_URL` is empty |
 
 ## Test without booking anything
 

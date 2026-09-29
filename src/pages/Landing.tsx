@@ -278,9 +278,22 @@ export default function Landing() {
       <footer className="border-t border-border/60 py-8">
         <div className="mx-auto flex w-full max-w-6xl flex-col items-center justify-between gap-4 px-4 text-sm text-muted-foreground sm:flex-row sm:px-6">
           <Logo />
-          <p>
-            © 2026 MTN Group. All rights reserved. | EV Charging Management System v1.0
-          </p>
+          <div className="flex flex-col items-center gap-2 sm:flex-row sm:gap-4">
+            <div className="flex items-center gap-4">
+              <Link to="/privacy" className="transition-colors hover:text-foreground">
+                Privacy Policy
+              </Link>
+              <Link to="/terms" className="transition-colors hover:text-foreground">
+                Terms of Service
+              </Link>
+              <Link to="/help" className="transition-colors hover:text-foreground">
+                Help Center
+              </Link>
+            </div>
+            <p>
+              © 2026 MTN Group. All rights reserved. | EV Charging Management System v1.0
+            </p>
+        </div>
         </div>
       </footer>
     </div>
