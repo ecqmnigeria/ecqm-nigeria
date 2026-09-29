@@ -1,7 +1,15 @@
 import { useEffect, useState } from "react";
 
+// Station timezone (Lagos, WAT = UTC+1, no DST). All user-facing dates and
+// times — day picker "Today", slot labels, countdown targets — must match the
+// UTC-based slot epochs the Convex backend computes, so formatters render in
+// station time rather than the viewer's device clock.
+const WAT_MS = 3_600_000;
+
 export function dateKeyOffset(offsetDays: number): string {
-  return new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
+  return new Date(Date.now() + WAT_MS + offsetDays * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
 }
 
 export function fmtDateKey(dateKey: string): string {
@@ -20,9 +28,10 @@ const timeFmt = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
+/** "H:MM AM/PM" for an epoch ms, in station time (WAT). */
 export function fmtTime(ts: number | null): string {
   if (ts === null) return "—";
-  return timeFmt.format(new Date(ts)) + " UTC";
+  return timeFmt.format(new Date(ts + WAT_MS));
 }
 
 /** "H:MM AM/PM" for a "HH:MM" 24-hour settings string (UTC). */

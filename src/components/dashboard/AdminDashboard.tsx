@@ -940,14 +940,14 @@ function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBay
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Opening time (UTC)">
+          <Field label="Opening time (WAT)">
             <Input
               type="time"
               value={s.openingTime}
               onChange={(e) => setS({ ...s, openingTime: e.target.value })}
             />
           </Field>
-          <Field label="Closing time (UTC)">
+          <Field label="Closing time (WAT)">
             <Input
               type="time"
               value={s.closingTime}

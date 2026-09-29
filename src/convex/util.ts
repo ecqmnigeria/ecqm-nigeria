@@ -10,6 +10,15 @@ export const DAY_MS = 86_400_000;
 /** How far in the future a slot can be booked. */
 export const MAX_ADVANCE_DAYS = 14;
 
+/**
+ * Station timezone. The physical charging station is in Lagos, so every
+ * user-facing time (slot labels, opening/closing hours, "today") is computed
+ * in Africa/Lagos (WAT, UTC+1 year-round — no DST, so WAT_MS is constant).
+ * Storage stays in UTC epoch ms; conversion happens only at the edges.
+ */
+export const STATION_TIME_ZONE = "Africa/Lagos";
+const WAT_MS = 3_600_000;
+
 export const DEFAULT_SETTINGS = {
   openingTime: "08:00",
   closingTime: "16:00",
@@ -22,9 +31,9 @@ export const DEFAULT_SETTINGS = {
 
 export type BusinessSettingsDefaults = typeof DEFAULT_SETTINGS;
 
-/** "YYYY-MM-DD" for a timestamp (UTC). */
+/** "YYYY-MM-DD" for a timestamp, in station time (WAT). */
 export function dateKeyFromTs(ts: number): string {
-  return new Date(ts).toISOString().slice(0, 10);
+  return new Date(ts + WAT_MS).toISOString().slice(0, 10);
 }
 
 export function todayKey(now = Date.now()): string {
@@ -51,20 +60,23 @@ export function hmToMinutes(hm: string): number {
   return h * 60 + m;
 }
 
-/** Combine a "YYYY-MM-DD" date and "HH:MM" time into an epoch-ms timestamp (UTC). */
+/**
+ * Combine a "YYYY-MM-DD" date and "HH:MM" time into an epoch-ms timestamp.
+ * "HH:MM" is interpreted in station time (WAT); the result is a UTC epoch.
+ */
 export function combineTs(dateKey: string, hm: string): number {
-  return new Date(`${dateKey}T${hm}:00Z`).getTime();
+  return new Date(`${dateKey}T${hm}:00Z`).getTime() - WAT_MS;
 }
 
-/** "HH:MM" (24h) for a timestamp (UTC) — feeds combineTs round-trips. */
+/** "HH:MM" (24h) for a timestamp in station time — feeds combineTs round-trips. */
 export function hmFromTs(ts: number): string {
-  const d = new Date(ts);
+  const d = new Date(ts + WAT_MS);
   return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
 }
 
-/** "H:MM AM/PM" for a timestamp (UTC), e.g. "8:05 PM". */
+/** "H:MM AM/PM" for a timestamp in station time (WAT), e.g. "8:05 PM". */
 export function fmtTime(ts: number): string {
-  const d = new Date(ts);
+  const d = new Date(ts + WAT_MS);
   let h = d.getUTCHours();
   const m = String(d.getUTCMinutes()).padStart(2, "0");
   const ampm = h >= 12 ? "PM" : "AM";
@@ -83,7 +95,7 @@ export function fmtHm12(hm: string): string {
   return `${h}:${m} ${ampm}`;
 }
 
-/** Human date for a "YYYY-MM-DD" key, e.g. "Mon, Jan 15". */
+/** Human date for a "YYYY-MM-DD" key, e.g. "Mon, Jan 15" (station time). */
 export function fmtDateKey(dateKey: string): string {
   return new Date(`${dateKey}T12:00:00Z`).toLocaleDateString("en-US", {
     weekday: "short",
