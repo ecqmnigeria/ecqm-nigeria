@@ -181,39 +181,54 @@ export const sweep = internalMutation({
         .collect()
         .then((rows) => rows.filter((u) => u.role === "admin"));
 
-      await ctx.db.patch(b._id, { escalationSentAt: now, updatedAt: now });
+      await ctx.db.patch(b._id, {
+        escalationSentAt: now,
+        // The escalation closes the driver's session UI: the move-EV card
+        // disappears and their slots free up for rebooking, even though they
+        // never confirmed the move. The physical bay release (if still held)
+        // happens in the grace-expiry pass above.
+        releasedAt: b.releasedAt ?? now,
+        updatedAt: now,
+      });
       actions.push(`escalation:${b._id}`);
 
-      // Driver-facing "final reminder" (grace expired) — urgent move-now email.
-      await notifyUser(ctx, {
-        userId: b.userId,
-        bookingId: b._id,
-        type: "driver_escalation",
-        title: "Final reminder — move your vehicle now",
-        message: `Please move your vehicle from ${station?.name ?? "the bay"} immediately — the next person in queue is waiting to charge.`,
-        payload: {
-          station: station?.name ?? "",
-          graceMinutes: GRACE_PERIOD_MINUTES,
-        },
-      });
-
-      for (const admin of admins) {
+      // Reminders only for drivers who never handed the bay back. A driver
+      // who confirmed "I've moved my EV" within the grace window (or whose
+      // bay was admin-cleared) has releasedAt stamped and must not be
+      // escalated — the EV is already gone. Note: drivers who ignored the
+      // grace window were auto-released in the pass above within this same
+      // sweep run, so they still escalate correctly here.
+      if (b.releasedAt === undefined) {
         await notifyUser(ctx, {
-          userId: admin._id,
+          userId: b.userId,
           bookingId: b._id,
-          type: "admin_escalation",
-          title: "Overstay escalation",
-          message: `${user?.name ?? user?.email ?? "A driver"} has not moved their EV from ${station?.name ?? "the bay"} more than ${GRACE_PERIOD_MINUTES} minutes after full charge.`,
+          type: "driver_escalation",
+          title: "Final reminder — move your vehicle now",
+          message: `Please move your vehicle from ${station?.name ?? "the bay"} immediately — the next person in queue is waiting to charge.`,
           payload: {
             station: station?.name ?? "",
-            userName: user?.name ?? "",
-            userEmail: user?.email ?? "",
-            vehicleReg: user?.vehicleReg ?? "",
-            phone: user?.phone ?? "",
-            completedAt: b.completedAt ? fmtTime(b.completedAt) : "",
-            queuePosition: b.queuePosition ?? "—",
+            graceMinutes: GRACE_PERIOD_MINUTES,
           },
         });
+
+        for (const admin of admins) {
+          await notifyUser(ctx, {
+            userId: admin._id,
+            bookingId: b._id,
+            type: "admin_escalation",
+            title: "Overstay escalation",
+            message: `${user?.name ?? user?.email ?? "A driver"} has not moved their EV from ${station?.name ?? "the bay"} more than ${GRACE_PERIOD_MINUTES} minutes after full charge.`,
+            payload: {
+              station: station?.name ?? "",
+              userName: user?.name ?? "",
+              userEmail: user?.email ?? "",
+              vehicleReg: user?.vehicleReg ?? "",
+              phone: user?.phone ?? "",
+              completedAt: b.completedAt ? fmtTime(b.completedAt) : "",
+              queuePosition: b.queuePosition ?? "—",
+            },
+          });
+        }
       }
     }
 

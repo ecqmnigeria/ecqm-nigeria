@@ -263,6 +263,9 @@ export const markCharged = mutation({
       completedAt: now,
       notifiedFullyCharged: true,
       graceDeadline: now + GRACE_PERIOD_MINUTES * 60_000,
+      // Bay handed back immediately (admin confirmed) — closes the driver's
+      // move-EV card.
+      releasedAt: now,
       updatedAt: now,
     });
     await ctx.db.patch(station._id, {

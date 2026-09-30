@@ -84,8 +84,12 @@ export const myToday = query({
         (["pending", "confirmed", "charging"].includes(b.status) ||
           // Completed sessions awaiting "I've moved my EV" confirmation are
           // still live for the driver — the move button renders from this
-          // query, so they must not disappear at auto-complete.
-          (b.status === "completed" && b.graceDeadline !== undefined)),
+          // query. Once the bay is handed back (driver confirmed, admin
+          // cleared, or escalation closed it), releasedAt is stamped and the
+          // session stops blocking the slot grid.
+          (b.status === "completed" &&
+            b.graceDeadline !== undefined &&
+            b.releasedAt === undefined)),
     );
     if (!active) return null;
     const station = active.stationId ? await ctx.db.get(active.stationId) : null;
@@ -432,8 +436,12 @@ export const cancelMine = mutation({
         (["pending", "confirmed", "charging"].includes(b.status) ||
           // Completed sessions awaiting "I've moved my EV" confirmation are
           // still live for the driver — the move button renders from this
-          // query, so they must not disappear at auto-complete.
-          (b.status === "completed" && b.graceDeadline !== undefined)),
+          // query. Once the bay is handed back (driver confirmed, admin
+          // cleared, or escalation closed it), releasedAt is stamped and the
+          // session stops blocking the slot grid.
+          (b.status === "completed" &&
+            b.graceDeadline !== undefined &&
+            b.releasedAt === undefined)),
     );
     if (!active) throw new Error("You have no active booking today.");
     const now = Date.now();
