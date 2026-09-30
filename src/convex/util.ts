@@ -2,6 +2,9 @@
 export const CHARGE_SESSION_MINUTES = 45;
 /** Grace period after "fully charged" before escalation. */
 export const GRACE_PERIOD_MINUTES = 10;
+
+/** How long a trashed (deleted) user stays restorable before auto-purge. */
+export const USER_TRASH_RETENTION_DAYS = 30;
 /** Heads-up before session end. */
 export const READY_WARNING_MINUTES = 10;
 /** Reminder window before a slot starts. */

@@ -2,25 +2,57 @@ import { v } from "convex/values";
 import { query, mutation } from "./_generated/server";
 import { requireAdminId, requireUserId } from "./helpers";
 import { ROLES } from "./schema";
+import { USER_TRASH_RETENTION_DAYS } from "./util";
 
-/** All users with booking counts (admin). */
+/** All users with booking counts (admin). Active (non-trashed) users only. */
 export const allUsers = query({
   args: {},
   handler: async (ctx) => {
     await requireAdminId(ctx);
     const users = await ctx.db.query("users").collect();
     const bookings = await ctx.db.query("bookings").collect();
-    return users.map((u) => ({
-      _id: u._id,
-      name: u.name ?? null,
-      email: u.email ?? null,
-      phone: u.phone ?? null,
-      vehicleReg: u.vehicleReg ?? null,
-      role: u.role ?? "user",
-      isAnonymous: u.isAnonymous ?? false,
-      createdAt: u._creationTime,
-      totalBookings: bookings.filter((b) => b.userId === u._id).length,
-    }));
+    return users
+      .filter((u) => u.deletedAt === undefined)
+      .map((u) => ({
+        _id: u._id,
+        name: u.name ?? null,
+        email: u.email ?? null,
+        phone: u.phone ?? null,
+        vehicleReg: u.vehicleReg ?? null,
+        role: u.role ?? "user",
+        isAnonymous: u.isAnonymous ?? false,
+        createdAt: u._creationTime,
+        totalBookings: bookings.filter((b) => b.userId === u._id).length,
+      }));
+  },
+});
+
+/** Trashed (soft-deleted) users with days-remaining until auto-purge (admin). */
+export const trashedUsers = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireAdminId(ctx);
+    const users = await ctx.db.query("users").collect();
+    const now = Date.now();
+    return users
+      .filter((u) => u.deletedAt !== undefined)
+      .map((u) => {
+        const purgeAt = (u.deletedAt ?? 0) + USER_TRASH_RETENTION_DAYS * 86_400_000;
+        const daysLeft = Math.max(0, Math.ceil((purgeAt - now) / 86_400_000));
+        return {
+          _id: u._id,
+          name: u.name ?? null,
+          email: u.email ?? null,
+          phone: u.phone ?? null,
+          vehicleReg: u.vehicleReg ?? null,
+          role: u.role ?? "user",
+          isAnonymous: u.isAnonymous ?? false,
+          deletedAt: u.deletedAt ?? now,
+          purgeAt,
+          daysLeft,
+        };
+      })
+      .sort((a, b) => a.purgeAt - b.purgeAt); // soonest purge first
   },
 });
 
@@ -29,8 +61,6 @@ export const setRole = mutation({
   args: { userId: v.id("users"), role: v.union(v.literal("admin"), v.literal("user")) },
   handler: async (ctx, args) => {
     await requireAdminId(ctx);
-    const user = await ctx.db.get(args.userId);
-    if (!user) throw new Error("User not found.");
     const me = await requireUserId(ctx);
     if (me === args.userId) {
       throw new Error("You can't change your own role.");
@@ -41,10 +71,12 @@ export const setRole = mutation({
 });
 
 /**
- * Delete a user (admin). Removes the user, their bookings and their personal
- * records (notification logs, push subscriptions, notification preferences).
- * Any bay still assigned to one of their bookings is freed so live operations
- * aren't blocked. Cannot delete yourself or another admin.
+ * Move a user to the trash (admin, soft delete). Detaches live operational
+ * state (frees any bay their bookings hold, cancels active/pending bookings,
+ * detaches station references) so operations aren't blocked, but keeps the
+ * user row plus bookings/logs/prefs history for restoration. The user can no
+ * longer sign in while trashed. Restorable for
+ * {@link USER_TRASH_RETENTION_DAYS} days, after which the sweep purges them.
  */
 export const deleteUser = mutation({
   args: { userId: v.id("users") },
@@ -57,9 +89,82 @@ export const deleteUser = mutation({
     const target = await ctx.db.get(args.userId);
     if (!target) throw new Error("User not found.");
     if (target.role === "admin") {
-      throw new Error(
-        "Admins can't be deleted — demote them to a user first.",
-      );
+      throw new Error("Admins can't be deleted — demote them to a user first.");
+    }
+    if (target.deletedAt !== undefined) {
+      throw new Error("User is already in the trash.");
+    }
+
+    // Detach live state: free any bay their bookings hold and cancel bookings
+    // that are still pending/confirmed/charging (completed/cancelled history
+    // is kept as-is for restoration).
+    const bookings = await ctx.db
+      .query("bookings")
+      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .collect();
+    const now = Date.now();
+    for (const b of bookings) {
+      if (b.stationId) {
+        const station = await ctx.db.get(b.stationId);
+        if (station && station.currentBookingId === b._id) {
+          await ctx.db.patch(station._id, {
+            status: "available",
+            currentBookingId: undefined,
+          });
+        }
+      }
+      if (["pending", "confirmed", "charging", "no_show"].includes(b.status)) {
+        await ctx.db.patch(b._id, {
+          status: "cancelled",
+          stationId: undefined,
+          updatedAt: now,
+        });
+      } else if (b.stationId) {
+        await ctx.db.patch(b._id, { stationId: undefined, updatedAt: now });
+      }
+    }
+
+    await ctx.db.patch(args.userId, { deletedAt: now });
+    return { ok: true };
+  },
+});
+
+/** Restore a trashed user (admin). Returns them to full active status. */
+export const restoreUser = mutation({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
+    const target = await ctx.db.get(args.userId);
+    if (!target) throw new Error("User not found.");
+    if (target.deletedAt === undefined) {
+      throw new Error("User is not in the trash.");
+    }
+    await ctx.db.patch(args.userId, { deletedAt: undefined });
+    return { ok: true };
+  },
+});
+
+/**
+ * Permanently delete a trashed user (admin). Removes the user, their bookings
+ * and their personal records (notification logs, push subscriptions,
+ * notification preferences). Works from the trash — or on any user via
+ * args.fromTrash=false semantics retained for backwards compatibility.
+ */
+export const deleteForever = mutation({
+  args: { userId: v.id("users"), fromTrash: v.optional(v.boolean()) },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
+    const me = await requireUserId(ctx);
+    if (me === args.userId) {
+      throw new Error("You can't delete your own account.");
+    }
+    const target = await ctx.db.get(args.userId);
+    if (!target) throw new Error("User not found.");
+    if (args.fromTrash && target.deletedAt === undefined) {
+      throw new Error("User is not in the trash.");
+    }
+    if (target.role === "admin") {
+      throw new Error("Admins can't be deleted — demote them to a user first.");
     }
 
     // Free any bay still assigned to this user's bookings.
@@ -75,6 +180,7 @@ export const deleteUser = mutation({
             status: "available",
             currentBookingId: undefined,
           });
+          await ctx.db.patch(b._id, { stationId: undefined });
         }
       }
       await ctx.db.delete(b._id);

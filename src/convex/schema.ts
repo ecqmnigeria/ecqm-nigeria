@@ -78,6 +78,11 @@ const schema = defineSchema(
       phone: v.optional(v.string()),
       vehicleReg: v.optional(v.string()),
       profileComplete: v.optional(v.boolean()),
+
+      // Soft-delete (trash). Set when an admin moves the user to the trash;
+      // purge (hard delete) happens after USER_TRASH_RETENTION_DAYS, or
+      // immediately via delete-forever. Null/undefined = active user.
+      deletedAt: v.optional(v.number()),
     }).index("email", ["email"]), // index for the email. do not remove or modify
 
     chargingStations: defineTable({

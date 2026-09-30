@@ -113,6 +113,19 @@ type AppUserRow = {
   totalBookings: number;
 };
 
+type TrashedUserRow = {
+  _id: string;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  vehicleReg: string | null;
+  role: string;
+  isAnonymous: boolean;
+  deletedAt: number;
+  purgeAt: number;
+  daysLeft: number;
+};
+
 type DeliveryDetail = { channel: string; status: string; error?: string };
 type NotificationLogRow = {
   _id: string;
@@ -594,10 +607,16 @@ function AnalyticsPanel() {
 
 function UsersPanel() {
   const users = useQuery(api.adminUsers.allUsers) as AppUserRow[] | undefined;
+  const trashed = useQuery(api.adminUsers.trashedUsers) as TrashedUserRow[] | undefined;
   const setRole = useMutation(api.adminUsers.setRole);
   const deleteUser = useMutation(api.adminUsers.deleteUser);
+  const restoreUser = useMutation(api.adminUsers.restoreUser);
+  const deleteForever = useMutation(api.adminUsers.deleteForever);
   const [search, setSearch] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<AppUserRow | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<TrashedUserRow | null>(null);
+  const [purgeTarget, setPurgeTarget] = useState<TrashedUserRow | null>(null);
+  const [showTrash, setShowTrash] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const confirmDelete = async () => {
@@ -605,12 +624,40 @@ function UsersPanel() {
     setDeleting(true);
     try {
       await deleteUser({ userId: deleteTarget._id as Id<"users"> });
-      toast.success("User deleted.");
+      toast.success("Moved to trash — restorable for 30 days.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Delete failed.");
     } finally {
       setDeleting(false);
       setDeleteTarget(null);
+    }
+  };
+
+  const confirmRestore = async () => {
+    if (!restoreTarget) return;
+    setDeleting(true);
+    try {
+      await restoreUser({ userId: restoreTarget._id as Id<"users"> });
+      toast.success("User restored.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Restore failed.");
+    } finally {
+      setDeleting(false);
+      setRestoreTarget(null);
+    }
+  };
+
+  const confirmPurge = async () => {
+    if (!purgeTarget) return;
+    setDeleting(true);
+    try {
+      await deleteForever({ userId: purgeTarget._id as Id<"users">, fromTrash: true });
+      toast.success("User permanently deleted.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Delete failed.");
+    } finally {
+      setDeleting(false);
+      setPurgeTarget(null);
     }
   };
 
@@ -727,36 +774,162 @@ function UsersPanel() {
         )}
       </CardContent>
 
+      {/* Trash — soft-deleted users, restorable for 30 days */}
+      {trashed !== undefined && trashed.length > 0 && (
+        <div className="border-t px-6 py-4">
+          <button
+            type="button"
+            className="flex w-full items-center justify-between text-left"
+            onClick={() => setShowTrash((s) => !s)}
+          >
+            <span className="flex items-center gap-2 text-sm font-medium">
+              <Trash2 className="size-4 text-muted-foreground" />
+              Trash
+              <Badge variant="outline" className="font-normal">
+                {trashed.length} restorable
+              </Badge>
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {showTrash ? "Hide" : "Show"} · auto-deleted after 30 days
+            </span>
+          </button>
+          {showTrash && (
+            <div className="mt-3 space-y-2">
+              {trashed.map((u) => (
+                <div
+                  key={u._id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/40 px-3 py-2 text-sm"
+                >
+                  <div>
+                    <p className="font-medium">{u.name ?? u.email ?? "Anonymous"}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {u.email ?? "—"} · trashed{" "}
+                      {new Date(u.deletedAt).toLocaleDateString()} · permanently deleted{" "}
+                      {u.daysLeft === 0
+                        ? "imminently"
+                        : `in ${u.daysLeft} day${u.daysLeft === 1 ? "" : "s"}`}
+                    </p>
+                  </div>
+                  <div className="flex gap-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 gap-1 text-xs"
+                      onClick={() => setRestoreTarget(u)}
+                    >
+                      <Undo2 className="size-3" />
+                      Restore
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 gap-1 px-2 text-xs text-destructive hover:text-destructive"
+                      onClick={() => setPurgeTarget(u)}
+                    >
+                      <Trash2 className="size-3" />
+                      Delete forever
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       <AlertDialog
-        open={deleteTarget !== null}
-        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        open={deleteTarget !== null || restoreTarget !== null || purgeTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteTarget(null);
+            setRestoreTarget(null);
+            setPurgeTarget(null);
+          }
+        }}
       >
         <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete user?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This permanently removes{" "}
-              <span className="font-semibold text-foreground">
-                {deleteTarget?.name ?? deleteTarget?.email ?? "this user"}
-              </span>{" "}
-              along with all their bookings, queue entries and notification
-              history. Any bay assigned to them is freed. This action cannot be
-              undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90"
-              disabled={deleting}
-              onClick={(e) => {
-                e.preventDefault();
-                void confirmDelete();
-              }}
-            >
-              {deleting ? "Deleting…" : "Delete user"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
+          {purgeTarget ? (
+            <>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete user forever?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This permanently removes{" "}
+                  <span className="font-semibold text-foreground">
+                    {purgeTarget.name ?? purgeTarget.email ?? "this user"}
+                  </span>{" "}
+                  along with all their bookings and notification history. This
+                  cannot be undone — the account cannot be restored afterwards.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  className="bg-destructive text-white hover:bg-destructive/90"
+                  disabled={deleting}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    void confirmPurge();
+                  }}
+                >
+                  {deleting ? "Deleting…" : "Delete forever"}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </>
+          ) : restoreTarget ? (
+            <>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Restore user?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  <span className="font-semibold text-foreground">
+                    {restoreTarget.name ?? restoreTarget.email ?? "This user"}
+                  </span>{" "}
+                  will be returned to the active users list and can sign in and
+                  book again.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  disabled={deleting}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    void confirmRestore();
+                  }}
+                >
+                  {deleting ? "Restoring…" : "Restore user"}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </>
+          ) : (
+            <>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Move user to trash?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  <span className="font-semibold text-foreground">
+                    {deleteTarget?.name ?? deleteTarget?.email ?? "This user"}
+                  </span>{" "}
+                  will be removed from the active users list and can no longer
+                  sign in. Their active bookings are cancelled and any bay
+                  assigned to them is freed. The profile is kept in the trash
+                  for 30 days, where it can be restored any time — or deleted
+                  permanently sooner.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  className="bg-destructive text-white hover:bg-destructive/90"
+                  disabled={deleting}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    void confirmDelete();
+                  }}
+                >
+                  {deleting ? "Deleting…" : "Move to trash"}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </>
+          )}
         </AlertDialogContent>
       </AlertDialog>
     </Card>

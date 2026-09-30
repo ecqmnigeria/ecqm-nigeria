@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import {
   GRACE_PERIOD_MINUTES,
   READY_WARNING_MINUTES,
+  USER_TRASH_RETENTION_DAYS,
   todayKey,
   fmtTime,
 } from "./util";
@@ -169,6 +170,49 @@ export const sweep = internalMutation({
           payload: { when: b.bookingDate },
         });
       }
+    }
+
+    // 5. Purge users who have been in the trash longer than the retention
+    // window (default 30 days). Their bookings, logs, subscriptions and
+    // preferences are removed permanently.
+    const usersAll = await ctx.db.query("users").collect();
+    const trashed = usersAll.filter((u) => u.deletedAt !== undefined);
+    for (const u of trashed) {
+      const purgeAt = (u.deletedAt ?? 0) + USER_TRASH_RETENTION_DAYS * 86_400_000;
+      if (now < purgeAt) continue;
+      const bookings = await ctx.db
+        .query("bookings")
+        .withIndex("by_user", (q) => q.eq("userId", u._id))
+        .collect();
+      for (const b of bookings) {
+        if (b.stationId) {
+          const station = await ctx.db.get(b.stationId);
+          if (station && station.currentBookingId === b._id) {
+            await ctx.db.patch(station._id, {
+              status: "available",
+              currentBookingId: undefined,
+            });
+          }
+        }
+        await ctx.db.delete(b._id);
+      }
+      const logs = await ctx.db
+        .query("notificationLogs")
+        .withIndex("by_user", (q) => q.eq("userId", u._id))
+        .collect();
+      for (const l of logs) await ctx.db.delete(l._id);
+      const subs = await ctx.db
+        .query("pushSubscriptions")
+        .withIndex("by_user", (q) => q.eq("userId", u._id))
+        .collect();
+      for (const s of subs) await ctx.db.delete(s._id);
+      const prefs = await ctx.db
+        .query("userNotificationPrefs")
+        .withIndex("by_user", (q) => q.eq("userId", u._id))
+        .collect();
+      for (const p of prefs) await ctx.db.delete(p._id);
+      await ctx.db.delete(u._id);
+      actions.push(`purged-user:${u._id}`);
     }
 
     // Sanity: if a bay is free and nobody is charging but the queue has
