@@ -32,7 +32,14 @@ async function callN8n(event: string, payload: Record<string, unknown>): Promise
       { timeout: 5000 },
     );
     return true;
-  } catch {
+  } catch (err) {
+    // Surface WHY the workflow didn't run (404 = inactive/not imported,
+    // non-2xx = n8n error, no response = n8n down / wrong base URL) so
+    // missing emails can be diagnosed from the Convex dashboard logs.
+    const status = axios.isAxiosError(err)
+      ? (err.response?.status ?? "no response")
+      : "request error";
+    console.warn(`[ECQM] n8n webhook ${url} failed (${status})`);
     return false;
   }
 }
