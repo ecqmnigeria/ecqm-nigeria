@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Manual Attention Required - MTN EV Charging Ops</title>
+<title>Manual Attention Required - MTN Nigeria EV Charging Queue Manager (ECQM)</title>
 
 <style>
   /* MTN Brighter Sans — self-hosted by the app (public/fonts/).
@@ -209,6 +209,7 @@
     padding: 4px 12px;
     border-radius: 6px;
     font-size: 13px;
+    float: right;
   }
 
   /* Escalation Timeline */
@@ -350,6 +351,7 @@
       text-align: left;
     }
     .info-row-value { margin-top: 4px; }
+    .info-row-value.slot-badge { float: none; display: inline-block; }
     .action-grid { display: block; }
     .action-cell { display: block; width: 100%; margin-bottom: 8px; }
   }
@@ -383,7 +385,7 @@
           </td>
         </tr>
       </table>
-      <p class="header-tagline">MTN Nigeria EV Charging System — Facilities Console</p>
+      <p class="header-tagline">MTN Nigeria EV Charging Queue Manager (ECQM) — Facilities Console</p>
     </div>
 
     <!-- Alert Banner -->
@@ -415,10 +417,22 @@
           <div class="info-row-value mono">{{ $json.user_email || "unknown" }}</div>
         </div>
         <div class="info-row">
-          <div class="info-row-label">Slot</div>
+          <div class="info-row-label">Station / Bay</div>
           <div class="info-row-value">
-            <span class="slot-badge">#{{ $json.queue_position || "—" }}</span>
+            <span class="slot-badge">{{ $json.station || "Unassigned bay" }}</span>
           </div>
+        </div>
+        <div class="info-row">
+          <div class="info-row-label">Vehicle Reg</div>
+          <div class="info-row-value mono">{{ $json.vehicle_reg || "—" }}</div>
+        </div>
+        <div class="info-row">
+          <div class="info-row-label">Phone</div>
+          <div class="info-row-value mono">{{ $json.phone || "—" }}</div>
+        </div>
+        <div class="info-row">
+          <div class="info-row-label">Fully Charged At</div>
+          <div class="info-row-value">{{ $json.completed_at || "—" }}</div>
         </div>
       </div>
 
@@ -449,7 +463,7 @@
           </div>
           <div class="timeline-text-cell">
             <p class="timeline-label">No response from user</p>
-            <p class="timeline-sub">Escalated to ops team</p>
+            <p class="timeline-sub">Escalated to Facilities team</p>
           </div>
         </div>
       </div>
@@ -457,10 +471,10 @@
       <!-- Action Buttons -->
       <div class="action-grid">
         <div class="action-cell" style="padding-right:8px;">
-          <a href="{{ $json.app_url || "https://mtnnigeriaevqueuemanager.freebuff.app" }}/dashboard?tab=users" class="btn-primary">Contact User</a>
+          <a href="{{ $json.app_url || "https://mtnnigeriaevqueuemanager.freebuff.app" }}/dashboard?tab=live" class="btn-primary">View Live Station</a>
         </div>
         <div class="action-cell" style="padding-left:8px;">
-          <a href="{{ $json.app_url || "https://mtnnigeriaevqueuemanager.freebuff.app" }}/dashboard?tab=live" class="btn-secondary">View Slot Details</a>
+          <a href="{{ $json.app_url || "https://mtnnigeriaevqueuemanager.freebuff.app" }}/dashboard?tab=users" class="btn-secondary">Contact User</a>
         </div>
       </div>
 

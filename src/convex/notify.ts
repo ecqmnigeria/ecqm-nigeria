@@ -22,6 +22,7 @@ async function callN8n(event: string, payload: Record<string, unknown>): Promise
     admin_escalation: `${base}/admin-escalation`,
     driver_escalation: `${base}/driver-escalation`,
     welcome: `${base}/welcome`,
+    login_code: `${base}/login-code`,
   };
   const url = urls[event] ?? `${base}/${event}`;
   try {
@@ -281,6 +282,8 @@ export const dispatch = internalAction({
       charge_minutes: extra.chargeMinutes,
       queue_position: extra.queuePosition,
       end_time: extra.endTime,
+      completed_at: extra.completedAt,
+      vehicle_reg: extra.vehicleReg,
       ...(typeof args.payload === "object" && args.payload !== null
         ? (args.payload as Record<string, unknown>)
         : {}),

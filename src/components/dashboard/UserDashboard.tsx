@@ -59,6 +59,7 @@ type MyToday = {
   chargingStartedAt: number | null;
   completedAt: number | null;
   graceDeadline: number | null;
+  releasedAt: number | null;
   stationName: string | null;
 } | null;
 
@@ -586,7 +587,7 @@ function SessionCard({
         </>
       )}
 
-      {myToday.status === "completed" && myToday.graceDeadline && (
+      {myToday.status === "completed" && myToday.graceDeadline && !myToday.releasedAt && (
         <>
           <div className="flex items-center gap-2">
             <Badge className="border-emerald-500/40 bg-emerald-500/10 text-emerald-400">

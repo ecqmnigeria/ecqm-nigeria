@@ -2,6 +2,7 @@ import { internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import {
   GRACE_PERIOD_MINUTES,
+  NO_SHOW_GRACE_MINUTES,
   READY_WARNING_MINUTES,
   USER_TRASH_RETENTION_DAYS,
   todayKey,
@@ -19,6 +20,13 @@ import { notifyUser, promoteNextInQueue, releaseStation, getQueue } from "./book
  *     window (in-app admin notification + email).
  *  4. Auto-start session timer check is driver-driven; queued drivers whose day
  *     has ended are cancelled.
+ *  5. No-show reclaim: a promoted driver who never confirms "I've started
+ *     charging" within NO_SHOW_GRACE_MINUTES loses the bay and the queue
+ *     advances (prevents a stalled "Your Turn" from freezing the station).
+ *  6. Grace-expiry release: a completed session whose move-EV grace window
+ *     expired without driver confirmation has its bay freed and the queue
+ *     advanced, so "Your Turn" always fires for the next driver.
+ *  7. Trashed users past the retention window are purged permanently.
  */
 export const sweep = internalMutation({
   args: {},
@@ -94,12 +102,74 @@ export const sweep = internalMutation({
       }
     }
 
+    // 2b. No-show reclaim: a driver was promoted into a bay (turn told) but
+    // never confirmed "I've started charging". After the no-show window the
+    // bay is released and the queue advances so the next driver gets their
+    // "Your Turn" notification as due.
+    const confirmedRows = await ctx.db
+      .query("bookings")
+      .withIndex("by_status", (q) => q.eq("status", "confirmed"))
+      .collect();
+    for (const b of confirmedRows) {
+      if (b.isQueued || b.stationId === undefined) continue;
+      if (b.chargingStartedAt !== undefined) continue;
+      // Count from the later of when the driver was told it's their turn
+      // (promoted bookings) or their booked slot start (direct bookings),
+      // so someone promoted slightly early isn't penalised.
+      const readyAt = Math.max(b.turnAt ?? 0, b.slotStartTime ?? 0);
+      if (readyAt === 0 || now - readyAt <= NO_SHOW_GRACE_MINUTES * 60_000) continue;
+      const station = await ctx.db.get(b.stationId);
+      if (!station || station.currentBookingId !== b._id) continue;
+      await ctx.db.patch(b._id, {
+        status: "no_show",
+        stationId: undefined,
+        updatedAt: now,
+      });
+      await ctx.db.patch(station._id, {
+        status: "available",
+        currentBookingId: undefined,
+      });
+      actions.push(`no-show:${b._id}`);
+      await notifyUser(ctx, {
+        userId: b.userId,
+        bookingId: b._id,
+        type: "cancelled",
+        title: "Charging window missed",
+        message: `You didn't confirm "I've started charging" within ${NO_SHOW_GRACE_MINUTES} minutes of your turn, so the bay was released to the next driver. Please book a new slot.`,
+        payload: { when: b.bookingDate },
+      });
+      await promoteNextInQueue(ctx, b.bookingDate, now);
+    }
+
     // 3. Escalation: completed bookings past grace, no driver confirmation.
     const completed = await ctx.db
       .query("bookings")
       .withIndex("by_status", (q) => q.eq("status", "completed"))
       .collect();
     for (const b of completed) {
+      // 3b. Grace-expiry release: the driver never confirmed the move and the
+      // grace window is over — free the bay and advance the queue. The
+      // station still holding this booking means the bay truly hasn't been
+      // handed back yet (admin mark-charged and driver move-confirm both
+      // release it themselves, so this never double-promotes).
+      if (
+        b.graceDeadline !== undefined &&
+        b.stationId &&
+        b.releasedAt === undefined &&
+        now > b.graceDeadline
+      ) {
+        const held = await ctx.db.get(b.stationId);
+        if (held && held.currentBookingId === b._id) {
+          // Keep stationId on the booking so the escalation email below can
+          // still name the bay; releaseStation stamps releasedAt, which the
+          // dashboard uses to hide the move button.
+          await releaseStation(ctx, b, now);
+          await ctx.db.patch(b._id, { updatedAt: now });
+          actions.push(`grace-expired-release:${b._id}`);
+          await promoteNextInQueue(ctx, b.bookingDate, now);
+        }
+      }
+
       if (b.escalationSentAt) continue;
       if (b.graceDeadline === undefined || now <= b.graceDeadline) continue;
 

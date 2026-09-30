@@ -5,6 +5,10 @@ export const GRACE_PERIOD_MINUTES = 10;
 
 /** How long a trashed (deleted) user stays restorable before auto-purge. */
 export const USER_TRASH_RETENTION_DAYS = 30;
+
+/** Minutes a promoted driver has to confirm "I've started charging" before
+ *  the bay is reclaimed and their booking is marked a no-show. */
+export const NO_SHOW_GRACE_MINUTES = 15;
 /** Heads-up before session end. */
 export const READY_WARNING_MINUTES = 10;
 /** Reminder window before a slot starts. */

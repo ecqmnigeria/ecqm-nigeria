@@ -80,6 +80,12 @@ const SPECS: Spec[] = [
     subject: `🛠️ Manual attention required — unresponsive EV user`,
     adminRecipient: true,
   },
+  {
+    file: "11-login-code.html",
+    name: "ECQM 11 · Login Code",
+    path: "login-code",
+    subject: `Your MTN EV Charging login code: {{ $json.otp }}`,
+  },
 ];
 
 const slugOf = (s: string) =>

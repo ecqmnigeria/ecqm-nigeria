@@ -81,7 +81,11 @@ export const myToday = query({
     const active = rows.find(
       (b) =>
         b.bookingDate === today &&
-        ["pending", "confirmed", "charging"].includes(b.status),
+        (["pending", "confirmed", "charging"].includes(b.status) ||
+          // Completed sessions awaiting "I've moved my EV" confirmation are
+          // still live for the driver — the move button renders from this
+          // query, so they must not disappear at auto-complete.
+          (b.status === "completed" && b.graceDeadline !== undefined)),
     );
     if (!active) return null;
     const station = active.stationId ? await ctx.db.get(active.stationId) : null;
@@ -96,6 +100,7 @@ export const myToday = query({
       chargingStartedAt: active.chargingStartedAt ?? null,
       completedAt: active.completedAt ?? null,
       graceDeadline: active.graceDeadline ?? null,
+      releasedAt: active.releasedAt ?? null,
       stationName: station?.name ?? null,
     };
   },
@@ -424,7 +429,11 @@ export const cancelMine = mutation({
     const active = rows.find(
       (b) =>
         b.bookingDate === today &&
-        ["pending", "confirmed", "charging"].includes(b.status),
+        (["pending", "confirmed", "charging"].includes(b.status) ||
+          // Completed sessions awaiting "I've moved my EV" confirmation are
+          // still live for the driver — the move button renders from this
+          // query, so they must not disappear at auto-complete.
+          (b.status === "completed" && b.graceDeadline !== undefined)),
     );
     if (!active) throw new Error("You have no active booking today.");
     const now = Date.now();
