@@ -45,6 +45,7 @@ export const notificationTypeValidator = v.union(
   v.literal("admin_escalation"),
   v.literal("driver_escalation"),
   v.literal("welcome"),
+  v.literal("turn_soon"),
 );
 export type NotificationType = Infer<typeof notificationTypeValidator>;
 
@@ -114,7 +115,9 @@ const schema = defineSchema(
       // Driver-confirmed charging lifecycle.
       turnAt: v.optional(v.number()), // when this driver was told it's their turn
       readyNotifiedAt: v.optional(v.number()), // 10-min warning sent
+      moveReminderSentAt: v.optional(v.number()), // final move-EV reminder (+10 min post-completion)
       escalationSentAt: v.optional(v.number()), // admin escalation after grace
+      turnSoonNotifiedAt: v.optional(v.number()), // "10 min to your turn" queue reminder sent
     })
       .index("by_date", ["bookingDate"])
       .index("by_user", ["userId"])

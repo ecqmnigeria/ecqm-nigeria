@@ -13,7 +13,7 @@
 | Browsers | Chrome (desktop + Android), Safari (iOS), one Firefox spot-check |
 | Viewports | 360×800 (phone), 768 (tablet), 1440 (desktop) |
 | Keys tab | `APP_URL=https://mtnnigeriaevqueuemanager.freebuff.app`, `N8N_WEBHOOK_BASE_URL`, `N8N_WEBHOOK_SECRET`, VAPID (or provision via admin → Settings → Push Delivery → one-click) |
-| n8n | All 10 ECQM workflows **Active**, Verify Secret `EXPECTED_SECRET` = `N8N_WEBHOOK_SECRET`, Gmail credential selected |
+| n8n | All 12 ECQM workflows **Active** (incl. new **ECQM 12 · 10 Minutes To Your Turn**), Verify Secret `EXPECTED_SECRET` = `N8N_WEBHOOK_SECRET`, Gmail credential selected |
 | Admin seed | Promote the first account to admin (or use roleBootstrap) **before** testing |
 | Watch tools | Convex dashboard → Data (bookings, users, notificationLogs) + Logs; n8n Executions list; Gmail inbox |
 
@@ -82,10 +82,13 @@
 | TURN-02 | Start charging | T2 taps **"I've started charging"** | Status → Charging now; countdown starts at full duration; email ECQM 04 |
 | TURN-03 | 10-min warning | Wait until 10 min remain | T2 gets in-app + email ECQM 05 |
 | TURN-04 | Auto-complete | Let timer reach 0 | Status → Fully charged; grace countdown (10:00) starts; email ECQM 06; **bay stays occupied**; queue does NOT advance yet |
-| TURN-05 | I've moved my EV | T2 taps the **"I've moved my EV"** button on the Charge card (must exist beside the email CTA) | Bay freed; T3 promoted (TURN-01 chain repeats for T3); ECQM 03 to T3 |
+| TURN-05 | I've moved my EV | T2 taps the **"I've moved my EV"** button on the Charge card (must exist beside the email CTA) | Bay freed; T3 promoted (TURN-01 chain repeats for T3); ECQM 03 to T3; **admin Bookings row flips to “EV moved”** |
+| TURN-05b | Admin marks EV moved (two-way) | T1 taps **Mark EV moved** on a completed session (bay card or Bookings row) while T2's button is still showing | T2's Charge card loses the **I've moved my EV** button immediately (session drops out of myToday); admin row shows **EV moved** badge; bay freed → promotion (ECQM 03/08) |
+| TURN-05c | Turn-soon reminder | T3 queued while bay holder has ≤10 min left (or a promoted driver is about to hand over) | T3 gets one **ECQM 12 · 10 Minutes To Your Turn** email + in-app notice with position + expected time; no repeat after it fires |
 | TURN-06 | Queue propagation | Repeat until T4 is promoted | Every promotion triggers exactly one ECQM 03 to the promoted driver + queue updates behind; **no duplicate emails** |
-| TURN-07 | **No-show stall (known gap)** | T4 ignores their turn ≥30 min | Bay stays occupied; queue frozen; no automatic email/cancel; admin overview flags "told it's their turn but not started". **Document behavior — resolution is manual (admin) for now** |
+| TURN-07 | No-show reclaim | T4 ignores their turn ≥15 min after being promoted | Sweep marks `no_show`, bay freed, "Charging window missed" email (ECQM 09), next driver promoted |
 | TURN-08 | Late start | Driver confirms start 20 min after their turn | Session still gets full duration from *start* time |
+| TURN-09 | Force-start end time | T1 force-starts a confirmed booking | Session end stamped = start + configured duration (not the old booked window) → ECQM 06 fires on time |
 
 **Acceptance:** exactly one ECQM 03 per promotion; countdowns correct in WAT; grace window enforced as designed.
 
@@ -97,8 +100,9 @@
 | CANC-02 | Driver cancels bay-holder | Active bay-holder cancels | Bay freed → promotion fires (ECQM 03 to next) |
 | CANC-03 | Admin cancel | T1 cancels T2's charging session | T2 gets ECQM 09; if charging, promotion fires |
 | CANC-04 | Admin mark charged | T1 taps Mark charged | ECQM 06 to driver + grace starts; promotion deferred to move-confirm |
-| CANC-05 | **Overstay escalation** | Driver completes but never taps moved; wait grace+2 min | Driver gets **ECQM 07** final reminder; every admin gets **ECQM 10** with vehicle reg/phone; escalation fires **once** (not repeated each sweep) |
-| CANC-06 | Admin clear bay | T1 clears escalated bay | Bay freed; promotion fires |
+| CANC-05 | **Staged overstay escalation** | Driver completes but never taps moved | **+10 min (grace expiry):** driver gets final reminder **ECQM 07** (bay still held, queue does not advance). **+20 min (another 10 min):** bay released, queue advances (ECQM 08), every admin gets **ECQM 10** with vehicle reg/phone. Each stage fires **once** |
+| CANC-05b | Move stops the clock | Driver (or admin) marks EV moved any time before +20 min | No ECQM 10 ever fires for that session; no ECQM 07 after the move |
+| CANC-06 | Admin mark EV moved | T1 taps **Mark EV moved** on an awaiting-move session | Bay freed; promotion fires; row flips to **EV moved**; driver's move button disappears |
 | CANC-07 | Admin force-start | T1 force-starts a confirmed booking | Session starts now; driver notified (your_turn-style email) |
 | CANC-08 | Admin prioritize | T1 moves T4 to queue front | T4's next promotion is first; ECQM 08 confirms #1 |
 
@@ -140,6 +144,7 @@
 | SET-02 | Slot duration | Change to 30 min | Grid regenerates; TURN cycle uses 30 min |
 | SET-03 | Max queue size | Set 2; third driver joins | Rejected with clear message |
 | SET-04 | Bay maintenance | Toggle a bay | Queue logic skips it |
+| ANLY-01 | Daily analytics | Admin → Analytics → **Today** / **Last 24 hours** | Stats (avg charge, utilization, sessions, drivers/day, hour histogram) reflect only that window; 7/14/30-day ranges still work |
 | MISC-01 | Legal pages | Visit /privacy, /terms, /help | All render, branded, linked from footer/emails |
 | MISC-02 | Tab normalization | Deep-link `/dashboard?tab=USERS`, odd casing | Correct tab opens (case-normalized) |
 | MISC-03 | Unknown route | Visit /nonsense | Styled 404 |
@@ -172,6 +177,6 @@
 ## 5. Known limitations / out of scope
 
 - **Gmail strips `@font-face`** — MTN Brighter Sans will *not* render inside Gmail regardless of hosting (Google Fonts, self-host, base64 is also stripped). Self-hosted files at `/fonts/` (already live, CORS `*`) are correct for Apple Mail/some clients; in Gmail the templates gracefully fall back to Arial/Helvetica. Hosting elsewhere will not change Gmail. Render-fidelity test = N8N-05 links/fields only, not typeface.
-- **No-show auto-reclaim not implemented** (TURN-07 documents the manual resolution).
+- **No-show auto-reclaim** fires after `NO_SHOW_GRACE_MINUTES` (15) from the driver's turn/slot start — verify TURN-07 rather than assuming a stall.
 - OTP email sender/domain is platform-managed; only the **app name** shown inside is configurable (`VLY_APP_NAME`/fallback).
 - Web push requires HTTPS + user permission; iOS needs "Add to Home Screen" (PWA install) first.

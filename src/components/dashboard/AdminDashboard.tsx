@@ -77,6 +77,7 @@ type DayBooking = {
   slotEndTime: number | null;
   stationName: string | null;
   graceDeadline?: number | null;
+  releasedAt?: number | null;
   overdue?: boolean;
 };
 
@@ -326,12 +327,12 @@ function LiveOps({
                           onClick={() =>
                             run(
                               () => clearBay({ bookingId: s.booking!._id as Id<"bookings"> }),
-                              `${s.name} cleared — next driver notified.`,
+                              `EV marked as moved — next driver notified.`,
                             )
                           }
                         >
                           <Undo2 className="size-3.5" />
-                          Clear bay (EV moved)
+                          Mark EV moved
                         </Button>
                       )}
                     </div>
@@ -454,7 +455,41 @@ function LiveOps({
                         {b.stationName ? ` · ${b.stationName}` : ""}
                       </span>
                     </div>
-                    <div className="mt-2 flex gap-2">
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {b.status === "completed" && (
+                        b.releasedAt ? (
+                          <Badge
+                            variant="outline"
+                            className="border-emerald-500/40 text-emerald-400"
+                          >
+                            EV moved
+                          </Badge>
+                        ) : (
+                          <>
+                            <Badge
+                              variant="outline"
+                              className="border-amber-500/40 text-amber-400"
+                            >
+                              Awaiting move
+                            </Badge>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 gap-1 px-2 text-xs"
+                              onClick={() =>
+                                run(
+                                  () =>
+                                    clearBay({ bookingId: b._id as Id<"bookings"> }),
+                                  "EV marked as moved — next driver notified.",
+                                )
+                              }
+                            >
+                              <Undo2 className="size-3" />
+                              Mark EV moved
+                            </Button>
+                          </>
+                        )
+                      )}
                       {b.status === "confirmed" && !b.isQueued && (
                         <Button
                           size="sm"
@@ -499,24 +534,33 @@ function LiveOps({
 }
 
 function AnalyticsPanel() {
-  const [days, setDays] = useState(7);
-  const data = useQuery(api.adminAnalytics.analytics, { days }) as
-    | Analytics
-    | undefined;
+  const [range, setRange] = useState<number | "today" | "24h">(7);
+  const data = useQuery(api.adminAnalytics.analytics, {
+    days: range === "today" ? 7 : range === "24h" ? 1 : range,
+    todayOnly: range === "today",
+  }) as Analytics | undefined;
 
   const maxHour = data ? Math.max(...data.hourHistogram, 1) : 1;
 
+  const ranges: { key: typeof range; label: string }[] = [
+    { key: "today", label: "Today" },
+    { key: "24h", label: "Last 24 hours" },
+    { key: 7, label: "Last 7 days" },
+    { key: 14, label: "Last 14 days" },
+    { key: 30, label: "Last 30 days" },
+  ];
+
   return (
     <div className="space-y-6">
-      <div className="flex gap-2">
-        {[7, 14, 30].map((d) => (
+      <div className="flex flex-wrap gap-2">
+        {ranges.map((r) => (
           <Button
-            key={d}
+            key={String(r.key)}
             size="sm"
-            variant={days === d ? "default" : "outline"}
-            onClick={() => setDays(d)}
+            variant={range === r.key ? "default" : "outline"}
+            onClick={() => setRange(r.key)}
           >
-            Last {d} days
+            {r.label}
           </Button>
         ))}
       </div>

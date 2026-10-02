@@ -4,10 +4,12 @@ import {
   GRACE_PERIOD_MINUTES,
   NO_SHOW_GRACE_MINUTES,
   READY_WARNING_MINUTES,
+  TURN_SOON_MINUTES,
   USER_TRASH_RETENTION_DAYS,
   todayKey,
   fmtTime,
 } from "./util";
+import { getSettingsOrDefault } from "./helpers";
 import { notifyUser, promoteNextInQueue, releaseStation, getQueue } from "./bookingCore";
 
 /**
@@ -16,16 +18,17 @@ import { notifyUser, promoteNextInQueue, releaseStation, getQueue } from "./book
  *  1. Auto-complete sessions that reached 45 min (full charge) → notify driver
  *     (in-app + email) and start the 10-minute move-EV grace window.
  *  2. Send the "10 minutes left" heads-up to the charging driver.
- *  3. Escalate to admins when a driver didn't move their EV within the grace
- *     window (in-app admin notification + email).
+ *  3. Staged escalation for a driver who didn't move their EV:
+ *     +10 min after completion → final reminder to the driver (ECQM 07),
+ *     +20 min (another 10 minutes later) → bay released, queue advanced
+ *     (ECQM 08) and ops escalated (ECQM 10).
  *  4. Auto-start session timer check is driver-driven; queued drivers whose day
  *     has ended are cancelled.
  *  5. No-show reclaim: a promoted driver who never confirms "I've started
  *     charging" within NO_SHOW_GRACE_MINUTES loses the bay and the queue
  *     advances (prevents a stalled "Your Turn" from freezing the station).
- *  6. Grace-expiry release: a completed session whose move-EV grace window
- *     expired without driver confirmation has its bay freed and the queue
- *     advanced, so "Your Turn" always fires for the next driver.
+ *  6. "10 minutes to your turn" reminders: queued drivers whose projected
+ *     turn is within the window get a one-time heads-up (ECQM 12).
  *  7. Trashed users past the retention window are purged permanently.
  */
 export const sweep = internalMutation({
@@ -42,9 +45,20 @@ export const sweep = internalMutation({
       .withIndex("by_status", (q) => q.eq("status", "charging"))
       .collect();
 
+    const settingsRow = await getSettingsOrDefault(ctx);
+    const sessionMs = settingsRow.slotDurationMinutes * 60_000;
+
     for (const b of charging) {
-      if (b.slotEndTime === undefined) continue;
-      const minsLeft = (b.slotEndTime - now) / 60_000;
+      // Defensive: a session stored without an end time (e.g. force-started
+      // before the grid stamped one) derives it from the session start so
+      // "Charging Time Up" can never be skipped, whatever the slot duration.
+      let slotEnd = b.slotEndTime;
+      if (slotEnd === undefined) {
+        if (b.chargingStartedAt === undefined) continue;
+        slotEnd = b.chargingStartedAt + sessionMs;
+        await ctx.db.patch(b._id, { slotEndTime: slotEnd, updatedAt: now });
+      }
+      const minsLeft = (slotEnd - now) / 60_000;
 
       // 2. 10-minute warning.
       if (
@@ -63,7 +77,7 @@ export const sweep = internalMutation({
           message: `Your charging session has 10 minutes remaining. Please get ready to move your EV when the full-charge alert arrives.`,
           payload: {
             station: station?.name ?? "",
-            endTime: fmtTime(b.slotEndTime),
+            endTime: fmtTime(slotEnd),
           },
         });
       }
@@ -141,75 +155,57 @@ export const sweep = internalMutation({
       await promoteNextInQueue(ctx, b.bookingDate, now);
     }
 
-    // 3. Escalation: completed bookings past grace, no driver confirmation.
+    // 3. Staged move-EV escalation for completed sessions:
+    //    +10 min after completion (grace expiry), EV still in the bay → one
+    //    final reminder to the driver (ECQM 07).
+    //    +20 min (another 10 minutes later), still no move → bay handed back,
+    //    queue advanced (ECQM 08 for the waiting drivers) and ops escalated
+    //    (ECQM 10). A driver (or admin) who marks the EV as moved at any
+    //    point before that stamps releasedAt and stops the clock.
     const completed = await ctx.db
       .query("bookings")
       .withIndex("by_status", (q) => q.eq("status", "completed"))
       .collect();
     for (const b of completed) {
-      // 3b. Grace-expiry release: the driver never confirmed the move and the
-      // grace window is over — free the bay and advance the queue. The
-      // station still holding this booking means the bay truly hasn't been
-      // handed back yet (admin mark-charged and driver move-confirm both
-      // release it themselves, so this never double-promotes).
-      if (
-        b.graceDeadline !== undefined &&
-        b.stationId &&
-        b.releasedAt === undefined &&
-        now > b.graceDeadline
-      ) {
-        const held = await ctx.db.get(b.stationId);
-        if (held && held.currentBookingId === b._id) {
-          // Keep stationId on the booking so the escalation email below can
-          // still name the bay; releaseStation stamps releasedAt, which the
-          // dashboard uses to hide the move button.
-          await releaseStation(ctx, b, now);
-          await ctx.db.patch(b._id, { updatedAt: now });
-          actions.push(`grace-expired-release:${b._id}`);
-          await promoteNextInQueue(ctx, b.bookingDate, now);
-        }
-      }
+      if (b.graceDeadline === undefined) continue;
+      // Bay handed back — driver confirmed, admin marked the EV moved, or an
+      // earlier escalation closed it. No reminder, no escalation.
+      if (b.releasedAt !== undefined) continue;
 
-      if (b.escalationSentAt) continue;
-      if (b.graceDeadline === undefined || now <= b.graceDeadline) continue;
+      const escalationDue =
+        now > b.graceDeadline + GRACE_PERIOD_MINUTES * 60_000 &&
+        b.escalationSentAt === undefined;
+      const reminderDue =
+        now > b.graceDeadline && b.moveReminderSentAt === undefined;
 
-      const user = await ctx.db.get(b.userId);
       const station = b.stationId ? await ctx.db.get(b.stationId) : null;
-      const admins = await ctx.db
-        .query("users")
-        .withIndex("by_creation_time")
-        .collect()
-        .then((rows) => rows.filter((u) => u.role === "admin"));
+      const holdsBay = station !== null && station.currentBookingId === b._id;
 
-      await ctx.db.patch(b._id, {
-        escalationSentAt: now,
-        // The escalation closes the driver's session UI: the move-EV card
-        // disappears and their slots free up for rebooking, even though they
-        // never confirmed the move. The physical bay release (if still held)
-        // happens in the grace-expiry pass above.
-        releasedAt: b.releasedAt ?? now,
-        updatedAt: now,
-      });
-      actions.push(`escalation:${b._id}`);
+      if (escalationDue) {
+        // Stage 2 — another 10 minutes past grace with no move: hand the bay
+        // back, advance the queue and alert ops.
+        const user = await ctx.db.get(b.userId);
+        const admins = await ctx.db
+          .query("users")
+          .withIndex("by_creation_time")
+          .collect()
+          .then((rows) => rows.filter((u) => u.role === "admin"));
 
-      // Reminders only for drivers who never handed the bay back. A driver
-      // who confirmed "I've moved my EV" within the grace window (or whose
-      // bay was admin-cleared) has releasedAt stamped and must not be
-      // escalated — the EV is already gone. Note: drivers who ignored the
-      // grace window were auto-released in the pass above within this same
-      // sweep run, so they still escalate correctly here.
-      if (b.releasedAt === undefined) {
-        await notifyUser(ctx, {
-          userId: b.userId,
-          bookingId: b._id,
-          type: "driver_escalation",
-          title: "Final reminder — move your vehicle now",
-          message: `Please move your vehicle from ${station?.name ?? "the bay"} immediately — the next person in queue is waiting to charge.`,
-          payload: {
-            station: station?.name ?? "",
-            graceMinutes: GRACE_PERIOD_MINUTES,
-          },
+        // Keep stationId on the booking so the escalation email can still
+        // name the bay; releaseStation stamps releasedAt, which hides the
+        // driver's "I've moved my EV" button and unlocks their slot grid.
+        if (holdsBay) {
+          await releaseStation(ctx, b, now);
+        } else {
+          await ctx.db.patch(b._id, { releasedAt: now });
+        }
+        await ctx.db.patch(b._id, {
+          escalationSentAt: now,
+          moveReminderSentAt: b.moveReminderSentAt ?? now,
+          updatedAt: now,
         });
+        actions.push(`escalation:${b._id}`);
+        await promoteNextInQueue(ctx, b.bookingDate, now);
 
         for (const admin of admins) {
           await notifyUser(ctx, {
@@ -217,7 +213,7 @@ export const sweep = internalMutation({
             bookingId: b._id,
             type: "admin_escalation",
             title: "Overstay escalation",
-            message: `${user?.name ?? user?.email ?? "A driver"} has not moved their EV from ${station?.name ?? "the bay"} more than ${GRACE_PERIOD_MINUTES} minutes after full charge.`,
+            message: `${user?.name ?? user?.email ?? "A driver"} has not moved their EV from ${station?.name ?? "the bay"} more than ${GRACE_PERIOD_MINUTES * 2} minutes after full charge.`,
             payload: {
               station: station?.name ?? "",
               userName: user?.name ?? "",
@@ -229,6 +225,23 @@ export const sweep = internalMutation({
             },
           });
         }
+      } else if (reminderDue) {
+        // Stage 1 — grace expired, EV still there: final reminder to the
+        // driver only. The bay stays held for another 10 minutes before the
+        // queue is advanced and ops are escalated.
+        await ctx.db.patch(b._id, { moveReminderSentAt: now, updatedAt: now });
+        actions.push(`move-reminder:${b._id}`);
+        await notifyUser(ctx, {
+          userId: b.userId,
+          bookingId: b._id,
+          type: "driver_escalation",
+          title: "Final reminder — move your vehicle now",
+          message: `Your EV finished charging ${GRACE_PERIOD_MINUTES} minutes ago and is still in ${station?.name ?? "the bay"}. Please move it now — if it's not moved within another ${GRACE_PERIOD_MINUTES} minutes, the operator is alerted and the bay is reassigned.`,
+          payload: {
+            station: station?.name ?? "",
+            graceMinutes: GRACE_PERIOD_MINUTES,
+          },
+        });
       }
     }
 
@@ -300,9 +313,66 @@ export const sweep = internalMutation({
       actions.push(`purged-user:${u._id}`);
     }
 
+    // 6. "10 minutes to your turn" reminders: project when each queued
+    // driver will reach the front (bay release + one session per driver) and
+    // remind them once, when their projected turn is within the window.
+    const stations = await ctx.db.query("chargingStations").collect();
+    const queueNow = await getQueue(ctx, today);
+    if (queueNow.length > 0 && stations.some((s) => s.status !== "maintenance")) {
+      // When each bay could accept the next EV right now.
+      const avail: number[] = [];
+      for (const s of stations) {
+        if (s.status === "maintenance") continue;
+        if (s.status === "available") {
+          avail.push(now);
+          continue;
+        }
+        const occ = s.currentBookingId ? await ctx.db.get(s.currentBookingId) : null;
+        if (!occ) {
+          avail.push(now);
+        } else if (occ.status === "completed") {
+          avail.push(now); // bay frees as soon as the EV is moved
+        } else {
+          avail.push(Math.max(occ.slotEndTime ?? now, now));
+        }
+      }
+      for (let i = 0; i < queueNow.length && avail.length > 0; i++) {
+        // Projected turn = earliest free bay; each driver in line then holds
+        // the bay for one full session before it frees up for the next.
+        let bi = 0;
+        for (let j = 1; j < avail.length; j++) {
+          if (avail[j] < avail[bi]) bi = j;
+        }
+        const projected = avail[bi];
+        avail[bi] = projected + sessionMs;
+
+        const entry = queueNow[i];
+        if (entry.turnSoonNotifiedAt !== undefined) continue;
+        // Wait ≤ 0 means they're about to be promoted — "Your Turn" covers it.
+        if (projected <= now) continue;
+        if (projected - now > TURN_SOON_MINUTES * 60_000) continue;
+
+        await ctx.db.patch(entry._id, { turnSoonNotifiedAt: now, updatedAt: now });
+        actions.push(`turn-soon:${entry._id}`);
+        await notifyUser(ctx, {
+          userId: entry.userId,
+          bookingId: entry._id,
+          type: "turn_soon",
+          title: `${TURN_SOON_MINUTES} minutes to your turn`,
+          message: `You're #${i + 1} in the queue — your turn is expected around ${fmtTime(projected)}. Get your EV ready to move into the bay.`,
+          payload: {
+            when: today,
+            queuePosition: String(i + 1),
+            estimatedTurn: fmtTime(projected),
+            turnMinutes: TURN_SOON_MINUTES,
+            chargeMinutes: settingsRow.slotDurationMinutes,
+          },
+        });
+      }
+    }
+
     // Sanity: if a bay is free and nobody is charging but the queue has
     // entries (e.g. after a crash), promote.
-    const stations = await ctx.db.query("chargingStations").collect();
     const freeBay = stations.find((s) => s.status === "available");
     if (freeBay) {
       const queue = await getQueue(ctx, today);

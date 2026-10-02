@@ -86,6 +86,12 @@ const SPECS: Spec[] = [
     path: "login-code",
     subject: `Your MTN EV Charging login code: {{ $json.otp }}`,
   },
+  {
+    file: "12-turn-soon.html",
+    name: "ECQM 12 · 10 Minutes To Your Turn",
+    path: "turn-soon",
+    subject: `⏳ {{ $json.turn_minutes || "10" }} minutes to your turn — get ready`,
+  },
 ];
 
 const slugOf = (s: string) =>

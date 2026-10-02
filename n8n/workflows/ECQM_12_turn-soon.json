@@ -1,0 +1,92 @@
+{
+  "name": "ECQM 12 · 10 Minutes To Your Turn",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "turn-soon",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "wh-00000000-0000-4000-8000-turn-soon000",
+      "name": "ECQM Event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "ecqm-turn-soon"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verify the webhook secret sent by MTN ECQM.\n// 1) Set N8N_WEBHOOK_SECRET in the app's Keys tab.\n// 2) Paste the SAME value below.\n// Leave '' to skip verification.\nconst EXPECTED_SECRET = '';\n\nconst raw = $input.first().json;\n// Webhook node wraps JSON payloads under 'body'\nconst body = raw.body ?? raw;\n\nif (EXPECTED_SECRET && body.secret !== EXPECTED_SECRET) {\n  // Spoofed or misconfigured request — drop silently.\n  return [];\n}\n\nreturn [{ json: body }];"
+      },
+      "id": "code-00000000-0000-4000-8000-turn-soon000",
+      "name": "Verify Secret",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.user_email }}",
+        "subject": "⏳ {{ $json.turn_minutes || \"10\" }} minutes to your turn — get ready",
+        "emailType": "html",
+        "message": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n<title>Almost Your Turn - MTN EV Charging</title>\n\n<style>\n  /* MTN Brighter Sans — self-hosted by the app (public/fonts/).\n     Note: Gmail strips @font-face and falls back to the system fonts below;\n     Apple Mail, iOS Mail and Thunderbird render the real MTN font. */\n  @font-face {\n    font-family: 'MTN Brighter Sans';\n    src: url('https://mtnnigeriaevqueuemanager.freebuff.app/fonts/MTNBrighterSans-Regular.ttf') format('truetype');\n    font-weight: 400;\n    font-style: normal;\n  }\n  @font-face {\n    font-family: 'MTN Brighter Sans';\n    src: url('https://mtnnigeriaevqueuemanager.freebuff.app/fonts/MTNBrighterSans-Bold.ttf') format('truetype');\n    font-weight: 700;\n    font-style: normal;\n  }\n\n  body, table, td, a {\n    -webkit-text-size-adjust: 100%;\n    -ms-text-size-adjust: 100%;\n  }\n  table, td {\n    mso-table-lspace: 0pt;\n    mso-table-rspace: 0pt;\n  }\n  img {\n    -ms-interpolation-mode: bicubic;\n    border: 0;\n    height: auto;\n    line-height: 100%;\n    outline: none;\n    text-decoration: none;\n  }\n\n  body {\n    margin: 0;\n    padding: 0;\n    width: 100% !important;\n    background-color: #f4f5f7;\n    font-family: 'MTN Brighter Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;\n  }\n\n  .email-wrapper {\n    width: 100%;\n    background-color: #f4f5f7;\n    padding: 40px 0;\n  }\n\n  .email-container {\n    max-width: 600px;\n    margin: 0 auto;\n    background-color: #ffffff;\n    border-radius: 16px;\n    overflow: hidden;\n    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);\n  }\n\n  /* Header */\n  .header {\n    background-color: #000000;\n    padding: 28px 40px 20px;\n    text-align: center;\n  }\n\n  .logo-mark {\n    display: inline-block;\n    margin-bottom: 8px;\n  }\n\n  .header-tagline {\n    color: #FFCC00;\n    font-size: 12px;\n    font-weight: 700;\n    letter-spacing: 1.5px;\n    text-transform: uppercase;\n    margin: 4px 0 0;\n  }\n\n  /* Status Banner */\n  .status-banner {\n    background-color: #f4f5f7;\n    padding: 40px 40px 32px;\n    text-align: center;\n    border-bottom: 1px solid #eeeeee;\n  }\n\n  .status-icon {\n    width: 72px;\n    height: 72px;\n    background-color: #ffffff;\n    border: 2px solid #e5e7eb;\n    border-radius: 50%;\n    display: inline-flex;\n    align-items: center;\n    justify-content: center;\n    margin-bottom: 18px;\n  }\n\n  .status-icon span {\n    font-size: 30px;\n    line-height: 72px;\n  }\n\n  .status-badge {\n    display: inline-block;\n    background-color: #FFF3CD;\n    color: #8a6d00;\n    font-size: 11px;\n    font-weight: 700;\n    letter-spacing: 1px;\n    text-transform: uppercase;\n    padding: 6px 16px;\n    border-radius: 20px;\n    margin-bottom: 14px;\n  }\n\n  .status-title {\n    color: #1a1a1a;\n    font-size: 22px;\n    font-weight: 700;\n    margin: 0;\n    line-height: 1.3;\n  }\n\n  /* Body Content */\n  .content {\n    padding: 40px;\n  }\n\n  .greeting {\n    font-size: 16px;\n    color: #1a1a1a;\n    margin: 0 0 8px;\n    font-weight: 700;\n  }\n\n  .main-message {\n    font-size: 15px;\n    color: #5f6368;\n    line-height: 1.7;\n    margin: 0 0 28px;\n  }\n\n  /* Countdown Card */\n  .countdown-card {\n    background-color: #000000;\n    border-radius: 14px;\n    padding: 32px 24px;\n    margin-bottom: 28px;\n    text-align: center;\n  }\n\n  .countdown-label {\n    color: #FFCC00;\n    font-size: 12px;\n    font-weight: 700;\n    text-transform: uppercase;\n    letter-spacing: 1px;\n    margin: 0 0 10px;\n  }\n\n  .countdown-value {\n    color: #ffffff;\n    font-size: 40px;\n    font-weight: 700;\n    margin: 0;\n    line-height: 1;\n  }\n\n  .countdown-sub {\n    color: #cfcfcf;\n    font-size: 13px;\n    margin: 10px 0 0;\n  }\n\n  /* Info rows */\n  .info-row {\n    display: table;\n    width: 100%;\n    box-sizing: border-box;\n    border-bottom: 1px solid #f0f0f0;\n    padding: 10px 0;\n  }\n\n  .info-row:last-of-type {\n    border-bottom: none;\n  }\n\n  .info-row-label {\n    display: table-cell;\n    color: #8a8f98;\n    font-size: 13px;\n    width: 50%;\n  }\n\n  .info-row-value {\n    display: table-cell;\n    color: #1a1a1a;\n    font-size: 13px;\n    font-weight: 700;\n    text-align: right;\n  }\n\n  /* Note */\n  .time-note {\n    background-color: #f0f7ff;\n    border-left: 4px solid #2b7de9;\n    border-radius: 8px;\n    padding: 16px 20px;\n    margin: 28px 0;\n  }\n\n  .time-note p {\n    margin: 0;\n    font-size: 13px;\n    color: #1a4d80;\n    line-height: 1.5;\n  }\n\n  /* Footer */\n  .footer {\n    background-color: #fafafa;\n    padding: 32px 40px;\n    text-align: center;\n    border-top: 1px solid #eeeeee;\n  }\n\n  .footer-thanks {\n    font-size: 14px;\n    color: #5f6368;\n    margin: 0 0 4px;\n  }\n\n  .footer-team {\n    font-size: 14px;\n    font-weight: 700;\n    color: #000000;\n    margin: 0 0 20px;\n  }\n\n  .footer-links {\n    margin: 0 0 16px;\n  }\n\n  .footer-links a {\n    color: #8a8f98;\n    text-decoration: none;\n    font-size: 12px;\n    margin: 0 8px;\n  }\n\n  .footer-copyright {\n    font-size: 11px;\n    color: #b0b3b8;\n    margin: 0;\n  }\n\n  /* CTA button */\n  .cta-container { text-align: center; margin: 28px 0 0; }\n  .cta-button {\n    display: inline-block;\n    background-color: #FFCC00;\n    color: #000000;\n    font-size: 15px;\n    font-weight: 700;\n    text-decoration: none;\n    padding: 14px 36px;\n    border-radius: 10px;\n    letter-spacing: 0.3px;\n  }\n\n  @media only screen and (max-width: 600px) {\n    .email-wrapper { padding: 0; }\n    .email-container { border-radius: 0; }\n    .header, .status-banner, .content, .footer {\n      padding-left: 24px !important;\n      padding-right: 24px !important;\n    }\n    .countdown-value { font-size: 32px; }\n  }\n</style>\n</head>\n<body>\n\n<div class=\"email-wrapper\">\n  <div class=\"email-container\">\n\n    <!-- Header -->\n    <div class=\"header\">\n      <table role=\"presentation\" align=\"center\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n        <tr>\n          <td class=\"logo-mark\">\n            <svg width=\"56\" height=\"56\" viewBox=\"0 0 100 100\" xmlns=\"http://www.w3.org/2000/svg\">\n              <circle cx=\"50\" cy=\"50\" r=\"48\" fill=\"#FFCC00\"/>\n              <text x=\"50\" y=\"60\"\n                    font-family=\"'MTN Brighter Sans', Arial, sans-serif\"\n                    font-size=\"22\"\n                    font-weight=\"700\"\n                    fill=\"#000000\"\n                    text-anchor=\"middle\">MTN</text>\n            </svg>\n          </td>\n        </tr>\n      </table>\n      <p class=\"header-tagline\">MTN Nigeria EV Charging System</p>\n    </div>\n\n    <!-- Status Banner -->\n    <div class=\"status-banner\">\n      <div class=\"status-icon\">\n        <span>⏳</span>\n      </div>\n      <p class=\"status-badge\">Almost Your Turn</p>\n      <p class=\"status-title\">{{ $json.turn_minutes || \"10\" }} Minutes To Your Turn</p>\n    </div>\n\n    <!-- Content -->\n    <div class=\"content\">\n      <p class=\"greeting\">Hi {{ $json.user_name || \"driver\" }},</p>\n      <p class=\"main-message\">\n        You're near the front of the charging queue for {{ $json.when || \"today\" }}.\n        Please get your EV ready to move into the bay:\n      </p>\n\n      <!-- Countdown Card -->\n      <div class=\"countdown-card\">\n        <p class=\"countdown-label\">Your Queue Position</p>\n        <p class=\"countdown-value\">#{{ $json.queue_position || \"1\" }}</p>\n        <p class=\"countdown-sub\">Expected around {{ $json.estimated_turn || \"shortly\" }}</p>\n      </div>\n\n      <!-- Details -->\n      <div class=\"info-row\">\n        <div class=\"info-row-label\">Heads-up</div>\n        <div class=\"info-row-value\">{{ $json.turn_minutes || \"10\" }} min before your turn</div>\n      </div>\n      <div class=\"info-row\">\n        <div class=\"info-row-label\">Session length</div>\n        <div class=\"info-row-value\">{{ $json.charge_minutes || \"45\" }} minutes</div>\n      </div>\n      <div class=\"info-row\">\n        <div class=\"info-row-label\">Queue for</div>\n        <div class=\"info-row-value\">{{ $json.when || \"today\" }}</div>\n      </div>\n\n      <!-- Note -->\n      <div class=\"time-note\">\n        <p>⏱ When the bay frees up we'll email you your turn alert straight away — have your EV ready so the next driver isn't kept waiting.</p>\n      </div>\n\n      <!-- CTA -->\n      <div class=\"cta-container\">\n        <a href=\"{{ $json.app_url || \"https://mtnnigeriaevqueuemanager.freebuff.app\" }}/dashboard?tab=charge\" class=\"cta-button\">View My Queue</a>\n      </div>\n\n    </div>\n\n    <!-- Footer -->\n    <div class=\"footer\">\n      <p class=\"footer-thanks\">Thanks,</p>\n      <p class=\"footer-team\">MTN Nigeria EV Charging Team</p>\n      <div class=\"footer-links\">\n        <a href=\"{{ $json.app_url || \"https://mtnnigeriaevqueuemanager.freebuff.app\" }}/help\">Help Center</a> •\n        <a href=\"mailto:facilities@mtn.com\">Contact Support</a>\n      </div>\n      <p class=\"footer-copyright\">© 2026 MTN Nigeria. All rights reserved.</p>\n    </div>\n\n  </div>\n</div>\n\n</body>\n</html>\n",
+        "options": {
+          "senderName": "MTN EV Charging"
+        }
+      },
+      "id": "mail-00000000-0000-4000-8000-turn-soon000",
+      "name": "Send Gmail",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail account (MTN)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "ECQM Event": {
+      "main": [
+        [
+          {
+            "node": "Verify Secret",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Secret": {
+      "main": [
+        [
+          {
+            "node": "Send Gmail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

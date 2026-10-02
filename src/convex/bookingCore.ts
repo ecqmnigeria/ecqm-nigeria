@@ -89,6 +89,7 @@ export async function notifyUser(
       | "almost_done"
       | "admin_escalation"
       | "driver_escalation"
+      | "turn_soon"
       | "welcome";
     title: string;
     message: string;

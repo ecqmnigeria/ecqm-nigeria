@@ -5,11 +5,21 @@ import { todayKey } from "./util";
 
 /** Aggregated operational analytics for the admin dashboard. */
 export const analytics = query({
-  args: { days: v.optional(v.number()) },
+  args: {
+    days: v.optional(v.number()),
+    /** True → window starts at midnight today (station time, WAT). */
+    todayOnly: v.optional(v.boolean()),
+  },
   handler: async (ctx, args) => {
     await requireAdminId(ctx);
     const days = Math.min(Math.max(args.days ?? 7, 1), 30);
-    const cutoff = Date.now() - days * 86_400_000;
+    const now = Date.now();
+    // Daily window: from local midnight (WAT) until now; otherwise a rolling
+    // multi-day window ending now.
+    const todayOnly = args.todayOnly === true;
+    const cutoff = todayOnly
+      ? Date.parse(`${todayKey()}T00:00:00+01:00`)
+      : now - days * 86_400_000;
 
     const bookings = await ctx.db
       .query("bookings")
@@ -39,12 +49,12 @@ export const analytics = query({
     // Utilization: occupied slot-seconds vs (bays × hours × days) within window.
     const stations = await ctx.db.query("chargingStations").collect();
     const bayCount = Math.max(stations.length, 1);
-    const windowMs = days * 86_400_000;
+    const windowMs = Math.max(todayOnly ? now - cutoff : days * 86_400_000, 1);
     const occupiedMs = completed.reduce((sum, b) => {
       const start = b.chargingStartedAt ?? 0;
       const end = b.completedAt ?? b.slotEndTime ?? start;
       const from = Math.max(start, cutoff);
-      const to = Math.min(end, Date.now());
+      const to = Math.min(end, now);
       return sum + Math.max(0, to - from);
     }, 0);
     const utilization = (occupiedMs / (bayCount * windowMs)) * 100;
@@ -73,7 +83,8 @@ export const analytics = query({
     ).length;
 
     return {
-      windowDays: days,
+      windowDays: todayOnly ? 0 : days,
+      todayOnly,
       totalBookings,
       completedSessions: completed.length,
       cancelled,

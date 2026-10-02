@@ -32,6 +32,8 @@ export const dayBookings = query({
             slotEndTime: b.slotEndTime ?? null,
             chargingStartedAt: b.chargingStartedAt ?? null,
             completedAt: b.completedAt ?? null,
+            graceDeadline: b.graceDeadline ?? null,
+            releasedAt: b.releasedAt ?? null,
             stationName: station?.name ?? null,
             bookingDate: b.bookingDate,
           };
@@ -113,11 +115,11 @@ export const overview = query({
       }),
     );
 
-    // Bays stuck occupied past grace (driver hasn't confirmed move).
+    // Bays stuck occupied past grace (driver hasn't confirmed move) and
+    // sessions that actually escalated to ops today.
     const escalations = todays.filter(
-      (b) =>
-        b.status === "completed" &&
-        b.graceDeadline !== undefined &&        b.graceDeadline < now,    ).length;
+      (b) => b.status === "completed" && b.escalationSentAt !== undefined,
+    ).length;
 
     return {
       stations: stationViews,
@@ -214,9 +216,9 @@ export const adminMarkCharged = mutation({
 });
 
 /**
- * Admin: clear an escalated bay (driver never moved their EV). Frees the bay
- * so the queue can advance — does not alter booking history beyond the
- * released timestamp.
+ * Admin: mark the user's EV as moved for a completed session (idempotent).
+ * Stamps releasedAt — the driver's "I've moved my EV" button disappears on
+ * their dashboard, the bay is freed and the queue advances (ECQM 08).
  */
 export const adminClearBay = mutation({
   args: { bookingId: v.id("bookings") },
@@ -224,15 +226,12 @@ export const adminClearBay = mutation({
     await requireAdminId(ctx);
     const booking = await ctx.db.get(args.bookingId);
     if (!booking) throw new Error("Booking not found.");
-    if (booking.stationId === undefined) {
-      throw new Error("This booking has no bay to clear.");
-    }
+    // Already marked (by the driver or a previous admin action) — no-op so
+    // the button is safe to tap twice.
+    if (booking.releasedAt !== undefined) return { ok: true, already: true };
     const now = Date.now();
     await releaseStation(ctx, booking, now);
-    await ctx.db.patch(booking._id, {
-      escalationSentAt: booking.escalationSentAt ?? now,
-      updatedAt: now,
-    });
+    await ctx.db.patch(booking._id, { updatedAt: now });
     await promoteNextInQueue(ctx, booking.bookingDate, now);
     return { ok: true };
   },
@@ -278,10 +277,18 @@ export const adminForceStart = mutation({
       throw new Error("Only confirmed, non-queued bookings can be started.");
     }
     const now = Date.now();
+    const settingsRow = await ctx.db.query("businessSettings").first();
+    const sessionMs = (settingsRow?.slotDurationMinutes ?? 45) * 60_000;
+    // The session runs for the configured duration from the force-start
+    // moment — the sweep completes it (ECQM 06 · Charging Time Up) at this
+    // end time, whatever slot duration the admin has configured.
     await ctx.db.patch(booking._id, {
       status: "charging",
       chargingStartedAt: now,
+      slotStartTime: now,
+      slotEndTime: now + sessionMs,
       reminded: true,
+      readyNotifiedAt: undefined,
       updatedAt: now,
     });
     if (booking.stationId) {
@@ -291,7 +298,6 @@ export const adminForceStart = mutation({
       });
     }
     const station = booking.stationId ? await ctx.db.get(booking.stationId) : null;
-    const settingsRow = await ctx.db.query("businessSettings").first();
     await notifyUser(ctx, {
       userId: booking.userId,
       bookingId: booking._id,
@@ -304,6 +310,6 @@ export const adminForceStart = mutation({
         graceMinutes: String(GRACE_PERIOD_MINUTES),
       },
     });
-    return { ok: true };
+    return { ok: true, slotEndTime: now + sessionMs };
   },
 });

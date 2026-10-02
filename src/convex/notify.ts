@@ -21,6 +21,7 @@ async function callN8n(event: string, payload: Record<string, unknown>): Promise
     almost_done: `${base}/ten-minute-warning`,
     admin_escalation: `${base}/admin-escalation`,
     driver_escalation: `${base}/driver-escalation`,
+    turn_soon: `${base}/turn-soon`,
     welcome: `${base}/welcome`,
     login_code: `${base}/login-code`,
   };
@@ -214,6 +215,13 @@ function emailTemplate(type: string, title: string, message: string, extra: Reco
       return {
         subject: `Queue update — you're #${p("queuePosition")}`,
         body: `<p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Your queue position for ${p("when")} is now <b>#${p("queuePosition")}</b>. We'll notify you the moment a bay frees up.</p>`,
+      };
+    case "turn_soon":
+      return {
+        subject: `⏱ ${p("turnMinutes") || "10"} minutes to your turn`,
+        body: `
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">You're <b>#${p("queuePosition")}</b> in the queue and your turn is expected around <b>${p("estimatedTurn")}</b>.</p>
+          <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Please get your EV ready to move into the bay — we'll alert you the moment it frees up.</p>`,
       };
     default:
       return { subject: title, body: `<p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">${message}</p>` };

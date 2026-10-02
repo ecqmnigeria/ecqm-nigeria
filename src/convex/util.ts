@@ -11,6 +11,11 @@ export const USER_TRASH_RETENTION_DAYS = 30;
 export const NO_SHOW_GRACE_MINUTES = 15;
 /** Heads-up before session end. */
 export const READY_WARNING_MINUTES = 10;
+/**
+ * How long before a queued driver's projected turn we remind them
+ * (ECQM · "10 minutes to your turn" queue reminder).
+ */
+export const TURN_SOON_MINUTES = 10;
 /** Reminder window before a slot starts. */
 export const REMINDER_WINDOW_MINUTES = 15;
 export const DAY_MS = 86_400_000;

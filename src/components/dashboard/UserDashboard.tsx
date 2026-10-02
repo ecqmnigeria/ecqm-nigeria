@@ -579,7 +579,7 @@ function SessionCard({
             <span className="ml-2 text-sm font-normal text-muted-foreground">remaining</span>
           </p>
           <p className="text-sm text-muted-foreground">
-            Ends {fmtTime(myToday.slotEndTime)} · we'll warn you at 10 minutes left.
+            Ends {fmtTime(myToday.slotEndTime)} · we'll notify you at 10 minutes left.
           </p>
           <Button size="sm" variant="outline" className="mt-4" onClick={onCancel}>
             Cancel session
@@ -602,8 +602,8 @@ function SessionCard({
           </div>
           <p className="mt-3 text-sm text-muted-foreground">
             Please move your EV now — grace ends {fmtTime(myToday.graceDeadline)} (
-            {fmtCountdown(myToday.graceDeadline, now)} left). After that the operator is
-            alerted.
+            {fmtCountdown(myToday.graceDeadline, now)} left). Miss it and you'll get one
+            final reminder; the operator is alerted 10 minutes after that.
           </p>
           <Button size="lg" className="glow-lime mt-4 gap-2" onClick={onMoved}>
             <CheckCircle2 className="size-5" />
