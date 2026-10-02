@@ -3,7 +3,21 @@ import { internalMutation, internalQuery, mutation, query } from "./_generated/s
 import { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { requireAdminId, requireUserId, getSettingsOrDefault } from "./helpers";
-import { notificationTypeValidator } from "./schema";
+import { notificationTypeValidator, ROLES } from "./schema";
+
+/** Whether the calling session is an admin (action-side authorization). */
+export const callerIsAdmin = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    try {
+      const userId = await requireUserId(ctx);
+      const user = await ctx.db.get(userId);
+      return user?.role === ROLES.ADMIN;
+    } catch {
+      return false;
+    }
+  },
+});
 
 /**
  * True when a booking's bay has already been handed back ("I've moved my EV"
@@ -98,7 +112,9 @@ export const logNotification = internalMutation({
     await ctx.scheduler.runAfter(0, internal.notify.dispatch, {
       logId,
       userId: args.userId,
-      bookingId: args.bookingId,
+      // Only include when present — Convex args must not carry explicit
+      // `undefined` for optional fields.
+      ...(args.bookingId !== undefined ? { bookingId: args.bookingId } : {}),
       email: user?.email ?? null,
       userName: user?.name ?? null,
       type: args.notificationType,

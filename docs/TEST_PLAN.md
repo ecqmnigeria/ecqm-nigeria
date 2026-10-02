@@ -119,6 +119,7 @@
 | N8N-04 | Fallback when n8n off | Deactivate one workflow; trigger event | Built-in branded fallback email is sent instead (different design, same content fields) |
 | N8N-05 | Undefined fields | Inspect every email | No "[undefined]", "null", or "NaN" anywhere (queue positions, day ordinals, station names) |
 | N8N-06 | Links | Click CTAs in each email | Land on prod domain pages (`/dashboard?tab=charge`, `/help`); never on deprecated `friendly-ermine-41.vly.sh` |
+| N8N-07 | **Workflow health check** | Admin → Settings → Notification delivery → **Check now** | All 12 rows green (HTTP 200). Any red row = that exact workflow isn't imported/Active or its webhook path mismatches — fix it in n8n and re-check (probe sends no email) |
 | PUSH-01 | Web push | T6 enables push (second device), receives turn + warnings | In-app prompt → OS notification arrives; 404/410 cleanup works |
 
 **Acceptance:** 0 duplicate emails; 0 undefined fields; fonts loaded from `mtnnigeriaevqueuemanager.freebuff.app/fonts` (Gmail will still render fallback system fonts — see §5).

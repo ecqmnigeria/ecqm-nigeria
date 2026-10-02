@@ -985,10 +985,40 @@ function UsersPanel() {
 function PushDeliveryPanel() {
   const status = useQuery(api.pushConfig.channelStatus);
   const ensureKeys = useAction(api.vapidAdmin.ensureKeys);
+  const checkWebhooks = useAction(api.n8nHealth.checkWebhooks);
   const recent = useQuery(api.notifications.allHistory, { limit: 12 }) as
     | NotificationLogRow[]
     | undefined;
   const [working, setWorking] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [health, setHealth] = useState<{
+    baseConfigured: boolean;
+    results: {
+      path: string;
+      name: string;
+      http: number;
+      ok: boolean;
+      hint: string;
+    }[];
+  } | null>(null);
+
+  const runHealthCheck = async () => {
+    setChecking(true);
+    try {
+      const res = await checkWebhooks({});
+      setHealth(res);
+      const bad = res.results.filter((r) => !r.ok).length;
+      if (bad === 0) {
+        toast.success("All workflow webhooks reachable.");
+      } else {
+        toast.error(`${bad} workflow path(s) not reachable — see list below.`);
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Health check failed.");
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const provision = async () => {
     setWorking(true);
@@ -1070,6 +1100,60 @@ function PushDeliveryPanel() {
             automation workflows.
           </p>
         )}
+
+        {/* One-click n8n workflow health check */}
+        <div className="border-t border-border/60 pt-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium">Workflow health check</p>
+              <p className="text-xs text-muted-foreground">
+                Pings all 12 webhook paths · 200 = active, 404 = not
+                imported / inactive / path mismatch.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={checking}
+              onClick={runHealthCheck}
+            >
+              {checking ? "Checking…" : "Check now"}
+            </Button>
+          </div>
+          {health && !health.baseConfigured && (
+            <p className="mt-2 text-xs text-destructive">
+              N8N_WEBHOOK_BASE_URL is not set in the Keys tab — no event can
+              reach n8n.
+            </p>
+          )}
+          {health?.baseConfigured && (
+            <ul className="mt-3 space-y-1.5">
+              {health.results.map((r) => (
+                <li
+                  key={r.path}
+                  className="flex items-start justify-between gap-3 rounded-md border border-border/50 bg-background/40 px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium">{r.name}</p>
+                    <p className="text-muted-foreground">
+                      /{r.path} · {r.hint}
+                    </p>
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className={
+                      r.ok
+                        ? "shrink-0 border-emerald-500/40 text-emerald-400"
+                        : "shrink-0 border-destructive/40 text-destructive"
+                    }
+                  >
+                    {r.http === 0 ? "ERR" : r.http}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
 
         {/* Per-event delivery diagnostics */}
         <div className="border-t border-border/60 pt-3">

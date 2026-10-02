@@ -13,6 +13,13 @@ import { getSettingsOrDefault } from "./helpers";
 import { notifyUser, promoteNextInQueue, releaseStation, getQueue } from "./bookingCore";
 
 /**
+ * Escalation/reminder decisions older than this (sweep outage, days-old test
+ * rows, pre-rework data) are closed out silently — never emailed after the
+ * fact. 12 h comfortably covers a same-day session (station closes 20:00 WAT).
+ */
+const ESCALATION_WINDOW_MS = 12 * 3_600_000;
+
+/**
  * Runs every minute and drives the whole charging lifecycle:
  *
  *  1. Auto-complete sessions that reached 45 min (full charge) → notify driver
@@ -167,19 +174,32 @@ export const sweep = internalMutation({
       .withIndex("by_status", (q) => q.eq("status", "completed"))
       .collect();
     for (const b of completed) {
-      if (b.graceDeadline === undefined) continue;
-      // Bay handed back — driver confirmed, admin marked the EV moved, or an
-      // earlier escalation closed it. No reminder, no escalation.
-      if (b.releasedAt !== undefined) continue;
-
-      const escalationDue =
-        now > b.graceDeadline + GRACE_PERIOD_MINUTES * 60_000 &&
-        b.escalationSentAt === undefined;
-      const reminderDue =
-        now > b.graceDeadline && b.moveReminderSentAt === undefined;
+      if (b.graceDeadline === undefined || b.releasedAt !== undefined) continue;
+      if (now <= b.graceDeadline) continue;
 
       const station = b.stationId ? await ctx.db.get(b.stationId) : null;
       const holdsBay = station !== null && station.currentBookingId === b._id;
+
+      // Stale / already-escalated sessions: close the loop silently (release
+      // the bay, mark released + escalated) WITHOUT any emails. This is what
+      // stops days-old bookings from firing ECQM 07/10 after the fact.
+      if (
+        b.escalationSentAt !== undefined ||
+        now - b.graceDeadline > ESCALATION_WINDOW_MS
+      ) {
+        await releaseStation(ctx, b, now);
+        await ctx.db.patch(b._id, {
+          escalationSentAt: b.escalationSentAt ?? now,
+          updatedAt: now,
+        });
+        actions.push(`silent-close:${b._id}`);
+        if (holdsBay) await promoteNextInQueue(ctx, b.bookingDate, now);
+        continue;
+      }
+
+      const escalationDue = now > b.graceDeadline + GRACE_PERIOD_MINUTES * 60_000;
+      const reminderDue =
+        now > b.graceDeadline && b.moveReminderSentAt === undefined;
 
       if (escalationDue) {
         // Stage 2 — another 10 minutes past grace with no move: hand the bay
@@ -245,13 +265,16 @@ export const sweep = internalMutation({
       }
     }
 
-    // 4. Queue entries for days that are over → cancel.
+    // 4. Queue entries for days that are over → cancel. Direct slots whose
+    // day passed without the driver ever charging are cancelled too, so they
+    // can't pin a bay forever.
     const confirmed = await ctx.db
       .query("bookings")
       .withIndex("by_status", (q) => q.eq("status", "confirmed"))
       .collect();
     for (const b of confirmed) {
-      if (b.isQueued && b.bookingDate < today) {
+      if (b.bookingDate >= today) continue;
+      if (b.isQueued) {
         await ctx.db.patch(b._id, {
           status: "cancelled",
           isQueued: false,
@@ -267,6 +290,15 @@ export const sweep = internalMutation({
           message: `Your queue entry for ${b.bookingDate} expired because that day has ended.`,
           payload: { when: b.bookingDate },
         });
+      } else if (b.chargingStartedAt === undefined) {
+        // Never charged and the day is over — close quietly (no email; this
+        // also cleans up test rows left behind by older builds).
+        await ctx.db.patch(b._id, {
+          status: "cancelled",
+          stationId: undefined,
+          updatedAt: now,
+        });
+        actions.push(`stale-slot-cancel:${b._id}`);
       }
     }
 
@@ -371,6 +403,25 @@ export const sweep = internalMutation({
       }
     }
 
+    // 7. Self-heal: an "occupied" bay with no live booking behind it freezes
+    // the queue permanently — promotion only ever uses "available" bays, so
+    // every downstream event (ECQM 03 your-turn, 08 queue-update, 12 turn-soon)
+    // stops firing. Free any bay whose owner is gone, closed, released, or
+    // from a past day.
+    for (const s of stations) {
+      if (s.status !== "occupied") continue;
+      const occ = s.currentBookingId ? await ctx.db.get(s.currentBookingId) : null;
+      const live =
+        occ !== null &&
+        occ.releasedAt === undefined &&
+        ["pending", "confirmed", "charging", "completed"].includes(occ.status) &&
+        occ.bookingDate >= today;
+      if (!live) {
+        await ctx.db.patch(s._id, { status: "available", currentBookingId: undefined });
+        actions.push(`self-heal-bay:${s._id}`);
+      }
+    }
+
     // Sanity: if a bay is free and nobody is charging but the queue has
     // entries (e.g. after a crash), promote.
     const freeBay = stations.find((s) => s.status === "available");
@@ -382,6 +433,11 @@ export const sweep = internalMutation({
       }
     }
 
+    if (actions.length > 0) {
+      // Visible in the Convex dashboard → Functions → Logs: every lifecycle
+      // step the sweep took, so "did it run?" is always answerable.
+      console.log(`[ECQM sweep] ${actions.length} action(s): ${actions.join(", ")}`);
+    }
     return { actions, count: actions.length };
   },
 });

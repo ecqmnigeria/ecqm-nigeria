@@ -400,7 +400,15 @@ export const startCharging = mutation({
       updatedAt: now,
     });
     if (b.stationId) {
-      await ctx.db.patch(b.stationId, { status: "occupied" });
+      // CLAIM the bay, not just its status: releaseStation / no-show reclaim
+      // / escalation all key off currentBookingId. Without this the bay went
+      // "occupied" with no owner, stayed occupied forever after the driver
+      // moved their EV, and the queue could never promote again (ECQM 03/08/12
+      // all stopped firing).
+      await ctx.db.patch(b.stationId, {
+        status: "occupied",
+        currentBookingId: b._id,
+      });
     }
 
     const station = b.stationId ? await ctx.db.get(b.stationId) : null;
