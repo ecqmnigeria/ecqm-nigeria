@@ -5,6 +5,19 @@ import { internal } from "./_generated/api";
 import { requireAdminId, requireUserId, getSettingsOrDefault } from "./helpers";
 import { notificationTypeValidator } from "./schema";
 
+/**
+ * True when a booking's bay has already been handed back ("I've moved my EV"
+ * tapped, admin marked it moved, or an escalation closed it). Used by the
+ * async dispatch to drop escalations that were superseded by a move.
+ */
+export const bookingReleased = internalQuery({
+  args: { bookingId: v.id("bookings") },
+  handler: async (ctx, args) => {
+    const b = await ctx.db.get(args.bookingId);
+    return b === null || b.releasedAt !== undefined;
+  },
+});
+
 /** Stored (self-provisioned) VAPID keypair, used when env vars are absent. */
 export const storedPushKeys = internalQuery({
   args: {},
@@ -85,6 +98,7 @@ export const logNotification = internalMutation({
     await ctx.scheduler.runAfter(0, internal.notify.dispatch, {
       logId,
       userId: args.userId,
+      bookingId: args.bookingId,
       email: user?.email ?? null,
       userName: user?.name ?? null,
       type: args.notificationType,
@@ -110,6 +124,7 @@ export const updateLogStatus = internalMutation({
       v.literal("sent"),
       v.literal("failed"),
       v.literal("pending"),
+      v.literal("skipped"),
     ),
     detail: v.any(),
   },

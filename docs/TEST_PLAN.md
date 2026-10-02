@@ -101,7 +101,8 @@
 | CANC-03 | Admin cancel | T1 cancels T2's charging session | T2 gets ECQM 09; if charging, promotion fires |
 | CANC-04 | Admin mark charged | T1 taps Mark charged | ECQM 06 to driver + grace starts; promotion deferred to move-confirm |
 | CANC-05 | **Staged overstay escalation** | Driver completes but never taps moved | **+10 min (grace expiry):** driver gets final reminder **ECQM 07** (bay still held, queue does not advance). **+20 min (another 10 min):** bay released, queue advances (ECQM 08), every admin gets **ECQM 10** with vehicle reg/phone. Each stage fires **once** |
-| CANC-05b | Move stops the clock | Driver (or admin) marks EV moved any time before +20 min | No ECQM 10 ever fires for that session; no ECQM 07 after the move |
+| CANC-05b | Move stops the clock | Driver (or admin) marks EV moved any time before +20 min | No ECQM 10 ever fires for that session; no ECQM 07 after the move. If a move lands in the instant between the sweep's decision and delivery, the log row shows **skipped** ("superseded — EV marked as moved") and no email/push is sent |
+| CANC-05c | Move acknowledges the right session | T2 completes session A, moves it, books again, completes session B, then taps **I've moved my EV** for B | Session B (the live one) gets `releasedAt`; button disappears; no escalation for B — regression for the wrong-booking match |
 | CANC-06 | Admin mark EV moved | T1 taps **Mark EV moved** on an awaiting-move session | Bay freed; promotion fires; row flips to **EV moved**; driver's move button disappears |
 | CANC-07 | Admin force-start | T1 force-starts a confirmed booking | Session starts now; driver notified (your_turn-style email) |
 | CANC-08 | Admin prioritize | T1 moves T4 to queue front | T4's next promotion is first; ECQM 08 confirms #1 |

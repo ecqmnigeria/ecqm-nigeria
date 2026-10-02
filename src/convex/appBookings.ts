@@ -488,9 +488,25 @@ export const confirmMoved = mutation({
       (x) =>
         x.bookingDate === today &&
         x.status === "completed" &&
-        x.graceDeadline !== undefined,
+        x.graceDeadline !== undefined &&
+        // Only the LIVE session counts: a driver can have more than one
+        // completed session in a day (book again after completing). Matching
+        // an already-released one would no-op and leave the live session
+        // un-released — which later fired the move escalation despite the
+        // driver having tapped the button.
+        x.releasedAt === undefined,
     );
-    if (!b) throw new Error("No recently completed session to acknowledge.");
+    if (!b) {
+      // Idempotent: already acknowledged (by the admin or an earlier tap).
+      const done = rows.find(
+        (x) =>
+          x.bookingDate === today &&
+          x.status === "completed" &&
+          x.releasedAt !== undefined,
+      );
+      if (done) return { ok: true, already: true };
+      throw new Error("No recently completed session to acknowledge.");
+    }
     await releaseStation(ctx, b, now);
     await ctx.db.patch(b._id, { updatedAt: now });
     await promoteNextInQueue(ctx, today, now);

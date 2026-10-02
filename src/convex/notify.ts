@@ -232,6 +232,7 @@ export const dispatch = internalAction({
   args: {
     logId: v.id("notificationLogs"),
     userId: v.id("users"),
+    bookingId: v.optional(v.id("bookings")),
     email: v.union(v.string(), v.null()),
     userName: v.optional(v.union(v.string(), v.null())),
     type: v.string(),
@@ -251,6 +252,40 @@ export const dispatch = internalAction({
     removeSubscription: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
+    // Superseded-escalation guard: the sweep may have decided to escalate
+    // while this dispatch was still queued — by the time it runs, the driver
+    // or an admin may already have marked the EV as moved. Re-check at send
+    // time so ECQM 07 (driver) and ECQM 10 (ops) can never fire after
+    // "EV moved" is recorded. Fails open: a query error must never block a
+    // genuine escalation.
+    if (
+      (args.type === "driver_escalation" || args.type === "admin_escalation") &&
+      args.bookingId !== undefined
+    ) {
+      let released = false;
+      try {
+        released = await ctx.runQuery(internal.notifications.bookingReleased, {
+          bookingId: args.bookingId,
+        });
+      } catch {
+        released = false;
+      }
+      if (released) {
+        await ctx.runMutation(internal.notifications.updateLogStatus, {
+          logId: args.logId,
+          status: "skipped",
+          detail: [
+            {
+              channel: "n8n",
+              status: "skipped",
+              error: "superseded — EV marked as moved",
+            },
+          ],
+        });
+        return;
+      }
+    }
+
     const results: { channel: string; status: string; error?: string }[] = [];
 
     // Resolve VAPID keys: env override first, then self-provisioned DB keys.

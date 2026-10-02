@@ -58,6 +58,9 @@ export const notificationStatusValidator = v.union(
   v.literal("sent"),
   v.literal("failed"),
   v.literal("pending"),
+  // Intentionally dropped at delivery time (e.g. the EV was marked as moved
+  // between the sweep deciding to escalate and the async dispatch running).
+  v.literal("skipped"),
 );
 
 const schema = defineSchema(
