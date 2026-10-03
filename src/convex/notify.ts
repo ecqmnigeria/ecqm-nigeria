@@ -96,13 +96,16 @@ async function sendEmail(
   subject: string,
   html: string,
   text: string,
-): Promise<{ status: "sent" | "failed"; error?: string }> {
-  if (!process.env.VLY_INTEGRATION_KEY && !process.env.VLY_EMAIL_API_KEY && !process.env.VLY_API_KEY) {
+): Promise<{ status: "sent" | "failed"; error?: string }> {    if (!process.env.VLY_INTEGRATION_KEY && !process.env.VLY_EMAIL_API_KEY && !process.env.VLY_API_KEY) {
     return { status: "failed", error: "no VLY integration key configured" };
   }
   try {
     const { vly } = await import("../lib/vly-integrations");
-    const result = await vly.email.send({ to, subject, html, text });
+    // Branded sender: the human-facing name recipients see next to the
+    // envelope address. EVENT_FROM_NAME defaults to the app name; EVENT_FROM
+    // is your verified sending domain (kept as the raw envelope address).
+    const sender = `${process.env.EVENT_FROM_NAME ?? "MTN EV Charging"} <${process.env.EVENT_FROM ?? "noreply@mtnnigeriaevqueuemanager.freebuff.app"}>`;
+    const result = await vly.email.send({ to, subject, html, text, from: sender });
     if (result.success) return { status: "sent" };
     return {
       status: "failed",
