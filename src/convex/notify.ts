@@ -6,10 +6,23 @@ import { internal } from "./_generated/api";
 import webpush from "web-push";
 import axios from "axios";
 
+/**
+ * Circuit breaker for the n8n host. When the webhook host is down (DNS gone,
+ * 404s, connection refused) every notification would otherwise wait on the
+ * 5-second axios timeout before falling back to the built-in email — delaying
+ * time-critical alerts like ECQM 06/08/12. After one failure we skip n8n for a
+ * short window and deliver straight through the fallback; the host is retried
+ * automatically once the window passes.
+ */
+let n8nDownUntil = 0;
+const N8N_CIRCUIT_OPEN_MS = 60_000;
+
 /** Fire an n8n workflow webhook (best-effort — never throws). */
 async function callN8n(event: string, payload: Record<string, unknown>): Promise<boolean> {
   const base = process.env.N8N_WEBHOOK_BASE_URL;
   if (!base) return false;
+  // Circuit open → don't even try; the caller falls back to built-in email.
+  if (Date.now() < n8nDownUntil) return false;
   const urls: Record<string, string> = {
     ev_fully_charged: `${base}/ev-fully-charged`,
     your_turn: `${base}/your-turn`,
@@ -41,6 +54,9 @@ async function callN8n(event: string, payload: Record<string, unknown>): Promise
       ? (err.response?.status ?? "no response")
       : "request error";
     console.warn(`[ECQM] n8n webhook ${url} failed (${status})`);
+    // Trip the breaker so the next notifications skip the dead host and go
+    // straight to the built-in email channel.
+    n8nDownUntil = Date.now() + N8N_CIRCUIT_OPEN_MS;
     return false;
   }
 }
@@ -334,6 +350,11 @@ export const dispatch = internalAction({
       end_time: extra.endTime,
       completed_at: extra.completedAt,
       vehicle_reg: extra.vehicleReg,
+      // ECQM 12 (turn-soon) carries camelCase fields; the template reads the
+      // snake_case names, so map them explicitly (they previously rendered as
+      // the literal "10"/blank).
+      turn_minutes: extra.turnMinutes,
+      estimated_turn: extra.estimatedTurn,
       ...(typeof args.payload === "object" && args.payload !== null
         ? (args.payload as Record<string, unknown>)
         : {}),
@@ -370,23 +391,27 @@ export const dispatch = internalAction({
 
     // 3. Email — branded per-event template.
     // n8n is the primary email channel (ECQM email workflows). The built-in
-    // provider is only used as a fallback when n8n webhooks are NOT configured,
-    // so the same event never produces two emails.
+    // branded template is the DURABLE FALLBACK: it is used whenever the n8n
+    // webhook did not succeed — not only when n8n is unconfigured, but also
+    // when the n8n host is unreachable, the workflow isn't imported/Active, or
+    // its path doesn't match. Previously a configured-but-broken
+    // N8N_WEBHOOK_BASE_URL silently swallowed every alert (ECQM 06/08/12
+    // included); now the same event always produces exactly one email.
     if (args.emailEnabled && args.email) {
-      if (process.env.N8N_WEBHOOK_BASE_URL) {
+      if (n8nOk) {
         results.push({
           channel: "email",
           status: "skipped",
           error: "handled by n8n workflow",
         });
       } else {
-        const extra =
-          typeof args.payload === "object" && args.payload !== null
-            ? (args.payload as Record<string, unknown>)
-            : {};
         const tpl = emailTemplate(args.type, args.title, args.message, extra);
         const email = await sendEmail(args.email, tpl.subject, emailShell(tpl.subject, tpl.body), args.message);
-        results.push({ channel: "email", status: email.status, error: email.error });
+        results.push({
+          channel: "email",
+          status: email.status,
+          ...(email.error ? { error: email.error } : {}),
+        });
       }
     } else {
       results.push({ channel: "email", status: "skipped" });
