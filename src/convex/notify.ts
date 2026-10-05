@@ -1,6 +1,6 @@
 "use node";
 
-import { internalAction, internalQuery, ActionCtx } from "./_generated/server";
+import { internalAction } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import webpush from "web-push";
@@ -127,21 +127,6 @@ async function sendEmail(
  * Implemented as an internal query so that `dispatch` (an action, whose ctx
  * carries `runQuery` rather than `db`) can call it via `ctx.runQuery`.
  */
-export const loadEmailTemplate = internalQuery({
-  args: {
-    type: v.string(),
-    extra: v.any(),
-  },
-  handler: async (ctx, args) => {
-    const row = await ctx.db
-      .query("emailTemplates")
-      .withIndex("by_type", (q) => q.eq("notificationType", args.type))
-      .first();
-    if (row && (row.subject || row.body)) return { subject: row.subject, body: row.body };
-    return emailTemplate(args.type, "", "", args.extra);
-  },
-});
-
 const MTN_YELLOW = "#ffcc00";
 const MTN_INK = "#111111";
 
@@ -178,7 +163,7 @@ function emailShell(title: string, bodyHtml: string): string {
 }
 
 /** Event-specific email subject + body. Returns null to skip email for a type. */
-function emailTemplate(type: string, title: string, message: string, extra: Record<string, unknown>) {
+export function emailTemplate(type: string, title: string, message: string, extra: Record<string, unknown>) {
   const p = (k: string) => (typeof extra[k] === "string" ? (extra[k] as string) : "");
   switch (type) {
     case "welcome":
@@ -435,7 +420,7 @@ export const dispatch = internalAction({
           error: "handled by n8n workflow",
         });
       } else {
-        const tpl = await ctx.runQuery(internal.notify.loadEmailTemplate, {
+        const tpl = await ctx.runQuery(internal.notifications.loadEmailTemplate, {
           type: args.type,
           extra,
         });

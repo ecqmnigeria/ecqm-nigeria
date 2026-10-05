@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query, MutationCtx, QueryCtx } from "./_generated/server";
 import { Id, Doc } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
+import { emailTemplate } from "./notify";
 import { requireAdminId, requireUserId, getSettingsOrDefault } from "./helpers";
 import { notificationTypeValidator, ROLES } from "./schema";
 
@@ -45,6 +46,27 @@ export const storedPushKeys = internalQuery({
 export const getDbPushKeys = internalQuery({
   args: {},
   handler: async (ctx) => await ctx.db.query("pushKeys").first(),
+});
+
+/**
+ * Email template for a notification type, falling back to the built-in
+ * MTN template when the admin has never saved one. Implemented as an
+ * internal query (read-only) so `dispatch` can call it via `runQuery`; the
+ * handler reads `ctx.db` only, which `QueryCtx` provides.
+ */
+export const loadEmailTemplate = internalQuery({
+  args: {
+    type: v.string(),
+    extra: v.any(),
+  },
+  handler: async (ctx, args) => {
+    const row = await ctx.db
+      .query("emailTemplates")
+      .withIndex("by_type", (q) => q.eq("notificationType", args.type))
+      .first();
+    if (row && (row.subject || row.body)) return { subject: row.subject, body: row.body };
+    return emailTemplate(args.type, "", "", args.extra);
+  },
 });
 
 /** Persist a freshly generated VAPID keypair (no-op if one already exists). */
