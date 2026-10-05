@@ -1,6 +1,6 @@
 "use node";
 
-import { internalAction } from "./_generated/server";
+import { internalAction, internalQuery, ActionCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import webpush from "web-push";
@@ -118,6 +118,29 @@ async function sendEmail(
     };
   }
 }
+
+/**
+ * Email template for one notification type: the admin-editable DB row when a
+ * row exists (falls back to the built-in MTN template), plus the snake_case
+ * fields the template's {{ $json.* }} placeholders need.
+ *
+ * Implemented as an internal query so that `dispatch` (an action, whose ctx
+ * carries `runQuery` rather than `db`) can call it via `ctx.runQuery`.
+ */
+export const loadEmailTemplate = internalQuery({
+  args: {
+    type: v.string(),
+    extra: v.any(),
+  },
+  handler: async (ctx, args) => {
+    const row = await ctx.db
+      .query("emailTemplates")
+      .withIndex("by_type", (q) => q.eq("notificationType", args.type))
+      .first();
+    if (row && (row.subject || row.body)) return { subject: row.subject, body: row.body };
+    return emailTemplate(args.type, "", "", args.extra);
+  },
+});
 
 const MTN_YELLOW = "#ffcc00";
 const MTN_INK = "#111111";
@@ -400,6 +423,10 @@ export const dispatch = internalAction({
     // its path doesn't match. Previously a configured-but-broken
     // N8N_WEBHOOK_BASE_URL silently swallowed every alert (ECQM 06/08/12
     // included); now the same event always produces exactly one email.
+    // Admin-editable per-type templates live in emailTemplates (see admin
+    // template panel); when a row exists we render from it instead of the
+    // built-in, and we re-read it at send time so an in-memory edit is
+    // reflected in the queued dispatch.
     if (args.emailEnabled && args.email) {
       if (n8nOk) {
         results.push({
@@ -408,7 +435,10 @@ export const dispatch = internalAction({
           error: "handled by n8n workflow",
         });
       } else {
-        const tpl = emailTemplate(args.type, args.title, args.message, extra);
+        const tpl = await ctx.runQuery(internal.notify.loadEmailTemplate, {
+          type: args.type,
+          extra,
+        });
         const email = await sendEmail(args.email, tpl.subject, emailShell(tpl.subject, tpl.body), args.message);
         results.push({
           channel: "email",

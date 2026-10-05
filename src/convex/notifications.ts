@@ -1,6 +1,6 @@
 import { v } from "convex/values";
-import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
-import { Id } from "./_generated/dataModel";
+import { internalMutation, internalQuery, mutation, query, MutationCtx, QueryCtx } from "./_generated/server";
+import { Id, Doc } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { requireAdminId, requireUserId, getSettingsOrDefault } from "./helpers";
 import { notificationTypeValidator, ROLES } from "./schema";
@@ -130,6 +130,43 @@ export const logNotification = internalMutation({
     });
 
     return logId;
+  },
+});
+
+export const saveEmailTemplate = internalMutation({
+  args: {
+    notificationType: v.string(),
+    subject: v.string(),
+    body: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    let row = await ctx.db
+      .query("emailTemplates")
+      .withIndex("by_type", (q) => q.eq("notificationType", args.notificationType))
+      .first();
+    if (row) {
+      await ctx.db.patch(row._id, { subject: args.subject, body: args.body, updatedAt: now });
+      return row._id;
+    }
+    return await ctx.db.insert("emailTemplates", {
+      notificationType: args.notificationType,
+      subject: args.subject,
+      body: args.body,
+      createdAt: now,
+      updatedAt: now,
+    });
+  },
+});
+
+export const deleteEmailTemplate = internalMutation({
+  args: { notificationType: v.string() },
+  handler: async (ctx, args) => {
+    const row = await ctx.db
+      .query("emailTemplates")
+      .withIndex("by_type", (q) => q.eq("notificationType", args.notificationType))
+      .first();
+    if (row) await ctx.db.delete(row._id);
   },
 });
 

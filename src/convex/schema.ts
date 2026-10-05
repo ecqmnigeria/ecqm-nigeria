@@ -163,6 +163,18 @@ const schema = defineSchema(
       updatedAt: v.number(),
     }).index("by_user", ["userId"]),
 
+    // Per-notification-type email templates. Admin-editable and persistent
+    // (like the n8n workflows), with the built-in MTN template as the
+    // runtime fallback when the row is empty.
+    emailTemplates: defineTable({
+      notificationType: v.string(),
+      subject: v.string(),
+      body: v.string(),
+      createdAt: v.number(),
+      updatedAt: v.number(),
+    })
+      .index("by_type", ["notificationType"]),
+
     pushKeys: defineTable({
       publicKey: v.string(),
       privateKey: v.string(),
