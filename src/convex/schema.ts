@@ -33,19 +33,32 @@ export const bookingStatusValidator = v.union(
 );
 export type BookingStatus = Infer<typeof bookingStatusValidator>;
 
+/**
+ * Every notification type the app can actually emit. This is the single source
+ * of truth: `notificationTypeValidator` is derived from it, and the Admin
+ * Dashboard's email-template editor imports it so admins can only override
+ * templates for types that will really fire.
+ *
+ * Note "almost_done" is the ECQM 05/06 ten-minute "charging time up" warning;
+ * there is no separate `charging_time_up` type.
+ */
+export const NOTIFICATION_TYPES = [
+  "fully_charged",
+  "your_turn",
+  "booking_confirmed",
+  "reminder",
+  "cancelled",
+  "queue_update",
+  "charging_started",
+  "almost_done",
+  "admin_escalation",
+  "driver_escalation",
+  "welcome",
+  "turn_soon",
+] as const;
+
 export const notificationTypeValidator = v.union(
-  v.literal("fully_charged"),
-  v.literal("your_turn"),
-  v.literal("booking_confirmed"),
-  v.literal("reminder"),
-  v.literal("cancelled"),
-  v.literal("queue_update"),
-  v.literal("charging_started"),
-  v.literal("almost_done"),
-  v.literal("admin_escalation"),
-  v.literal("driver_escalation"),
-  v.literal("welcome"),
-  v.literal("turn_soon"),
+  ...NOTIFICATION_TYPES.map((t) => v.literal(t)),
 );
 export type NotificationType = Infer<typeof notificationTypeValidator>;
 

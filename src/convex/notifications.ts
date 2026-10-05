@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query, MutationCtx, QueryCtx } from "./_generated/server";
 import { Id, Doc } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { emailTemplate } from "./notify";
+import { emailTemplate } from "./emailTemplates";
 import { requireAdminId, requireUserId, getSettingsOrDefault } from "./helpers";
 import { notificationTypeValidator, ROLES } from "./schema";
 
@@ -184,6 +184,70 @@ export const saveEmailTemplate = internalMutation({
 export const deleteEmailTemplate = internalMutation({
   args: { notificationType: v.string() },
   handler: async (ctx, args) => {
+    const row = await ctx.db
+      .query("emailTemplates")
+      .withIndex("by_type", (q) => q.eq("notificationType", args.notificationType))
+      .first();
+    if (row) await ctx.db.delete(row._id);
+  },
+});
+
+/**
+ * Admin-facing wrapper around the internal template functions so the
+ * Admin Dashboard can edit them. `loadEmailTemplate` returns only what the
+ * admin has actually saved (null when they haven't), so the UI can show the
+ * built-in template as the fallback rather than pretending it is a saved row.
+ */
+export const listEmailTemplates = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireAdminId(ctx);
+    const rows = await ctx.db.query("emailTemplates").collect();
+    return rows.map((r) => ({
+      notificationType: r.notificationType,
+      subject: r.subject,
+      body: r.body,
+    }));
+  },
+});
+
+/** Admin: create or update the saved template for one notification type. */
+export const adminSaveEmailTemplate = mutation({
+  args: {
+    notificationType: v.string(),
+    subject: v.string(),
+    body: v.string(),
+  },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
+    const now = Date.now();
+    const row = await ctx.db
+      .query("emailTemplates")
+      .withIndex("by_type", (q) => q.eq("notificationType", args.notificationType))
+      .first();
+    if (row) {
+      await ctx.db.patch(row._id, {
+        subject: args.subject,
+        body: args.body,
+        updatedAt: now,
+      });
+      return;
+    }
+    await ctx.db.insert("emailTemplates", {
+      notificationType: args.notificationType,
+      subject: args.subject,
+      body: args.body,
+      createdAt: now,
+      updatedAt: now,
+    });
+  },
+});
+
+/** Admin: drop the saved template so the built-in MTN one is used again. */
+export const adminDeleteEmailTemplate = mutation({
+  args: { notificationType: v.string() },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
     const row = await ctx.db
       .query("emailTemplates")
       .withIndex("by_type", (q) => q.eq("notificationType", args.notificationType))

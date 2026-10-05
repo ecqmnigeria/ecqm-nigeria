@@ -1,0 +1,137 @@
+/**
+ * Built-in MTN ECQM email templates.
+ *
+ * Deliberately a standalone module with no Node-only imports: `notify.ts` runs
+ * in the Node runtime (it needs `web-push` and `axios`) and is marked
+ * `"use node"`, so any query/mutation that imports from it inherits those Node
+ * dependencies and fails to bundle. `notifications.ts` needs `emailTemplate`
+ * for the admin template editor, so it imports from here instead.
+ */
+
+const MTN_YELLOW = "#ffcc00";
+const MTN_INK = "#111111";
+
+/** Branded email shell for all MTN ECQM notifications. */
+export function emailShell(title: string, bodyHtml: string): string {
+  return `<!doctype html>
+<html>
+  <body style="margin:0;padding:0;background:#f4f5f2;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px;">
+      <tr><td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
+          <tr>
+            <td style="background:${MTN_INK};padding:20px 28px;">
+              <span style="display:inline-block;width:34px;height:34px;line-height:34px;text-align:center;border-radius:8px;background:${MTN_YELLOW};color:#000000;font-size:15px;font-weight:800;">ECQM</span>
+              <span style="color:#ffffff;font-size:16px;font-weight:700;margin-left:8px;vertical-align:middle;">MTN EV Charging</span>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px;">
+              <h1 style="margin:0 0 12px;font-size:19px;color:#101711;">${title}</h1>
+              ${bodyHtml}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:16px 28px;background:#f4f5f2;color:#6b7280;font-size:12px;">
+              You're receiving this because you have an MTN EV Charging (ECQM) account.
+            </td>
+          </tr>
+        </table>
+      </td></tr>
+    </table>
+  </body>
+</html>`;
+}
+
+/** Event-specific email subject + body. Returns null to skip email for a type. */
+export function emailTemplate(type: string, title: string, message: string, extra: Record<string, unknown>) {
+  const p = (k: string) => (typeof extra[k] === "string" ? (extra[k] as string) : "");
+  switch (type) {
+    case "welcome":
+      return {
+        subject: `Welcome to MTN EV Charging, ${p("name") || "driver"}!`,
+        body: `
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your account is ready. Here's how charging works:</p>
+          <ol style="margin:0 0 12px;padding-left:20px;color:#374151;font-size:14px;line-height:1.8;">
+            <li><b>Book a slot</b> — every driver gets a ${p("chargeMinutes") || "45"}-minute session.</li>
+            <li><b>Arrive &amp; confirm</b> — tap “I've started charging” once plugged in.</li>
+            <li><b>Get warned at 10 min left</b> — in-app + email.</li>
+            <li><b>Move within 10 minutes</b> of the full-charge alert.</li>
+          </ol>
+          <p style="margin:0;color:#6b7280;font-size:13px;">Overstay past your grace window and the operator is alerted automatically.</p>`,
+      };
+    case "booking_confirmed":
+      return {
+        subject: `Booking confirmed · ${p("when")}`,
+        body: `
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your charging session is booked:</p>
+          <table style="width:100%;border-collapse:collapse;font-size:14px;color:#374151;">
+            <tr><td style="padding:6px 0;color:#6b7280;">When</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("when")}</td></tr>
+            <tr><td style="padding:6px 0;color:#6b7280;">Session length</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("chargeMinutes") || "45"} minutes</td></tr>
+            <tr><td style="padding:6px 0;color:#6b7280;">Queue position</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("queuePosition") || "—"}</td></tr>
+          </table>
+          <p style="margin:14px 0 0;color:#6b7280;font-size:13px;">Once you're plugged in, open MTN EV Charging (ECQM) and confirm “I've started charging” to begin your session timer.</p>`,
+      };
+    case "your_turn":
+      return {
+        subject: `It's your turn — plug in now`,
+        body: `
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">A bay is ready for you at ${p("station") || "the station"}.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your EV now</b>, plug in, then confirm “I've started charging” in ECQM to start your ${p("chargeMinutes") || "45"}-minute session.</p>
+          <p style="margin:0;color:#6b7280;font-size:13px;">Your session timer only starts after you confirm — but don't linger, other drivers are waiting.</p>`,
+      };
+    case "charging_started":
+      return {
+        subject: `Charging started · ${p("station") || "session active"}`,
+        body: `
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your ${p("chargeMinutes") || "45"}-minute session at ${p("station") || "the station"} has begun.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">We'll email you when <b>10 minutes remain</b> and again when your EV is <b>fully charged</b>.</p>
+          <p style="margin:0;color:#6b7280;font-size:13px;">Ends around ${p("endTime")}.</p>`,
+      };
+    case "almost_done":
+      return {
+        subject: `⏰ 10 minutes left — get ready to move`,
+        body: `
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your charging session at ${p("station") || "the station"} has <b>10 minutes remaining</b>.</p>
+          <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Please make your way back to your EV so you can move it promptly when the full-charge alert arrives.</p>`,
+      };
+    case "fully_charged":
+      return {
+        subject: `⚡ Fully charged — move your EV within ${p("graceMinutes") || "10"} min`,
+        body: `
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at ${p("station") || "the station"} is <b>fully charged</b>.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your vehicle within ${p("graceMinutes") || "10"} minutes.</b> After that the bay is reassigned to the next driver and the operator is notified.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Tap “I've moved my EV” in MTN EV Charging once done.</p>`,
+      }
+    case "admin_escalation":
+      return {
+        subject: `🚨 Overstay: ${p("userName")} — ${p("station") || "bay"}`,        body: `
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>${p("userName")}</b> (${p("userEmail")}) has not moved their EV from ${p("station") || "the bay"}.</p>
+          <table style="width:100%;border-collapse:collapse;font-size:14px;color:#374151;">
+            <tr><td style="padding:6px 0;color:#6b7280;">Vehicle reg</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("vehicleReg") || "—"}</td></tr>
+            <tr><td style="padding:6px 0;color:#6b7280;">Phone</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("phone") || "—"}</td>
+            <tr><td style="padding:6px 0;color:#6b7280;">Fully charged at</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("completedAt") || "—"}</td></tr>
+          </table>
+          <p style="margin:14px 0 0;color:#6b7280;font-size:13px;">The grace period has expired. Contact the driver or arrange a tow/move.</p>`,
+      };
+    case "cancelled":
+      return {
+        subject: `Booking cancelled · ${p("when")}`,
+        body: `<p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Your charging booking for ${p("when")} has been cancelled${p("byAdmin") === "true" ? " by the station operator" : ""}. Book a new slot any time.</p>`,
+      };
+    case "queue_update":
+      return {
+        subject: `Queue update — you're #${p("queuePosition")}`,
+        body: `<p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Your queue position for ${p("when")} is now <b>#${p("queuePosition")}</b>. We'll notify you the moment a bay frees up.</p>`,
+      };
+    case "turn_soon":
+      return {
+        subject: `⏱ ${p("turnMinutes") || "10"} minutes to your turn`,
+        body: `
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">You're <b>#${p("queuePosition")}</b> in the queue and your turn is expected around <b>${p("estimatedTurn")}</b>.</p>
+          <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Please get your EV ready to move into the bay — we'll alert you the moment it frees up.</p>`,
+      };
+    default:
+      return { subject: title, body: `<p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">${message}</p>` };
+  }
+}
