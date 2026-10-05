@@ -95,7 +95,9 @@ type Analytics = {
   peakHourUtc: number | null;
   usersPerDay: { date: string; users: number }[];
   hourHistogram: number[];
-};const NOTIFICATION_TYPES = [  "welcome",  "booking_confirmed",  "cancelled",  "your_turn",  "charging_started",  "almost_done",  "fully_charged",  "admin_escalation",  "queue_update",  "turn_soon",  "booking_confirmation_reminder",  "charging_pause_reminder",  "payment_received",  "booking_cancellation",  "login_code",  "phone_number_verified",  "reset_password",  "email_verified",  "turn_soon_reminder",  "charging_time_up",  "session_ended",  "admin_overdue",  "escalation",  "reservation_confirmed",  "reservation_updated",  "queue_position",  "session_started",  "session_ended",  "email_welcome",  "email_habituation",  "password_reset",  "subscription",  "charge",  "checkout",  "push",  "bug",  "app_update",  "analytics",  "invite",  "jury_invitation",  "user_created",  "user_updated",  "user_deleted",  "administration",  "app_name",  "plugin",  "alert",  "message",] as const;
+};
+
+
 type Settings = {  openingTime: string;
   closingTime: string;
   slotDurationMinutes: number;
@@ -1224,7 +1226,32 @@ function UsersPanel() {
   );
 }
 
-function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBays: number }) {  const update = useMutation(api.settings.update);  const [s, setS] = useState(initial);  const [stationCount, setStationCount] = useState(currentBays);  const [saving, setSaving] = useState(false);  const save = async () => {    setSaving(true);    try {      await update({        openingTime: s.openingTime,        closingTime: s.closingTime,        slotDurationMinutes: s.slotDurationMinutes,        maxQueueSize: s.maxQueueSize,        maxBookingDurationMinutes: s.maxBookingDurationMinutes,        emailNotifications: s.emailNotifications,        pushNotifications: s.pushNotifications,        stationCount: stationCount !== currentBays ? stationCount : undefined,      });      toast.success("Settings saved.");    } catch (e) {      toast.error(e instanceof Error ? e.message : "Save failed.");    } finally {      setSaving(false);    }  };
+function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBays: number }) {
+  const update = useMutation(api.settings.update);
+  const [s, setS] = useState(initial);
+  const [stationCount, setStationCount] = useState(currentBays);
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await update({
+        openingTime: s.openingTime,
+        closingTime: s.closingTime,
+        slotDurationMinutes: s.slotDurationMinutes,
+        maxQueueSize: s.maxQueueSize,
+        maxBookingDurationMinutes: s.maxBookingDurationMinutes,
+        emailNotifications: s.emailNotifications,
+        pushNotifications: s.pushNotifications,
+        stationCount: stationCount !== currentBays ? stationCount : undefined,
+      });
+      toast.success("Settings saved.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Save failed.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <Card className="max-w-2xl">
@@ -1280,7 +1307,16 @@ function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBay
                 setS({ ...s, maxBookingDurationMinutes: Number(e.target.value) })
               }
             />
-          </Field>        </div>        <div className="grid grid-cols-2 gap-4">          <Field label="Number of bays">            <Input              type="number"              min={1}              max={20}              value={stationCount}              onChange={(e) => setStationCount(Number(e.target.value))}            />          </Field>        </div>
+          </Field>
+          <Field label="Number of bays">
+            <Input
+              type="number"
+              min={1}
+              max={20}
+              value={stationCount}
+              onChange={(e) => setStationCount(Number(e.target.value))}
+            />
+          </Field>
         </div>
         <div className="flex items-center justify-between rounded-lg border border-border/60 p-3">
           <span className="text-sm">Email notifications</span>
@@ -1302,10 +1338,9 @@ function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBay
       </CardContent>
     </Card>
   );
-}/**
- * The signed-in admin's own notification preferences — independent of the
- * station-wide defaults and of every other user's settings.
- */function NotificationTemplatePanel() {  const save = useMutation(api.notifications.saveEmailTemplate);  const del = useMutation(api.notifications.deleteEmailTemplate);  const load = useQuery(api.notifications.loadEmailTemplate, undefined) as    | { subject: string; body: string }    | undefined;  const [custom, setCustom] = useState(false);  const [subject, setSubject] = useState(load?.subject ?? "");  const [body, setBody] = useState(load?.body ?? "");  const [saving, setSaving] = useState(false);
+}
+
+function NotificationTemplatePanel() {  const save = useMutation(api.notifications.saveEmailTemplate);  const del = useMutation(api.notifications.deleteEmailTemplate);  const load = useQuery(api.notifications.loadEmailTemplate, undefined) as    | { subject: string; body: string }    | undefined;  const [custom, setCustom] = useState(false);  const [subject, setSubject] = useState(load?.subject ?? "");  const [body, setBody] = useState(load?.body ?? "");  const [saving, setSaving] = useState(false);
   const onChangeCustom = (v: boolean) => {    setCustom(v);    setSubject(v ? (load?.subject ?? "") : "");    setBody(v ? (load?.body ?? "") : "");  };
   const persist = async () => {    setSaving(true);    try {      const useCustom = custom && (subject.trim().length > 0 || body.trim().length > 0);      await save({        type: "booking_confirmed",        subject: useCustom ? subject : "",        body: useCustom ? body : "",      });      toast.success(useCustom ? "Custom template saved." : "Reverted to built-in template.");    } catch (e) {      toast.error(e instanceof Error ? e.message : "Save failed.");    } finally {      setSaving(false);    }  };
   const remove = async () => {    if (!window.confirm("Delete the saved custom template? The built-in fallback will be used again.")) {      return;    }    try {      await del();      toast.success("Custom template deleted.");      setCustom(false);      setSubject("");      setBody("");    } catch (e) {      toast.error(e instanceof Error ? e.message : "Delete failed.");    } finally {      setSaving(false);    }  };
