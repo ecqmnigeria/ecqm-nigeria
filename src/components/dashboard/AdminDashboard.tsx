@@ -98,1135 +98,63 @@ type Analytics = {
 };
 
 
-type Settings = {  openingTime: string;
-  closingTime: string;
-  slotDurationMinutes: number;
-  maxQueueSize: number;
-  maxBookingDurationMinutes: number;
-  emailNotifications: boolean;
-  pushNotifications: boolean;
-};
+const NOTIFICATION_TYPES = [
+  "welcome",
+  "booking_confirmed",
+  "cancelled",
+  "your_turn",
+  "charging_started",
+  "almost_done",
+  "fully_charged",
+  "admin_escalation",
+  "queue_update",
+  "turn_soon",
+  "booking_confirmation_reminder",
+  "charging_pause_reminder",
+  "payment_received",
+  "booking_cancellation",
+  "login_code",
+  "phone_number_verified",
+  "reset_password",
+  "email_verified",
+  "turn_soon_reminder",
+  "charging_time_up",
+  "session_ended",
+  "admin_overdue",
+  "escalation",
+  "reservation_confirmed",
+  "reservation_updated",
+  "queue_position",
+  "session_started",
+  "session_ended",
+  "email_welcome",
+  "email_habituation",
+  "password_reset",
+  "subscription",
+  "charge",
+  "checkout",
+  "push",
+  "bug",
+  "app_update",
+  "analytics",
+  "invite",
+  "jury_invitation",
+  "user_created",
+  "user_updated",
+  "user_deleted",
+  "administration",
+  "app_name",
+  "plugin",
+  "alert",
+  "message",
+]
+ as const;
 
-type AppUserRow = {
-  _id: string;
-  name: string | null;
-  email: string | null;
-  phone: string | null;
-  vehicleReg: string | null;
-  role: string;
-  isAnonymous: boolean;
-  totalBookings: number;
-};
-
-type TrashedUserRow = {
-  _id: string;
-  name: string | null;
-  email: string | null;
-  phone: string | null;
-  vehicleReg: string | null;
-  role: string;
-  isAnonymous: boolean;
-  deletedAt: number;
-  purgeAt: number;
-  daysLeft: number;
-};
-
-type DeliveryDetail = { channel: string; status: string; error?: string };
-type NotificationLogRow = {
-  _id: string;
-  notificationType: string;
+type DeliveryDetail = {
+  channel: string;
   status: string;
-  payload: unknown;
-  createdAt: number;
-};
-
-export function AdminDashboard({
-  tab: controlledTab,
-  onTabChange,
-}: {
-  tab?: string;
-  onTabChange?: (id: string) => void;
-} = {}) {
-  const [internalTab, setInternalTab] = useState("live");
-  const tab = controlledTab ?? internalTab;
-  const setTab = onTabChange ?? setInternalTab;
-  const now = useNow(15_000);
-
-  const overview = useQuery(api.adminBookings.overview);
-  const settings = useQuery(api.settings.get) as Settings | undefined;
-
-  return (
-    <div className="space-y-6">
-      <Tabs value={tab} onValueChange={setTab}>
-        <TabsList className="hidden sm:inline-flex">
-          <TabsTrigger value="live" className="gap-1.5">
-            <Activity className="size-4" /> Live ops
-          </TabsTrigger>
-          <TabsTrigger value="analytics" className="gap-1.5">
-            <BarChart3 className="size-4" /> Analytics
-          </TabsTrigger>
-          <TabsTrigger value="users" className="gap-1.5">
-            <Users className="size-4" /> Users
-          </TabsTrigger>
-          <TabsTrigger value="settings" className="gap-1.5">
-            <Cog className="size-4" /> Settings
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="live" className="mt-4">
-          <LiveOps overview={overview} now={now} />
-        </TabsContent>
-        <TabsContent value="analytics" className="mt-4">
-          <AnalyticsPanel />
-        </TabsContent>
-        <TabsContent value="users" className="mt-4">
-          <UsersPanel />
-        </TabsContent>        <TabsContent value="settings" className="mt-4">
-          <div className="space-y-4">
-            <AdminNotificationPrefs />            {settings && overview && (              <SettingsPanel                initial={settings}                currentBays={overview.stations.length}              />            )}            <NotificationTemplatePanel />            <PushDeliveryPanel />
-          </div>
-        </TabsContent>
-      </Tabs>
-    </div>
-  );
-}
-
-function LiveOps({
-  overview,
-  now,
-}: {
-  overview:
-    | {
-        stations: StationView[];
-        queueLength: number;
-        activeCount: number;
-        completedToday: number;
-        cancelledToday: number;
-        escalations: number;
-      }
-    | undefined;
-  now: number;
-}) {
-  const dayBookings = useQuery(api.adminBookings.dayBookings, {});
-  const queueDetail = useQuery(api.adminBookings.queueDetail, {});
-  const advanceQueue = useMutation(api.bookings.advanceQueue);
-  const markCharged = useMutation(api.adminBookings.adminMarkCharged);
-  const forceStart = useMutation(api.adminBookings.adminForceStart);
-  const prioritize = useMutation(api.adminBookings.adminPrioritize);
-  const adminCancel = useMutation(api.adminBookings.adminCancel);
-  const clearBay = useMutation(api.adminBookings.adminClearBay);
-
-  const run = (fn: () => Promise<unknown>, okMsg: string) =>
-    fn()
-      .then(() => toast.success(okMsg))
-      .catch((e: unknown) =>
-        toast.error(e instanceof Error ? e.message : "Action failed."),
-      );
-
-  return (
-    <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-4">
-        {overview === undefined ? (
-          Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-20" />)
-        ) : (
-          <>
-            <StatCard label="Active sessions" value={String(overview.activeCount)} />
-            <StatCard label="In queue" value={String(overview.queueLength)} />
-            <StatCard label="Completed today" value={String(overview.completedToday)} />
-            <StatCard
-              label="Overstay escalations"
-              value={String(overview.escalations ?? 0)}
-              tone={overview.escalations > 0 ? "text-destructive" : undefined}
-            />
-          </>
-        )}
-      </div>
-
-      {/* Bays */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Charging bays</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {overview === undefined ? (
-            <Skeleton className="h-24 w-full" />
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {overview.stations.map((s) => (
-                <div
-                  key={s._id}
-                  className={`rounded-lg border p-4 ${
-                    s.status === "occupied"
-                      ? "border-primary/40 bg-primary/5"
-                      : s.status === "maintenance"
-                        ? "border-destructive/30 bg-destructive/5"
-                        : "border-border/60 bg-background/40"
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="font-semibold">{s.name}</p>
-                    <Badge
-                      variant="outline"
-                      className={
-                        s.status === "occupied"
-                          ? "border-primary/50 text-primary"
-                          : s.status === "maintenance"
-                            ? "border-destructive/40 text-destructive"
-                            : "text-muted-foreground"
-                      }
-                    >
-                      {s.status}
-                    </Badge>
-                  </div>
-                  {s.booking ? (
-                    <div className="mt-2 text-sm">
-                      <p className="font-medium">{s.booking.userName}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {s.booking.awaitingStart
-                          ? "Waiting for driver to plug in & confirm…"
-                          : s.booking.status === "charging"
-                            ? `Plugged in ${fmtTime(s.booking.chargingStartedAt)}`
-                            : s.booking.graceDeadline
-                              ? "Fully charged — awaiting move…"
-                              : `Slot ${fmtTime(s.booking.slotStartTime)} → ${fmtTime(s.booking.slotEndTime)}`}
-                      </p>
-                      {s.booking.graceDeadline && (
-                        <p
-                          className={`mt-1 text-xs font-medium ${
-                            s.booking.overdue ? "text-destructive" : "text-amber-400"
-                          }`}
-                        >
-                          {s.booking.overdue ? "Overdue — " : ""}
-                          Move deadline {fmtTime(s.booking.graceDeadline)} (
-                          {fmtCountdown(s.booking.graceDeadline, now)})
-                        </p>
-                      )}
-                      {s.booking.status === "charging" && (
-                        <Button
-                          size="sm"
-                          className="mt-3 gap-1.5"
-                          onClick={() =>
-                            run(
-                              () => markCharged({ stationId: s._id as Id<"chargingStations"> }),
-                              `${s.name} released — next driver notified.`,
-                            )
-                          }
-                        >
-                          <Zap className="size-3.5" />
-                          Mark fully charged
-                        </Button>
-                      )}
-                      {s.booking.status === "completed" && s.booking.graceDeadline && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="mt-3 gap-1.5"
-                          onClick={() =>
-                            run(
-                              () => clearBay({ bookingId: s.booking!._id as Id<"bookings"> }),
-                              `EV marked as moved — next driver notified.`,
-                            )
-                          }
-                        >
-                          <Undo2 className="size-3.5" />
-                          Mark EV moved
-                        </Button>
-                      )}
-                    </div>
-                  ) : (
-                    <p className="mt-2 text-sm text-muted-foreground">Ready for the next EV.</p>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Queue */}
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <CardTitle className="text-base">Queue (FIFO)</CardTitle>
-            <Button
-              size="sm"
-              variant="secondary"
-              className="gap-1.5"
-              onClick={() =>
-                run(() => advanceQueue({}), "Queue advanced.")
-              }
-            >
-              <Forward className="size-4" />
-              Advance queue
-            </Button>
-          </CardHeader>
-          <CardContent>
-            {queueDetail === undefined ? (
-              <Skeleton className="h-16 w-full" />
-            ) : queueDetail.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Queue is empty.</p>
-            ) : (
-              <ol className="space-y-1.5">
-                {queueDetail.map(
-                  (q: {
-                    position: number;
-                    bookingId: string;
-                    name: string;
-                    email: string | null;
-                  }) => (
-                  <li
-                    key={q.bookingId}
-                    className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-background/40 px-3 py-2 text-sm"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary">
-                        {q.position}
-                      </span>
-                      <span className="min-w-0 truncate font-medium">{q.name}</span>
-                      <span className="hidden truncate text-xs text-muted-foreground sm:inline">
-                        {q.email ?? ""}
-                      </span>
-                    </div>
-                    {q.position !== 1 && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 gap-1 px-2 text-xs"
-                        onClick={() =>
-                          run(
-                            () =>
-                              prioritize({ bookingId: q.bookingId as Id<"bookings"> }),
-                            "Moved to front.",
-                          )
-                        }
-                      >
-                        Prioritize
-                      </Button>
-                    )}
-                  </li>
-                ))}
-              </ol>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Bookings today */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Bookings</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {dayBookings === undefined ? (
-              <Skeleton className="h-16 w-full" />
-            ) : dayBookings.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No bookings today yet.</p>
-            ) : (
-              <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
-                {dayBookings.map((b: DayBooking) => (
-                  <div
-                    key={b._id}
-                    className="rounded-md border border-border/50 bg-background/40 px-3 py-2 text-sm"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <Badge
-                          variant="outline"
-                          className={`shrink-0 ${
-                            b.status === "charging"
-                              ? "border-primary/50 text-primary"
-                              : b.status === "cancelled"
-                                ? "border-destructive/40 text-destructive"
-                                : b.status === "completed"
-                                  ? "border-emerald-500/40 text-emerald-400"
-                                  : ""
-                          }`}
-                        >
-                          {b.status.replace(/_/g, " ")}
-                        </Badge>
-                        <span className="truncate font-medium">{b.userName}</span>
-                      </div>
-                      <span className="text-xs text-muted-foreground">
-                        {b.isQueued
-                          ? `queue #${b.queuePosition}`
-                          : `${fmtTime(b.slotStartTime)} → ${fmtTime(b.slotEndTime)}`}
-                        {b.stationName ? ` · ${b.stationName}` : ""}
-                      </span>
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {b.status === "completed" && (
-                        b.releasedAt ? (
-                          <Badge
-                            variant="outline"
-                            className="border-emerald-500/40 text-emerald-400"
-                          >
-                            EV moved
-                          </Badge>
-                        ) : (
-                          <>
-                            <Badge
-                              variant="outline"
-                              className="border-amber-500/40 text-amber-400"
-                            >
-                              Awaiting move
-                            </Badge>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-7 gap-1 px-2 text-xs"
-                              onClick={() =>
-                                run(
-                                  () =>
-                                    clearBay({ bookingId: b._id as Id<"bookings"> }),
-                                  "EV marked as moved — next driver notified.",
-                                )
-                              }
-                            >
-                              <Undo2 className="size-3" />
-                              Mark EV moved
-                            </Button>
-                          </>
-                        )
-                      )}
-                      {b.status === "confirmed" && !b.isQueued && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 gap-1 px-2 text-xs"
-                          onClick={() =>
-                            run(
-                              () => forceStart({ bookingId: b._id as Id<"bookings"> }),
-                              "Session started.",
-                            )
-                          }
-                        >
-                          <Play className="size-3" />
-                          Start now
-                        </Button>
-                      )}
-                      {["pending", "confirmed", "charging"].includes(b.status) && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 gap-1 px-2 text-xs text-destructive hover:text-destructive"
-                          onClick={() =>
-                            run(
-                              () => adminCancel({ bookingId: b._id as Id<"bookings"> }),
-                              "Booking cancelled.",
-                            )
-                          }
-                        >
-                          Cancel
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-    </div>
-  );
-}
-
-function AnalyticsPanel() {
-  const [range, setRange] = useState<number | "today" | "24h">(7);
-  const data = useQuery(api.adminAnalytics.analytics, {
-    days: range === "today" ? 7 : range === "24h" ? 1 : range,
-    todayOnly: range === "today",
-  }) as Analytics | undefined;
-
-  const maxHour = data ? Math.max(...data.hourHistogram, 1) : 1;
-
-  const ranges: { key: typeof range; label: string }[] = [
-    { key: "today", label: "Today" },
-    { key: "24h", label: "Last 24 hours" },
-    { key: 7, label: "Last 7 days" },
-    { key: 14, label: "Last 14 days" },
-    { key: 30, label: "Last 30 days" },
-  ];
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap gap-2">
-        {ranges.map((r) => (
-          <Button
-            key={String(r.key)}
-            size="sm"
-            variant={range === r.key ? "default" : "outline"}
-            onClick={() => setRange(r.key)}
-          >
-            {r.label}
-          </Button>
-        ))}
-      </div>
-
-      {data === undefined ? (
-        <div className="grid gap-4 sm:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-20" />
-          ))}
-        </div>
-      ) : (
-        <>
-          <div className="grid gap-4 sm:grid-cols-4">
-            <StatCard
-              label="Avg. charging time"
-              value={`${data.avgChargingMinutes} min`}
-            />
-            <StatCard label="Bay utilization" value={`${data.utilizationPct}%`} />
-            <StatCard
-              label="Peak hour (UTC)"
-              value={
-                data.peakHourUtc !== null
-                  ? `${String(data.peakHourUtc).padStart(2, "0")}:00`
-                  : "—"
-              }
-            />
-            <StatCard label="Sessions completed" value={String(data.completedSessions)} />
-          </div>
-
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Drivers served per day</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {data.usersPerDay.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No completed sessions yet.</p>
-              ) : (
-                <div className="flex h-32 items-end gap-1.5">
-                  {data.usersPerDay.map((d) => {
-                    const maxUsers = Math.max(
-                      ...data.usersPerDay.map((x) => x.users),
-                      1,
-                    );
-                    return (
-                      <div key={d.date} className="flex flex-1 flex-col items-center gap-1">
-                        <div
-                          className="w-full rounded-t bg-primary/70"
-                          style={{ height: `${(d.users / maxUsers) * 100}%` }}
-                          title={`${d.date}: ${d.users}`}
-                        />
-                        <span className="text-[10px] text-muted-foreground">
-                          {d.date.slice(5)}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Sessions by hour (UTC)</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="flex h-24 items-end gap-1">
-                {data.hourHistogram.map((count, hour) => (
-                  <div key={hour} className="flex flex-1 flex-col items-center gap-1">
-                    <div
-                      className={`w-full rounded-t ${count > 0 ? "bg-primary/70" : "bg-muted"}`}
-                      style={{ height: `${Math.max((count / maxHour) * 100, 4)}%` }}
-                      title={`${hour}:00 — ${count}`}
-                    />
-                    {hour % 3 === 0 && (
-                      <span className="text-[10px] text-muted-foreground">{hour}</span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </>
-      )}
-    </div>
-  );
-}
-
-function UsersPanel() {
-  const users = useQuery(api.adminUsers.allUsers) as AppUserRow[] | undefined;
-  const trashed = useQuery(api.adminUsers.trashedUsers) as TrashedUserRow[] | undefined;
-  const setRole = useMutation(api.adminUsers.setRole);
-  const deleteUser = useMutation(api.adminUsers.deleteUser);
-  const restoreUser = useMutation(api.adminUsers.restoreUser);
-  const deleteForever = useMutation(api.adminUsers.deleteForever);
-  const [search, setSearch] = useState("");
-  const [deleteTarget, setDeleteTarget] = useState<AppUserRow | null>(null);
-  const [restoreTarget, setRestoreTarget] = useState<TrashedUserRow | null>(null);
-  const [purgeTarget, setPurgeTarget] = useState<TrashedUserRow | null>(null);
-  const [showTrash, setShowTrash] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-
-  const confirmDelete = async () => {
-    if (!deleteTarget) return;
-    setDeleting(true);
-    try {
-      await deleteUser({ userId: deleteTarget._id as Id<"users"> });
-      toast.success("Moved to trash — restorable for 30 days.");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Delete failed.");
-    } finally {
-      setDeleting(false);
-      setDeleteTarget(null);
-    }
-  };
-
-  const confirmRestore = async () => {
-    if (!restoreTarget) return;
-    setDeleting(true);
-    try {
-      await restoreUser({ userId: restoreTarget._id as Id<"users"> });
-      toast.success("User restored.");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Restore failed.");
-    } finally {
-      setDeleting(false);
-      setRestoreTarget(null);
-    }
-  };
-
-  const confirmPurge = async () => {
-    if (!purgeTarget) return;
-    setDeleting(true);
-    try {
-      await deleteForever({ userId: purgeTarget._id as Id<"users">, fromTrash: true });
-      toast.success("User permanently deleted.");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Delete failed.");
-    } finally {
-      setDeleting(false);
-      setPurgeTarget(null);
-    }
-  };
-
-  if (users === undefined) {
-    return (
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Registered users</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Skeleton className="h-40 w-full" />
-        </CardContent>
-      </Card>
-    );
-  }
-
-  const q = search.trim().toLowerCase();
-  const filtered =
-    q === ""
-      ? users
-      : users.filter((u) =>
-          [u.name, u.email, u.phone, u.vehicleReg].some((v) =>
-            (v ?? "").toLowerCase().includes(q),
-          ),
-        );
-
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base">
-          Registered users
-          <span className="ml-2 text-xs font-normal text-muted-foreground">
-            {filtered.length} of {users.length}
-          </span>
-        </CardTitle>
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name, email, phone or vehicle reg…"
-            className="pl-9"
-          />
-        </div>
-      </CardHeader>
-      <CardContent>
-        {filtered.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">
-            No users match “{search}”.
-          </p>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>User</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead className="text-right">Bookings</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filtered.map((u) => (
-                <TableRow key={u._id}>
-                  <TableCell>
-                    <p className="font-medium">{u.name ?? u.email ?? "Anonymous"}</p>
-                    <p className="text-xs text-muted-foreground">{u.email ?? "—"}</p>
-                    {(u.phone || u.vehicleReg) && (
-                      <p className="text-xs text-muted-foreground">
-                        {[u.phone, u.vehicleReg].filter(Boolean).join(" · ")}
-                      </p>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={u.role === "admin" ? "default" : "outline"}>
-                      {u.role}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-right">{u.totalBookings}</TableCell>
-                  <TableCell className="text-right">
-                    {!u.isAnonymous && u.role !== "admin" && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 text-xs"
-                        onClick={() =>
-                          setRole({ userId: u._id as Id<"users">, role: "admin" })
-                            .then(() => toast.success("Promoted to admin."))
-                            .catch((e: unknown) =>
-                              toast.error(
-                                e instanceof Error ? e.message : "Failed.",
-                              ),
-                            )
-                        }
-                      >
-                        Make admin
-                      </Button>
-                    )}
-                    {u.role !== "admin" && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="ml-1 h-7 gap-1 px-2 text-xs text-destructive hover:text-destructive"
-                        onClick={() => setDeleteTarget(u)}
-                      >
-                        <Trash2 className="size-3" />
-                        Delete
-                      </Button>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </CardContent>
-
-      {/* Trash — soft-deleted users, restorable for 30 days */}
-      {trashed !== undefined && trashed.length > 0 && (
-        <div className="border-t px-6 py-4">
-          <button
-            type="button"
-            className="flex w-full items-center justify-between text-left"
-            onClick={() => setShowTrash((s) => !s)}
-          >
-            <span className="flex items-center gap-2 text-sm font-medium">
-              <Trash2 className="size-4 text-muted-foreground" />
-              Trash
-              <Badge variant="outline" className="font-normal">
-                {trashed.length} restorable
-              </Badge>
-            </span>
-            <span className="text-xs text-muted-foreground">
-              {showTrash ? "Hide" : "Show"} · auto-deleted after 30 days
-            </span>
-          </button>
-          {showTrash && (
-            <div className="mt-3 space-y-2">
-              {trashed.map((u) => (
-                <div
-                  key={u._id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/40 px-3 py-2 text-sm"
-                >
-                  <div>
-                    <p className="font-medium">{u.name ?? u.email ?? "Anonymous"}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {u.email ?? "—"} · trashed{" "}
-                      {new Date(u.deletedAt).toLocaleDateString()} · permanently deleted{" "}
-                      {u.daysLeft === 0
-                        ? "imminently"
-                        : `in ${u.daysLeft} day${u.daysLeft === 1 ? "" : "s"}`}
-                    </p>
-                  </div>
-                  <div className="flex gap-1">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 gap-1 text-xs"
-                      onClick={() => setRestoreTarget(u)}
-                    >
-                      <Undo2 className="size-3" />
-                      Restore
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 gap-1 px-2 text-xs text-destructive hover:text-destructive"
-                      onClick={() => setPurgeTarget(u)}
-                    >
-                      <Trash2 className="size-3" />
-                      Delete forever
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      <AlertDialog
-        open={deleteTarget !== null || restoreTarget !== null || purgeTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDeleteTarget(null);
-            setRestoreTarget(null);
-            setPurgeTarget(null);
-          }
-        }}
-      >
-        <AlertDialogContent>
-          {purgeTarget ? (
-            <>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Delete user forever?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  This permanently removes{" "}
-                  <span className="font-semibold text-foreground">
-                    {purgeTarget.name ?? purgeTarget.email ?? "this user"}
-                  </span>{" "}
-                  along with all their bookings and notification history. This
-                  cannot be undone — the account cannot be restored afterwards.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction
-                  className="bg-destructive text-white hover:bg-destructive/90"
-                  disabled={deleting}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    void confirmPurge();
-                  }}
-                >
-                  {deleting ? "Deleting…" : "Delete forever"}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </>
-          ) : restoreTarget ? (
-            <>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Restore user?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  <span className="font-semibold text-foreground">
-                    {restoreTarget.name ?? restoreTarget.email ?? "This user"}
-                  </span>{" "}
-                  will be returned to the active users list and can sign in and
-                  book again.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction
-                  disabled={deleting}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    void confirmRestore();
-                  }}
-                >
-                  {deleting ? "Restoring…" : "Restore user"}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </>
-          ) : (
-            <>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Move user to trash?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  <span className="font-semibold text-foreground">
-                    {deleteTarget?.name ?? deleteTarget?.email ?? "This user"}
-                  </span>{" "}
-                  will be removed from the active users list and can no longer
-                  sign in. Their active bookings are cancelled and any bay
-                  assigned to them is freed. The profile is kept in the trash
-                  for 30 days, where it can be restored any time — or deleted
-                  permanently sooner.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction
-                  className="bg-destructive text-white hover:bg-destructive/90"
-                  disabled={deleting}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    void confirmDelete();
-                  }}
-                >
-                  {deleting ? "Deleting…" : "Move to trash"}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </>
-          )}
-        </AlertDialogContent>
-      </AlertDialog>
-    </Card>
-  );
-}/**
- * Shows which delivery channels (email / web push / n8n) are live and provides
- * one-click VAPID provisioning so Web Push works without manual secret setup.
- */
-
-  const status = useQuery(api.pushConfig.channelStatus);
-  const ensureKeys = useAction(api.vapidAdmin.ensureKeys);
-  const checkWebhooks = useAction(api.n8nHealth.checkWebhooks);
-  const recent = useQuery(api.notifications.allHistory, { limit: 12 }) as
-    | NotificationLogRow[]
-    | undefined;
-  const [working, setWorking] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [health, setHealth] = useState<{
-    baseConfigured: boolean;
-    results: {
-      path: string;
-      name: string;
-      http: number;
-      ok: boolean;
-      hint: string;
-    }[];
-  } | null>(null);
-
-  const runHealthCheck = async () => {
-    setChecking(true);
-    try {
-      const res = await checkWebhooks({});
-      setHealth(res);
-      const bad = res.results.filter((r) => !r.ok).length;
-      if (bad === 0) {
-        toast.success("All workflow webhooks reachable.");
-      } else {
-        toast.error(`${bad} workflow path(s) not reachable — see list below.`);
-      }
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Health check failed.");
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  const provision = async () => {
-    setWorking(true);
-    try {
-      const res = await ensureKeys({});
-      toast.success(
-        res.source === "env"
-          ? "Push keys are provided by environment variables."
-          : "Push keys generated and saved — push notifications are live.",
-      );
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Key generation failed.");
-    } finally {
-      setWorking(false);
-    }
-  };
-
-  const channels = [
-    {
-      key: "email",
-      label: "Email",
-      hint: "Branded transactional email for every event",
-      ok: status?.email ?? false,
-    },
-    {
-      key: "push",
-      label: "Web Push",
-      hint: "Browser push to subscribed drivers",
-      ok: status?.push ?? false,
-    },
-    {
-      key: "n8n",
-      label: "n8n webhooks",
-      hint: "Optional automation workflows",
-      ok: status?.n8n ?? false,
-    },
-  ] as const;
-
-  const deliveryOf = (p: unknown): DeliveryDetail[] => {
-    if (typeof p !== "object" || p === null) return [];
-    const d = (p as { delivery?: unknown }).delivery;
-    return Array.isArray(d) ? (d as DeliveryDetail[]) : [];
-  };
-
-  return (
-    <Card className="max-w-2xl">
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-base">
-          <BellRing className="size-4 text-primary" />
-          Notification delivery
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {channels.map((c) => (
-          <div
-            key={c.key}
-            className="flex items-center justify-between rounded-lg border border-border/60 p-3"
-          >
-            <div>
-              <p className="text-sm font-medium">{c.label}</p>
-              <p className="text-xs text-muted-foreground">{c.hint}</p>
-            </div>
-            <Badge
-              variant={c.ok ? "default" : "outline"}
-              className={c.ok ? "" : "text-muted-foreground"}
-            >
-              {c.ok ? "Active" : "Not configured"}
-            </Badge>
-          </div>
-        ))}
-        {!status?.push && (
-          <Button onClick={provision} disabled={working} className="glow-lime-sm">
-            {working ? "Generating…" : "Enable Web Push (generate keys)"}
-          </Button>
-        )}
-        {status?.push && status?.n8n === false && (
-          <p className="text-xs text-muted-foreground">
-            Tip: set N8N_WEBHOOK_BASE_URL in the Keys tab to route events into
-            automation workflows.
-          </p>
-        )}
-
-        {/* One-click n8n workflow health check */}
-        <div className="border-t border-border/60 pt-3">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium">Workflow health check</p>
-              <p className="text-xs text-muted-foreground">
-                Pings all 12 webhook paths · 200 = active, 404 = not
-                imported / inactive / path mismatch.
-              </p>
-            </div>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={checking}
-              onClick={runHealthCheck}
-            >
-              {checking ? "Checking…" : "Check now"}
-            </Button>
-          </div>
-          {health && !health.baseConfigured && (
-            <p className="mt-2 text-xs text-destructive">
-              N8N_WEBHOOK_BASE_URL is not set in the Keys tab — no event can
-              reach n8n.
-            </p>
-          )}
-          {health?.baseConfigured && (
-            <ul className="mt-3 space-y-1.5">
-              {health.results.map((r) => (
-                <li
-                  key={r.path}
-                  className="flex items-start justify-between gap-3 rounded-md border border-border/50 bg-background/40 px-3 py-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <p className="font-medium">{r.name}</p>
-                    <p className="text-muted-foreground">
-                      /{r.path} · {r.hint}
-                    </p>
-                  </div>
-                  <Badge
-                    variant="outline"
-                    className={
-                      r.ok
-                        ? "shrink-0 border-emerald-500/40 text-emerald-400"
-                        : "shrink-0 border-destructive/40 text-destructive"
-                    }
-                  >
-                    {r.http === 0 ? "ERR" : r.http}
-                  </Badge>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        {/* Per-event delivery diagnostics */}
-        <div className="border-t border-border/60 pt-3">
-          <p className="text-xs font-semibold text-muted-foreground">
-            Recent deliveries
-          </p>
-          {recent === undefined ? (
-            <Skeleton className="mt-2 h-16 w-full" />
-          ) : recent.length === 0 ? (
-            <p className="mt-2 text-xs text-muted-foreground">
-              No notifications sent yet.
-            </p>
-          ) : (
-            <div className="mt-2 max-h-72 space-y-1.5 overflow-y-auto pr-1">
-              {recent.map((n) => {
-                const delivery = deliveryOf(n.payload);
-                const emailRow = delivery.find((d) => d.channel === "email");
-                // "skipped (handled by n8n workflow)" is intentional, not a failure.
-                const emailFailed =
-                  emailRow &&
-                  emailRow.status !== "sent" &&
-                  !(emailRow.error ?? "").includes("handled by n8n");
-                return (
-                  <div
-                    key={n._id}
-                    className="rounded-md border border-border/50 bg-background/40 px-3 py-2 text-xs"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-medium">
-                        {n.notificationType.replace(/_/g, " ")}
-                      </span>
-                      <Badge
-                        variant="outline"
-                        className={
-                          n.status === "sent"
-                            ? "shrink-0 border-emerald-500/40 text-emerald-400"
-                            : n.status === "failed"
-                              ? "shrink-0 border-destructive/40 text-destructive"
-                              : "shrink-0 text-muted-foreground"
-                        }
-                      >
-                        {n.status}
-                      </Badge>
-                    </div>
-                    {delivery.length > 0 && (
-                      <p className="mt-1 text-muted-foreground">
-                        {delivery
-                          .map(
-                            (d) =>
-                              `${d.channel}: ${d.status}${
-                                d.status !== "sent" && d.error
-                                  ? ` (${d.error})`
-                                  : ""
-                              }`,
-                          )
-                          .join(" · ")}
-                      </p>
-                    )}
-                    {emailFailed && (
-                      <p className="mt-1 text-destructive">
-                        Email failed — check the VLY integration key in the Keys
-                        tab.
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBays: number }) {
+  error?: string;
+};function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBays: number }) {
   const update = useMutation(api.settings.update);
   const [s, setS] = useState(initial);
   const [stationCount, setStationCount] = useState(currentBays);
@@ -1333,19 +261,153 @@ function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBay
           />
         </div>
         <Button className="glow-lime-sm" onClick={save} disabled={saving}>
-          {saving ? "Saving…" : "Save settings"}
+          {saving ? "Saving..." : "Save settings"}
         </Button>
       </CardContent>
     </Card>
   );
 }
 
-function NotificationTemplatePanel() {  const save = useMutation(api.notifications.saveEmailTemplate);  const del = useMutation(api.notifications.deleteEmailTemplate);  const load = useQuery(api.notifications.loadEmailTemplate, undefined) as    | { subject: string; body: string }    | undefined;  const [custom, setCustom] = useState(false);  const [subject, setSubject] = useState(load?.subject ?? "");  const [body, setBody] = useState(load?.body ?? "");  const [saving, setSaving] = useState(false);
-  const onChangeCustom = (v: boolean) => {    setCustom(v);    setSubject(v ? (load?.subject ?? "") : "");    setBody(v ? (load?.body ?? "") : "");  };
-  const persist = async () => {    setSaving(true);    try {      const useCustom = custom && (subject.trim().length > 0 || body.trim().length > 0);      await save({        type: "booking_confirmed",        subject: useCustom ? subject : "",        body: useCustom ? body : "",      });      toast.success(useCustom ? "Custom template saved." : "Reverted to built-in template.");    } catch (e) {      toast.error(e instanceof Error ? e.message : "Save failed.");    } finally {      setSaving(false);    }  };
-  const remove = async () => {    if (!window.confirm("Delete the saved custom template? The built-in fallback will be used again.")) {      return;    }    try {      await del();      toast.success("Custom template deleted.");      setCustom(false);      setSubject("");      setBody("");    } catch (e) {      toast.error(e instanceof Error ? e.message : "Delete failed.");    } finally {      setSaving(false);    }  };
-  return (    <Card className="max-w-2xl">      <CardHeader className="pb-3">        <CardTitle className="flex items-center gap-2 text-base">          <Mail className="size-4 text-primary" />          Built-in email template customization        </CardTitle>        <p className="text-sm text-muted-foreground">          Override the subject and body for any notification type. Your custom          values replace the built-in template per type until you delete them.        </p>      </CardHeader>      <CardContent className="space-y-4">        <div className="space-y-2">          <label className="text-xs font-medium text-muted-foreground">            Notification type          </label>          <Select value="booking_confirmed" onValueChange={(v) => {}}>            <SelectTrigger className="min-w-[180px]">              <SelectValue placeholder="Select a type" />            </SelectTrigger>            <SelectContent>              {NOTIFICATION_TYPES.map((t) => (                <SelectItem key={t} value={t}>                  {t.replace(/_/g, " ")}                </SelectItem>              ))}            </SelectContent>          </Select>        </div>        <div className="flex items-center justify-between rounded-lg border border-border/60 p-3">          <div>            <p className="text-sm font-medium">Use custom template</p>            <p className="text-xs text-muted-foreground">              When off, the built-in branded template is used.            </p>          </div>          <Switch            checked={custom}            onCheckedChange={onChangeCustom}          />        </div>        {custom && (          <>            <div className="space-y-1.5">              <Field label="Subject">                <Textarea                  className="min-h-[80px]"                  value={subject}                  onChange={(e) => setSubject(e.target.value)}                />              </Field>            </div>            <div className="space-y-1.5">              <Field label="Body">                <Textarea                  className="min-h-[240px]"                  value={body}                  onChange={(e) => setBody(e.target.value)}                  placeholder="HTML or plain text"                />              </Field>            </div>            <div className="flex gap-2">              <Button variant="outline" onClick={remove}>                Delete custom template              </Button>              <Button onClick={persist}>Save custom template</Button>            </div>          </>        )}        {load && !custom && (          <p className="text-xs text-muted-foreground">            No custom template saved — using the built-in branded template.          </p>        )}      </CardContent>    </Card>  );}
+function NotificationTemplatePanel() {
+  const save = useMutation(api.notifications.saveEmailTemplate);
+  const del = useMutation(api.notifications.deleteEmailTemplate);
+  const load = useQuery(api.notifications.loadEmailTemplate, undefined) as
+    | { subject: string; body: string }
+    | undefined;
+  const [custom, setCustom] = useState(false);
+  const [subject, setSubject] = useState(load?.subject ?? "");
+  const [body, setBody] = useState(load?.body ?? "");
+  const [saving, setSaving] = useState(false);
+
+  const onChangeCustom = (v: boolean) => {
+    setCustom(v);
+    setSubject(v ? (load?.subject ?? "") : "");
+    setBody(v ? (load?.body ?? "") : "");
+  };
+
+  const persist = async () => {
+    setSaving(true);
+    try {
+      const useCustom = custom && (subject.trim().length > 0 || body.trim().length > 0);
+      await save({
+        type: "booking_confirmed",
+        subject: useCustom ? subject : "",
+        body: useCustom ? body : "",
+      });
+      toast.success(useCustom ? "Custom template saved." : "Reverted to built-in template.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Save failed.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!window.confirm("Delete the saved custom template? The built-in fallback will be used again.")) {
+      return;
+    }
+    try {
+      await del();
+      toast.success("Custom template deleted.");
+      setCustom(false);
+      setSubject("");
+      setBody("");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Delete failed.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card className="max-w-2xl">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Mail className="size-4 text-primary" />
+          Built-in email template customization
+        </CardTitle>
+        <p className="text-sm text-muted-foreground">
+          Override the subject and body for any notification type. Your custom
+          values replace the built-in template per type until you delete them.
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="space-y-2">
+          <label className="text-xs font-medium text-muted-foreground">
+            Notification type
+          </label>
+          <Select value="booking_confirmed" onValueChange={(v) => undefined}>
+            <SelectTrigger className="min-w-[180px]">
+              <SelectValue placeholder="Select a type" />
+            </SelectTrigger>
+            <SelectContent>
+              {NOTIFICATION_TYPES.map((t) => (
+                <SelectItem key={t} value={t}>
+                  {t.replace(/_/g, " ")}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex items-center justify-between rounded-lg border border-border/60 p-3">
+          <div>
+            <p className="text-sm font-medium">Use custom template</p>
+            <p className="text-xs text-muted-foreground">
+              When off, the built-in branded template is used.
+            </p>
+          </div>
+          <Switch
+            checked={custom}
+            onCheckedChange={onChangeCustom}
+          />
+        </div>
+        {custom && (
+          <>
+            <div className="space-y-1.5">
+              <Field label="Subject">
+                <Textarea
+                  className="min-h-[80px]"
+                  value={subject}
+                  onChange={(e) => setSubject(e.target.value)}
+                />
+              </Field>
+            </div>
+            <div className="space-y-1.5">
+              <Field label="Body">
+                <Textarea
+                  className="min-h-[240px]"
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                  placeholder="HTML or plain text"
+                />
+              </Field>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={remove}>
+                Delete custom template
+              </Button>
+              <Button onClick={persist}>Save custom template</Button>
+            </div>
+          </>
+        )}
+        {load && !custom && (
+          <p className="text-xs text-muted-foreground">
+            No custom template saved — using the built-in branded template.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function PushDeliveryPanel() {
+  const status = useQuery(api.pushConfig.channelStatus);
+  const ensureKeys = useAction(api.vapidAdmin.ensureKeys);
+  const checkWebhooks = useAction(api.n8nHealth.checkWebhooks);
+  const recent = useQuery(api.notifications.allHistory, { limit: 12 }) as
+    | NotificationLogRow[]
+    | undefined;
+  const [saving, setSaving] = useState(false);
 
   const setPref = async (key: "email" | "push", value: boolean) => {
     setSaving(true);
@@ -1380,9 +442,9 @@ function PushDeliveryPanel() {
             </p>
           </div>
           <Switch
-            checked={prefs?.email ?? false}
+            checked={status?.email ?? false}
             onCheckedChange={(v) => setPref("email", v)}
-            disabled={saving || prefs === undefined}
+            disabled={saving || status === undefined}
           />
         </div>
         <div className="flex items-center justify-between rounded-lg border border-border/60 p-3">
@@ -1393,15 +455,18 @@ function PushDeliveryPanel() {
             </p>
           </div>
           <Switch
-            checked={prefs?.push ?? false}
+            checked={status?.push ?? false}
             onCheckedChange={(v) => setPref("push", v)}
-            disabled={saving || prefs === undefined}
+            disabled={saving || status === undefined}
           />
         </div>
-        {prefs && !prefs.custom && (
+        {status && (
           <p className="text-xs text-muted-foreground">
-            Currently following station-wide defaults — flip any switch to create your personal
-            override.
+            {status.email && status.push
+              ? "Email and push notifications are on."
+              : status.email
+                ? "Email notifications are on."
+                : "Push notifications are on."}
           </p>
         )}
       </CardContent>
@@ -1418,15 +483,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function StatCard({
-  label,
-  value,
-  tone,
-}: {
-  label: string;
-  value: string;
-  tone?: string;
-}) {
+function StatCard({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (
     <Card className="border-border/60">
       <CardContent className="p-4">
@@ -1436,3 +493,4 @@ function StatCard({
     </Card>
   );
 }
+
