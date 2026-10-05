@@ -21,9 +21,13 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
-import {
+import { Input } from "@/components/ui/input";import { Switch } from "@/components/ui/switch";import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";import { Mail } from "lucide-react";import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -91,10 +95,8 @@ type Analytics = {
   peakHourUtc: number | null;
   usersPerDay: { date: string; users: number }[];
   hourHistogram: number[];
-};
-
-type Settings = {
-  openingTime: string;
+};const NOTIFICATION_TYPES = [  "welcome",  "booking_confirmed",  "cancelled",  "your_turn",  "charging_started",  "almost_done",  "fully_charged",  "admin_escalation",  "queue_update",  "turn_soon",  "booking_confirmation_reminder",  "charging_pause_reminder",  "payment_received",  "booking_cancellation",  "login_code",  "phone_number_verified",  "reset_password",  "email_verified",  "turn_soon_reminder",  "charging_time_up",  "session_ended",  "admin_overdue",  "escalation",  "reservation_confirmed",  "reservation_updated",  "queue_position",  "session_started",  "session_ended",  "email_welcome",  "email_habituation",  "password_reset",  "subscription",  "charge",  "checkout",  "push",  "bug",  "app_update",  "analytics",  "invite",  "jury_invitation",  "user_created",  "user_updated",  "user_deleted",  "administration",  "app_name",  "plugin",  "alert",  "message",] as const;
+type Settings = {  openingTime: string;
   closingTime: string;
   slotDurationMinutes: number;
   maxQueueSize: number;
@@ -179,14 +181,7 @@ export function AdminDashboard({
           <UsersPanel />
         </TabsContent>        <TabsContent value="settings" className="mt-4">
           <div className="space-y-4">
-            <AdminNotificationPrefs />
-            {settings && overview && (
-              <SettingsPanel
-                initial={settings}
-                currentBays={overview.stations.length}
-              />
-            )}
-            <PushDeliveryPanel />
+            <AdminNotificationPrefs />            {settings && overview && (              <SettingsPanel                initial={settings}                currentBays={overview.stations.length}              />            )}            <NotificationTemplatePanel />            <PushDeliveryPanel />
           </div>
         </TabsContent>
       </Tabs>
@@ -982,7 +977,7 @@ function UsersPanel() {
  * Shows which delivery channels (email / web push / n8n) are live and provides
  * one-click VAPID provisioning so Web Push works without manual secret setup.
  */
-function PushDeliveryPanel() {
+
   const status = useQuery(api.pushConfig.channelStatus);
   const ensureKeys = useAction(api.vapidAdmin.ensureKeys);
   const checkWebhooks = useAction(api.n8nHealth.checkWebhooks);
@@ -1285,7 +1280,7 @@ function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBay
                 setS({ ...s, maxBookingDurationMinutes: Number(e.target.value) })
               }
             />
-          </Field>          <Field label="Number of bays">            <Input              type="number"              min={1}              max={20}              value={stationCount}              onChange={(e) => setStationCount(Number(e.target.value))}            />          </Field>
+          </Field>        </div>        <div className="grid grid-cols-2 gap-4">          <Field label="Number of bays">            <Input              type="number"              min={1}              max={20}              value={stationCount}              onChange={(e) => setStationCount(Number(e.target.value))}            />          </Field>        </div>
         </div>
         <div className="flex items-center justify-between rounded-lg border border-border/60 p-3">
           <span className="text-sm">Email notifications</span>
@@ -1310,13 +1305,12 @@ function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBay
 }/**
  * The signed-in admin's own notification preferences — independent of the
  * station-wide defaults and of every other user's settings.
- */
-function AdminNotificationPrefs() {
-  const prefs = useQuery(api.notificationPrefs.myPrefs) as
-    | { email: boolean; push: boolean; custom: boolean }
-    | undefined;
-  const update = useMutation(api.notificationPrefs.updateMine);
-  const [saving, setSaving] = useState(false);
+ */function NotificationTemplatePanel() {  const save = useMutation(api.notifications.saveEmailTemplate);  const del = useMutation(api.notifications.deleteEmailTemplate);  const load = useQuery(api.notifications.loadEmailTemplate, undefined) as    | { subject: string; body: string }    | undefined;  const [custom, setCustom] = useState(false);  const [subject, setSubject] = useState(load?.subject ?? "");  const [body, setBody] = useState(load?.body ?? "");  const [saving, setSaving] = useState(false);
+  const onChangeCustom = (v: boolean) => {    setCustom(v);    setSubject(v ? (load?.subject ?? "") : "");    setBody(v ? (load?.body ?? "") : "");  };
+  const persist = async () => {    setSaving(true);    try {      const useCustom = custom && (subject.trim().length > 0 || body.trim().length > 0);      await save({        type: "booking_confirmed",        subject: useCustom ? subject : "",        body: useCustom ? body : "",      });      toast.success(useCustom ? "Custom template saved." : "Reverted to built-in template.");    } catch (e) {      toast.error(e instanceof Error ? e.message : "Save failed.");    } finally {      setSaving(false);    }  };
+  const remove = async () => {    if (!window.confirm("Delete the saved custom template? The built-in fallback will be used again.")) {      return;    }    try {      await del();      toast.success("Custom template deleted.");      setCustom(false);      setSubject("");      setBody("");    } catch (e) {      toast.error(e instanceof Error ? e.message : "Delete failed.");    } finally {      setSaving(false);    }  };
+  return (    <Card className="max-w-2xl">      <CardHeader className="pb-3">        <CardTitle className="flex items-center gap-2 text-base">          <Mail className="size-4 text-primary" />          Built-in email template customization        </CardTitle>        <p className="text-sm text-muted-foreground">          Override the subject and body for any notification type. Your custom          values replace the built-in template per type until you delete them.        </p>      </CardHeader>      <CardContent className="space-y-4">        <div className="space-y-2">          <label className="text-xs font-medium text-muted-foreground">            Notification type          </label>          <Select value="booking_confirmed" onValueChange={(v) => {}}>            <SelectTrigger className="min-w-[180px]">              <SelectValue placeholder="Select a type" />            </SelectTrigger>            <SelectContent>              {NOTIFICATION_TYPES.map((t) => (                <SelectItem key={t} value={t}>                  {t.replace(/_/g, " ")}                </SelectItem>              ))}            </SelectContent>          </Select>        </div>        <div className="flex items-center justify-between rounded-lg border border-border/60 p-3">          <div>            <p className="text-sm font-medium">Use custom template</p>            <p className="text-xs text-muted-foreground">              When off, the built-in branded template is used.            </p>          </div>          <Switch            checked={custom}            onCheckedChange={onChangeCustom}          />        </div>        {custom && (          <>            <div className="space-y-1.5">              <Field label="Subject">                <Textarea                  className="min-h-[80px]"                  value={subject}                  onChange={(e) => setSubject(e.target.value)}                />              </Field>            </div>            <div className="space-y-1.5">              <Field label="Body">                <Textarea                  className="min-h-[240px]"                  value={body}                  onChange={(e) => setBody(e.target.value)}                  placeholder="HTML or plain text"                />              </Field>            </div>            <div className="flex gap-2">              <Button variant="outline" onClick={remove}>                Delete custom template              </Button>              <Button onClick={persist}>Save custom template</Button>            </div>          </>        )}        {load && !custom && (          <p className="text-xs text-muted-foreground">            No custom template saved — using the built-in branded template.          </p>        )}      </CardContent>    </Card>  );}
+function PushDeliveryPanel() {
 
   const setPref = async (key: "email" | "push", value: boolean) => {
     setSaving(true);
