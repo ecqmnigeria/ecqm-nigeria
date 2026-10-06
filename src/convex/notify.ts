@@ -97,8 +97,14 @@ async function sendEmail(
   subject: string,
   html: string,
   text: string,
-): Promise<{ status: "sent" | "failed"; error?: string }> {    if (!process.env.VLY_INTEGRATION_KEY && !process.env.VLY_EMAIL_API_KEY && !process.env.VLY_API_KEY) {
-    return { status: "failed", error: "no VLY integration key configured" };
+): Promise<{
+  status: "sent" | "failed";
+  error?: string;
+  to?: string;
+  messageId?: string;
+}> {
+  if (!process.env.VLY_INTEGRATION_KEY && !process.env.VLY_EMAIL_API_KEY && !process.env.VLY_API_KEY) {
+    return { status: "failed", error: "no VLY integration key configured", to };
   }
   try {
     const { vly } = await import("../lib/vly-integrations");
@@ -107,15 +113,27 @@ async function sendEmail(
     // is your verified sending domain (kept as the raw envelope address).
     const sender = `${process.env.EVENT_FROM_NAME ?? "MTN EV Charging"} <${process.env.EVENT_FROM ?? "noreply@mtnnigeriaevqueuemanager.freebuff.app"}>`;
     const result = await vly.email.send({ to, subject, html, text, from: sender });
-    if (result.success) return { status: "sent" };
+    // The gateway reports sent/queued/failed. Accepted-and-in-flight
+    // (sent/queued) counts as sent from our side; only a provider rejection
+    // is a failure, surfaced verbatim (e.g. unverified sender domain) so the
+    // admin delivery panel shows WHY mail didn't drop.
+    if (result.success && result.data?.status !== "failed") {
+      return {
+        status: "sent",
+        to,
+        ...(result.data?.id ? { messageId: result.data.id } : {}),
+      };
+    }
     return {
       status: "failed",
-      error: result.error ?? "provider rejected the message",
+      error: result.data?.error ?? result.error ?? "provider rejected the message",
+      to,
     };
   } catch (err) {
     return {
       status: "failed",
       error: err instanceof Error ? err.message : "unknown email error",
+      to,
     };
   }
 }
@@ -186,7 +204,13 @@ export const dispatch = internalAction({
       }
     }
 
-    const results: { channel: string; status: string; error?: string }[] = [];
+    const results: {
+      channel: string;
+      status: string;
+      error?: string;
+      to?: string;
+      messageId?: string;
+    }[] = [];
 
     // Resolve VAPID keys: env override first, then self-provisioned DB keys.
     let pushKeys: { publicKey: string; privateKey: string } | null = null;
@@ -301,6 +325,10 @@ export const dispatch = internalAction({
         results.push({
           channel: "email",
           status: email.status,
+          // Record WHO got it (and the provider message id when known) so the
+          // admin delivery panel can answer "was it sent, and to where?".
+          ...(email.to ? { to: email.to } : {}),
+          ...(email.messageId ? { messageId: email.messageId } : {}),
           ...(email.error ? { error: email.error } : {}),
         });
       }

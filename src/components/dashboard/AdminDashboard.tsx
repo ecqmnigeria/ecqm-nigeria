@@ -140,7 +140,15 @@ type TrashedUserRow = {
   daysLeft: number;
 };
 
-type DeliveryDetail = { channel: string; status: string; error?: string };
+type DeliveryDetail = {
+  channel: string;
+  status: string;
+  error?: string;
+  // Email channel: recorded by notify.sendEmail so admins can see WHO got the
+  // message and the provider message id when delivery needs tracing.
+  to?: string;
+  messageId?: string;
+};
 type NotificationLogRow = {
   _id: string;
   notificationType: string;
@@ -1569,15 +1577,15 @@ function PushDeliveryPanel() {
                                 d.status !== "sent" && d.error
                                   ? ` (${d.error})`
                                   : ""
-                              }`,
+                              }${d.channel === "email" && d.to ? ` → ${d.to}` : ""}`,
                           )
                           .join(" · ")}
                       </p>
                     )}
                     {emailFailed && (
                       <p className="mt-1 text-destructive">
-                        Email failed — check the VLY integration key in the Keys
-                        tab.
+                        Email failed — check the error above (commonly a missing
+                        VLY integration key or an unverified sender domain).
                       </p>
                     )}
                   </div>
