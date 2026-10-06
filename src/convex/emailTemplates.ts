@@ -114,6 +114,16 @@ export function emailTemplate(type: string, title: string, message: string, extr
           </table>
           <p style="margin:14px 0 0;color:#6b7280;font-size:13px;">The grace period has expired. Contact the driver or arrange a tow/move.</p>`,
       };
+    case "driver_escalation":
+      // Parity with the ECQM 07 n8n workflow email: final branded move-or-else
+      // reminder before the admin escalation (ECQM 10) fires.
+      return {
+        subject: `🚨 Final reminder — please move your vehicle now`,
+        body: `
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at <b>${p("station") || "the station"}</b> finished charging and has now been in the bay for <b>${p("graceMinutes") || "10"} minutes</b> past the move window.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>This is the final reminder.</b> If the vehicle is not moved now, the station operator is alerted and the bay is reassigned to the next driver.</p>
+          <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Open MTN EV Charging and tap “I've moved my EV” once the bay is clear.</p>`,
+      };
     case "cancelled":
       return {
         subject: `Booking cancelled · ${p("when")}`,

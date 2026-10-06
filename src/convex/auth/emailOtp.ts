@@ -1,6 +1,7 @@
 import { Email } from "@convex-dev/auth/providers/Email";
 import axios from "axios";
 import { RandomReader, generateRandomString } from "@oslojs/crypto/random";
+import { emailShell } from "../emailTemplates";
 
 export const emailOtp = Email({
   id: "email-otp",
@@ -44,8 +45,44 @@ export const emailOtp = Email({
     }
     if (n8nSent) return;
 
-    // Fallback: platform OTP mail (keeps sign-in working when n8n is down or
-    // the workflow hasn't been imported/activated yet).
+    // Middle channel: the same built-in branded email as every other ECQM
+    // notification (VLY gateway → SES), mirroring the ECQM 11 workflow's
+    // "MTN EV Charging login code" mail. This file runs in the default Convex
+    // runtime — dynamic-import only so the bundler never links the AI/UI
+    // modules in @vly-ai/integrations into the auth bundle; the gateway uses
+    // plain fetch, which that runtime supports.
+    try {
+      const { createVlyIntegrations } = await import("@vly-ai/integrations");
+      const vly = createVlyIntegrations({
+        deploymentToken: process.env.VLY_INTEGRATION_KEY!,
+      });
+      const sender = `${process.env.EVENT_FROM_NAME ?? "MTN EV Charging"} <${process.env.EVENT_FROM ?? "noreply@mtnnigeriaevqueuemanager.freebuff.app"}>`;
+      const result = await vly.email.send({
+        to: email,
+        subject: `Your MTN EV Charging login code: ${token}`,
+        html: emailShell(
+          "Your login code",
+          `<p style="margin:0 0 16px;color:#374151;font-size:14px;line-height:1.6;">Use this code to sign in to MTN EV Charging. It expires in 15 minutes.</p>
+           <div style="margin:0 0 16px;padding:16px;border-radius:10px;background:#ffcc00;color:#111111;font-size:30px;font-weight:800;letter-spacing:8px;text-align:center;">${token}</div>
+           <p style="margin:0;color:#6b7280;font-size:13px;">If you didn't request this code, you can safely ignore this email.</p>`,
+        ),
+        text: `Your MTN EV Charging login code: ${token} (expires in 15 minutes).`,
+        from: sender,
+      });
+      if (result.success && result.data?.status !== "failed") return;
+      console.warn(
+        "[ECQM] branded OTP email rejected by gateway:",
+        result.data?.error ?? result.error,
+      );
+      // fall through to the platform mailer
+    } catch (err) {
+      // Never block sign-in on the branded channel; the platform mailer below
+      // is the last-resort fallback.
+      console.warn("[ECQM] branded OTP email channel failed:", err);
+    }
+
+    // Last-resort fallback: platform OTP mail (keeps sign-in working when the
+    // n8n workflow and the branded gateway are both unavailable).
     try {
       await axios.post(
         "https://auth.freebuff.app/send_otp",
