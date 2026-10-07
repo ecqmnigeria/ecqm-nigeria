@@ -1,5 +1,6 @@
 import { internalMutation } from "./_generated/server";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import {
   GRACE_PERIOD_MINUTES,
   NO_SHOW_GRACE_MINUTES,
@@ -496,6 +497,69 @@ export const sweep = internalMutation({
       await ctx.db.patch(hb._id, { lastRunAt: now, actions: actions.length });
     } else {
       await ctx.db.insert("opsHeartbeat", { lastRunAt: now, actions: actions.length });
+    }
+
+    // 8. Requeue lost dispatches: a notificationLog stuck "pending" for more
+    // than 10 minutes means its scheduled delivery action never completed
+    // (lost mid-deploy, scheduler hiccup, crash). Re-derive the delivery
+    // args exactly like logNotification and schedule dispatch again — every
+    // event eventually reaches the user even after an infra hiccup.
+    const recentLogs = await ctx.db
+      .query("notificationLogs")
+      .withIndex("by_creation_time")
+      .order("desc")
+      .take(100);
+    for (const l of recentLogs) {
+      if (l.status !== "pending") continue;
+      if (now - l.createdAt <= 10 * 60_000) continue;
+      // Don't stack retries: at most one per 10 minutes per log.
+      const retriedAt =
+        typeof l.payload === "object" && l.payload !== null
+          ? (l.payload as Record<string, unknown>).retriedAt
+          : undefined;
+      if (typeof retriedAt === "number" && now - retriedAt < 10 * 60_000) continue;
+
+      const [user, sub] = await Promise.all([
+        ctx.db.get(l.userId),
+        ctx.db
+          .query("pushSubscriptions")
+          .withIndex("by_user", (q) => q.eq("userId", l.userId))
+          .first(),
+      ]);
+      if (!user) {
+        await ctx.db.patch(l._id, { status: "failed", sentAt: undefined });
+        continue;
+      }
+      const settingsRow2 = await getSettingsOrDefault(ctx);
+      const prefs = await ctx.db
+        .query("userNotificationPrefs")
+        .withIndex("by_user", (q) => q.eq("userId", l.userId))
+        .unique();
+      const payload =
+        typeof l.payload === "object" && l.payload !== null
+          ? (l.payload as Record<string, unknown>)
+          : {};
+      await ctx.db.patch(l._id, {
+        payload: { ...payload, retriedAt: now },
+      });
+      actions.push(`requeue-dispatch:${l._id}`);
+      await ctx.scheduler.runAfter(0, internal.notify.dispatch, {
+        logId: l._id,
+        userId: l.userId,
+        ...(l.bookingId !== undefined ? { bookingId: l.bookingId } : {}),
+        email: user.email ?? null,
+        userName: user.name ?? null,
+        type: l.notificationType,
+        title: typeof payload.title === "string" ? payload.title : "ECQM notification",
+        message: typeof payload.message === "string" ? payload.message : "",
+        payload: payload,
+        pushSubscription: sub
+          ? { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth }
+          : null,
+        emailEnabled: prefs ? prefs.emailEnabled : settingsRow2.emailNotifications,
+        pushEnabled: prefs ? prefs.pushEnabled : settingsRow2.pushNotifications,
+        removeSubscription: true,
+      });
     }
 
     return { actions, count: actions.length };

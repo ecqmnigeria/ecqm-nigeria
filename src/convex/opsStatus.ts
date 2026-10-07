@@ -99,6 +99,33 @@ export const build = internalQuery({
       else bucket.pending += 1;
     }
 
+    // ── Full event trail (48 h, all types, no PII): proves whether test
+    // activity reached THIS deployment and what happened to each alert. ──
+    const recent = logs
+      .filter((l) => now - l.createdAt < 48 * 3_600_000)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 20)
+      .map((l) => ({
+        type: l.notificationType as string,
+        status: l.status as string,
+        minutesAgo: Math.round((now - l.createdAt) / 60_000),
+      }));
+    // Dispatches that never completed: pending for > 10 minutes means the
+    // scheduled delivery action is failing or was lost (e.g. mid-republish).
+    const stuckPending = logs.filter(
+      (l) => l.status === "pending" && now - l.createdAt > 10 * 60_000,
+    ).length;
+
+    // Did ANY booking activity touch this deployment recently?
+    const bookingsAll = await ctx.db.query("bookings").collect();
+    let lastActivityMinutesAgo: number | null = null;
+    for (const b of bookingsAll) {
+      const age = Math.round((now - b.updatedAt) / 60_000);
+      if (lastActivityMinutesAgo === null || age < lastActivityMinutesAgo) {
+        lastActivityMinutesAgo = age;
+      }
+    }
+
     // ── Email gateway configuration (no secrets) ──
     const emailGateway = {
       configured:
@@ -125,6 +152,9 @@ export const build = internalQuery({
         })),
       },
       notifications,
+      stuckPending,
+      recentEvents: recent,
+      lastActivityMinutesAgo,
       emailGateway,
     };
   },
