@@ -1,0 +1,131 @@
+import { internalQuery } from "./_generated/server";
+import { v } from "convex/values";
+import { TURN_SOON_MINUTES, GRACE_PERIOD_MINUTES, todayKey } from "./util";
+
+/**
+ * Read-only snapshot behind the public GET /api/ops/status diagnostic (http.ts).
+ *
+ * Purpose: answer — without any private data — the exact questions behind
+ * "the four lifecycle emails never arrive":
+ *   1. Is the lifecycle sweep actually running?        (sweepLagSeconds)
+ *   2. Does the system know who is next, and when?     (queue.nextTurnEtaMinutes)
+ *   3. Did the four event types actually SEND?         (notifications.*)
+ *   4. Is the email gateway configured and healthy?    (emailGateway)
+ *
+ * Contains no booking ids, emails or user names, so it is safe to expose over
+ * HTTP for the ops console.
+ */
+export const build = internalQuery({
+  args: { now: v.number() },
+  handler: async (ctx, args) => {
+    const now = args.now;
+    const today = todayKey(now);
+
+    // ── Sweep liveness (heartbeat stamped at the end of every sweep run) ──
+    const heartbeat = await ctx.db.query("opsHeartbeat").first();
+    const sweptAt = heartbeat?.lastRunAt ?? null;
+    const sweepLagSeconds = sweptAt !== null ? Math.round((now - sweptAt) / 1000) : null;
+
+    // ── Bays ──
+    const stations = await ctx.db.query("chargingStations").collect();
+    const bays = {
+      total: stations.length,
+      available: stations.filter((s) => s.status === "available").length,
+      occupied: stations.filter((s) => s.status === "occupied").length,
+      maintenance: stations.filter((s) => s.status === "maintenance").length,
+    };
+
+    // ── Bay-release projection, same rule the sweep uses for ECQM 12 ──
+    // When could the next queued driver start? The earliest moment any
+    // non-maintenance bay can accept an EV: now (free / held by a completed
+    // session), or the charging session's end time.
+    let nextTurnEtaMinutes = null as number | null;
+    let nextTurnBlockedBy = null as string | null;
+    let projectedTurnTs: number | null = null;
+    if (bays.maintenance < stations.length) {
+      let earliest = Infinity;
+      let blocker: { status: string; graceDeadline: number | null } | null = null;
+      for (const s of stations) {
+        if (s.status === "maintenance") continue;
+        if (s.status === "available" || s.currentBookingId === undefined) {
+          earliest = 0;
+          blocker = null;
+          break;
+        }
+        const occ = await ctx.db.get(s.currentBookingId);
+        const freeTs = occ
+          ? occ.status === "completed"
+            ? now // frees as soon as the EV is moved
+            : Math.max(occ.slotEndTime ?? now, now)
+          : now;
+        if (freeTs < earliest) {
+          earliest = freeTs;
+          blocker = occ
+            ? { status: occ.status, graceDeadline: occ.graceDeadline ?? null }
+            : null;
+        }
+      }
+      if (Number.isFinite(earliest)) {
+        projectedTurnTs = earliest;
+        nextTurnEtaMinutes = Math.max(0, Math.round((earliest - now) / 60_000));
+        if (blocker && blocker.graceDeadline !== null && now > blocker.graceDeadline) {
+          nextTurnBlockedBy = "overstay awaiting bay release/escalation";
+        }
+      }
+    }
+
+    // ── Queue ──
+    const rows = await ctx.db
+      .query("bookings")
+      .withIndex("by_date", (q) => q.eq("bookingDate", today))
+      .collect();
+    const queue = rows
+      .filter((b) => b.isQueued && b.status === "confirmed")
+      .sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
+
+    // ── Lifecycle notification outcomes for the four reported events, 24h ──
+    const TYPES = ["your_turn", "queue_update", "turn_soon", "admin_escalation"];
+    const logs = await ctx.db.query("notificationLogs").collect();
+    const notifications: Record<string, { sent: number; failed: number; pending: number }> = {};
+    for (const t of TYPES) {
+      notifications[t] = { sent: 0, failed: 0, pending: 0 };
+    }
+    for (const l of logs) {
+      if (now - l.createdAt > 24 * 3_600_000) continue;
+      const bucket = (notifications as Record<string, { sent: number; failed: number; pending: number } | undefined>)[l.notificationType];
+      if (!bucket) continue;
+      if (l.status === "sent") bucket.sent += 1;
+      else if (l.status === "failed") bucket.failed += 1;
+      else bucket.pending += 1;
+    }
+
+    // ── Email gateway configuration (no secrets) ──
+    const emailGateway = {
+      configured:
+        !!(process.env.VLY_INTEGRATION_KEY ?? process.env.VLY_EMAIL_API_KEY ?? process.env.VLY_API_KEY),
+      fromAddress: process.env.EVENT_FROM ?? null,
+      error: null as string | null,
+    };
+
+    return {
+      stationOpen: stations.length > 0,
+      sweptAt: sweptAt !== null ? new Date(sweptAt).toISOString() : null,
+      sweepLagSeconds,
+      sweepStale: sweptAt === null || now - sweptAt > 90_000,
+      bays,
+      queue: {
+        waiting: queue.length,
+        nextTurnEtaMinutes,
+        nextTurnBlockedBy,
+        positioned: queue.slice(0, 3).map((q, i) => ({
+          position: i + 1,
+          turnHeadsUpSentAt: q.turnSoonNotifiedAt
+            ? new Date(q.turnSoonNotifiedAt).toISOString()
+            : null,
+        })),
+      },
+      notifications,
+      emailGateway,
+    };
+  },
+});

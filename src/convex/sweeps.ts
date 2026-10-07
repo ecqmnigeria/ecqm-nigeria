@@ -279,6 +279,11 @@ export const sweep = internalMutation({
           status: "cancelled",
           isQueued: false,
           queuePosition: undefined,
+          // Rejoining on a later day must re-arm the cycle: clear the
+          // projected-turn state set by the previous, expired entries.
+          turnSoonNotifiedAt: undefined,
+          turnAt: undefined,
+          notifiedTurn: undefined,
           updatedAt: now,
         });
         actions.push(`stale-queue-cancel:${b._id}`);
@@ -351,10 +356,14 @@ export const sweep = internalMutation({
     const stations = await ctx.db.query("chargingStations").collect();
     const queueNow = await getQueue(ctx, today);
     if (queueNow.length > 0 && stations.some((s) => s.status !== "maintenance")) {
-      // When each bay could accept the next EV right now.
+      // When each bay could accept the next EV right now. bayDocs[i] is the
+      // station behind avail[i] (maintenance bays never free up, so they are
+      // excluded from both arrays — keeping the indexes in lockstep).
       const avail: number[] = [];
+      const bayDocs: typeof stations = [];
       for (const s of stations) {
         if (s.status === "maintenance") continue;
+        bayDocs.push(s);
         if (s.status === "available") {
           avail.push(now);
           continue;
@@ -380,8 +389,49 @@ export const sweep = internalMutation({
 
         const entry = queueNow[i];
         if (entry.turnSoonNotifiedAt !== undefined) continue;
-        // Wait ≤ 0 means they're about to be promoted — "Your Turn" covers it.
-        if (projected <= now) continue;
+        if (projected <= now) {
+          // The earliest bay is "free now" in projection. If a bay is truly
+          // available right now, the sweep promotes the next driver in this
+          // very run (see the recovery promotion below) and "Your Turn"
+          // covers the heads-up — a turn-soon email a second earlier would
+          // just duplicate it. Otherwise the bay is held by a completed
+          // session whose EV hasn't moved: the queue only advances when that
+          // EV is moved or the sweep force-releases the bay 10 minutes after
+          // the grace expires. Fire the heads-up once the grace has lapsed,
+          // i.e. inside the 10-minute window before the projected turn
+          // materialises — ECQM 12's exact timing. This closes the
+          // historical miss where a stalled bay kept every projection at 0
+          // and turn-soon never fired while the queue sat silently.
+          if (stations.some((s) => s.status === "available")) continue;
+          const heldStation = bayDocs[bi];
+          const held = heldStation.currentBookingId
+            ? await ctx.db.get(heldStation.currentBookingId)
+            : null;
+          const graceLapsed =
+            held !== null &&
+            held.status === "completed" &&
+            held.graceDeadline !== undefined &&
+            now > held.graceDeadline;
+          if (!graceLapsed) continue;
+          const expectedTurnTs = held.graceDeadline! + GRACE_PERIOD_MINUTES * 60_000;
+          await ctx.db.patch(entry._id, { turnSoonNotifiedAt: now, updatedAt: now });
+          actions.push(`turn-soon:${entry._id}`);
+          await notifyUser(ctx, {
+            userId: entry.userId,
+            bookingId: entry._id,
+            type: "turn_soon",
+            title: `${TURN_SOON_MINUTES} minutes to your turn`,
+            message: `You're #${i + 1} in the queue — the driver ahead hasn't moved their EV yet, so the bay is expected to free up within the next ${TURN_SOON_MINUTES} minutes (by ${fmtTime(expectedTurnTs)}). Get ready to move in.`,
+            payload: {
+              when: today,
+              queuePosition: String(i + 1),
+              estimatedTurn: fmtTime(expectedTurnTs),
+              turnMinutes: TURN_SOON_MINUTES,
+              chargeMinutes: settingsRow.slotDurationMinutes,
+            },
+          });
+          continue;
+        }
         if (projected - now > TURN_SOON_MINUTES * 60_000) continue;
 
         await ctx.db.patch(entry._id, { turnSoonNotifiedAt: now, updatedAt: now });
@@ -438,6 +488,16 @@ export const sweep = internalMutation({
       // step the sweep took, so "did it run?" is always answerable.
       console.log(`[ECQM sweep] ${actions.length} action(s): ${actions.join(", ")}`);
     }
+
+    // Stamp the heartbeat LAST — /api/ops/status reads it to prove the
+    // schedule is alive. It must reflect completed runs, not intent.
+    const hb = await ctx.db.query("opsHeartbeat").first();
+    if (hb) {
+      await ctx.db.patch(hb._id, { lastRunAt: now, actions: actions.length });
+    } else {
+      await ctx.db.insert("opsHeartbeat", { lastRunAt: now, actions: actions.length });
+    }
+
     return { actions, count: actions.length };
   },
 });

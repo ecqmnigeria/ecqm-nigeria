@@ -204,6 +204,14 @@ const schema = defineSchema(
     })
       .index("by_user", ["userId"])
       .index("by_endpoint", ["endpoint"]),
+
+    // Single-row table stamping when the lifecycle sweep last ran. Drives the
+    // public /api/ops/status liveness check so a stalled schedule (every
+    // "the four lifecycle emails never arrive" report) is visible in seconds.
+    opsHeartbeat: defineTable({
+      lastRunAt: v.number(),
+      actions: v.optional(v.number()),
+    }),
   },
   {
     schemaValidation: false,
