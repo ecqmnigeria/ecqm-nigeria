@@ -3,7 +3,7 @@ import { query, mutation } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { requireUserId } from "./helpers";
 import { todayKey, fmtTime, isValidDateKey, isWeekday } from "./util";
-import { buildSlots, getQueue, getWaitingDrivers, notifyUser, promoteNextInQueue, releaseStation, type SlotInfo } from "./bookingCore";
+import { buildSlots, getQueue, getWaitingDrivers, notifyUser, promoteNextInQueue, releaseStation, renumberQueue, type SlotInfo } from "./bookingCore";
 
 /**
  * Slot grid for the signed-in user. Full windows AND windows whose start time
@@ -201,6 +201,9 @@ export const joinQueue = mutation({
     const maxQueueSize = settingsRow?.maxQueueSize ?? 10;
     const slotDuration = settingsRow?.slotDurationMinutes ?? 45;
 
+    // Compact stale positions first (a departed member must never inflate
+    // this number) then place the new entry at the end of the clean 1..N.
+    await renumberQueue(ctx, dateKey);
     const q = await getQueue(ctx, dateKey);
     if (q.length >= maxQueueSize) {
       throw new Error(`The queue for this day is full (${maxQueueSize} max).`);
@@ -291,6 +294,7 @@ export const bookSlot = mutation({
 
     if (overlapping.length >= capacity) {
       // Window full → enqueue instead of rejecting.
+      await renumberQueue(ctx, dateKey);
       const q = await getQueue(ctx, dateKey);
       const maxQueueSize = settingsRow?.maxQueueSize ?? 10;
       if (q.length >= maxQueueSize) {
@@ -462,6 +466,8 @@ export const cancelMine = mutation({
       queuePosition: undefined,
       updatedAt: now,
     });
+    // Compact the queue so positions behind the leaver walk up immediately.
+    await renumberQueue(ctx, active.bookingDate);
     if (hadBay || wasCharging) {
       await releaseStation(ctx, active, now);
     }

@@ -175,6 +175,30 @@ export async function releaseStation(
 }
 
 /**
+ * Re-number the day's queue 1..N after membership changes (a member left via
+ * cancel / no-show / sweep expiry, a member was promoted out, an admin
+ * reordered, etc.). Every entry's stored queuePosition is rewritten to its
+ * walk-order index. This is the single source of truth for positions: the
+ * admin panel displays the same computed order, so without this step a
+ * departure leaves stale stored numbers behind (user saw "#2" in their
+ * confirmation email while the admin panel showed "#1") and every later
+ * reader — position computation, queue_update payloads, turn-soon — keeps
+ * using the stale number.
+ *
+ * No emails here: the caller decides which members need to be told they
+ * moved up (a queue_update per member can be spammy on batch changes).
+ */
+export async function renumberQueue(ctx: MutationCtx, dateKey: string): Promise<void> {
+  const queue = await getQueue(ctx, dateKey);
+  const now = Date.now();
+  for (let i = 0; i < queue.length; i++) {
+    const pos = i + 1;
+    if (queue[i].queuePosition === pos) continue;
+    await ctx.db.patch(queue[i]._id, { queuePosition: pos, updatedAt: now });
+  }
+}
+
+/**
  * Promote the next queued booking (if any) into a free bay, notify them and
  * everyone behind them. Returns true if someone was promoted.
  */

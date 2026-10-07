@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { query, mutation } from "./_generated/server";
 import { requireAdminId } from "./helpers";
 import { todayKey, fmtTime } from "./util";
-import { getQueue, getWaitingDrivers, notifyUser, promoteNextInQueue, releaseStation } from "./bookingCore";
+import { getQueue, getWaitingDrivers, notifyUser, promoteNextInQueue, releaseStation, renumberQueue } from "./bookingCore";
 import { GRACE_PERIOD_MINUTES } from "./util";
 
 /** All bookings for a day (admin), with user + station names. */
@@ -150,6 +150,8 @@ export const adminCancel = mutation({
       queuePosition: undefined,
       updatedAt: now,
     });
+    // Compact the queue so positions behind the leaver walk up immediately.
+    if (booking.isQueued) await renumberQueue(ctx, booking.bookingDate);
     if (booking.stationId) {
       const station = await ctx.db.get(booking.stationId);
       if (station && station.currentBookingId === booking._id) {
@@ -254,6 +256,8 @@ export const adminPrioritize = mutation({
       await ctx.db.patch(q[i]._id, { queuePosition: i + 2, updatedAt: now });
     }
     await ctx.db.patch(target._id, { queuePosition: 1, updatedAt: now });
+    // Final compaction pass makes this the single source of truth for order.
+    await renumberQueue(ctx, dateKey);
     await notifyUser(ctx, {
       userId: target.userId,
       bookingId: target._id,

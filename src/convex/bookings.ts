@@ -7,6 +7,7 @@ import {
   buildSlots,
   getQueue,
   notifyUser,
+  renumberQueue,
   promoteNextInQueue,
   releaseStation,
   usableStationCount,
@@ -142,6 +143,9 @@ export const create = mutation({
     }
 
     if (isQueued) {
+      // Renumber first so this position calculus runs against a clean 1..N
+      // sequence — a departed member must never inflate the next position.
+      await renumberQueue(ctx, dateKey);
       const queue = await getQueue(ctx, dateKey);
       if (queue.length >= settings.maxQueueSize) {
         throw new Error(
@@ -221,6 +225,9 @@ export const cancel = mutation({
       queuePosition: undefined,
       updatedAt: now,
     });
+    // Compact the queue so positions behind the leaver walk up immediately —
+    // stored numbers must match the computed order the admin panel shows.
+    await renumberQueue(ctx, booking.bookingDate);
 
     if (wasCharging || (!wasQueued && booking.stationId)) {
       await releaseStation(ctx, booking, now);

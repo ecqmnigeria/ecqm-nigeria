@@ -11,7 +11,7 @@ import {
   fmtTime,
 } from "./util";
 import { getSettingsOrDefault } from "./helpers";
-import { notifyUser, promoteNextInQueue, releaseStation, getQueue } from "./bookingCore";
+import { notifyUser, promoteNextInQueue, releaseStation, getQueue, renumberQueue } from "./bookingCore";
 
 /**
  * Escalation/reminder decisions older than this (sweep outage, days-old test
@@ -306,6 +306,12 @@ export const sweep = internalMutation({
         });
         actions.push(`stale-slot-cancel:${b._id}`);
       }
+    }
+
+    // Queued members were just force-expired — compact the remaining
+    // positions so every later read and email uses clean 1..N numbers.
+    if (actions.some((a) => a.startsWith("stale-queue-cancel"))) {
+      await renumberQueue(ctx, today);
     }
 
     // 5. Purge users who have been in the trash longer than the retention
