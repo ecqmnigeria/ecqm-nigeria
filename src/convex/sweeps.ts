@@ -314,6 +314,71 @@ export const sweep = internalMutation({
       await renumberQueue(ctx, today);
     }
 
+    // 4b. Heal stranded direct bookings. Older builds handed the same bay to
+    // several drivers (window-overlap only checked stored slot times, which
+    // don't reflect a session extended past its end). The losers became
+    // "confirmed" bookings outside the queue — no position, no your_turn, no
+    // queue_update, no turn_soon, never promoted. Adopt any today booking
+    // that never started charging, was never promoted, and doesn't actually
+    // hold its bay into the FIFO queue, restoring the whole notification
+    // flow for it.
+    const strandedToday = (
+      await ctx.db
+        .query("bookings")
+        .withIndex("by_date", (q) => q.eq("bookingDate", today))
+        .collect()
+    ).filter(
+      (b) =>
+        b.isQueued === false &&
+        b.status === "confirmed" &&
+        b.chargingStartedAt === undefined &&
+        b.releasedAt === undefined &&
+        b.turnAt === undefined,
+    );
+    // Live-claim check: "holding a bay" means the bay's currentBookingId
+    // points at this booking (promotion/startCharging stamp that). A mere
+    // stationId left over from booking is not a live claim — that is exactly
+    // the ghost state produced by the old double-booking hole.
+    const strandedLive: typeof strandedToday = [];
+    for (const b of strandedToday) {
+      if (!b.stationId) {
+        strandedLive.push(b);
+        continue;
+      }
+      const st = await ctx.db.get(b.stationId);
+      if (!st || st.currentBookingId !== b._id) strandedLive.push(b);
+    }
+    if (strandedLive.length > 0) {
+      // Oldest booked slot first so healed members line up behind existing
+      // queue entries in a sane order.
+      strandedLive.sort(
+        (a, b) =>
+          (a.slotStartTime ?? a.createdAt) - (b.slotStartTime ?? b.createdAt) ||
+          a.createdAt - b.createdAt,
+      );
+      await renumberQueue(ctx, today);
+      let pos = (await getQueue(ctx, today)).length;
+      for (const b of strandedLive) {
+        pos += 1;
+        await ctx.db.patch(b._id, {
+          isQueued: true,
+          queuePosition: pos,
+          stationId: undefined,
+          turnSoonNotifiedAt: undefined,
+          updatedAt: now,
+        });
+        actions.push(`heal-queued:${b._id}`);
+        await notifyUser(ctx, {
+          userId: b.userId,
+          bookingId: b._id,
+          type: "queue_update",
+          title: "Queue update",
+          message: `Your booking is now #${pos} in today's queue. We'll notify you the moment a bay frees up.`,
+          payload: { when: today, queuePosition: String(pos) },
+        });
+      }
+    }
+
     // 5. Purge users who have been in the trash longer than the retention
     // window (default 30 days). Their bookings, logs, subscriptions and
     // preferences are removed permanently.

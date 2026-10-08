@@ -120,15 +120,25 @@ export const create = mutation({
           ["pending", "confirmed", "charging"].includes(b.status) &&
           overlaps(window.startTs, window.endTs, b.slotStartTime, b.slotEndTime ?? 0),
       );
+      // A bay is only free if NO live booking still claims it (see the
+      // matching block in appBookings.bookSlot: window overlap alone lets a
+      // single bay be handed to multiple drivers once sessions extend past
+      // their stored windows — those ghost bookings never enter the queue).
+      const busyBayIds = new Set<Id<"chargingStations">>();
+      for (const b of dayBookings) {
+        if (
+          b.stationId &&
+          b.releasedAt === undefined &&
+          ["pending", "confirmed", "charging", "completed"].includes(b.status)
+        ) {
+          busyBayIds.add(b.stationId);
+        }
+      }
       if (conflicting.length >= capacity) {
         isQueued = true;
         status = "confirmed";
       } else {
-        // Assign the first usable bay not already claimed for this window.
-        const busyBayIds = new Set<Id<"chargingStations">>();
-        for (const b of conflicting) {
-          if (b.stationId) busyBayIds.add(b.stationId);
-        }
+        // Assign the first usable bay not already claimed today.
         const freeBay = stations
           .filter((s) => s.status !== "maintenance" && !busyBayIds.has(s._id))
           .sort((a, b) => a.orderIndex - b.orderIndex)[0];

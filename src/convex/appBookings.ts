@@ -292,8 +292,30 @@ export const bookSlot = mutation({
         (b.slotEndTime ?? 0) > args.slotStart,
     );
 
-    if (overlapping.length >= capacity) {
-      // Window full → enqueue instead of rejecting.
+    // A bay may only be handed out if NO live booking still holds or claims
+    // it. Window-overlap alone is not enough: a driver who started charging
+    // late extends their real session end, so a later "free" window would
+    // still hand out the same physically-occupied bay — creating ghost
+    // "confirmed" bookings that sit outside the queue forever (no your_turn,
+    // no queue_update, no turn_soon, never promoted). Any booking that still
+    // owns a bay today (not yet released) blocks that bay for the day.
+    const busyBays = new Set<Id<"chargingStations">>();
+    for (const b of dayBookings) {
+      if (
+        b.stationId &&
+        b.releasedAt === undefined &&
+        ["pending", "confirmed", "charging", "completed"].includes(b.status)
+      ) {
+        busyBays.add(b.stationId);
+      }
+    }
+    const freeBay = stations
+      .filter((s) => s.status !== "maintenance" && !busyBays.has(s._id))
+      .sort((a, b) => a.orderIndex - b.orderIndex)[0];
+
+    if (overlapping.length >= capacity || !freeBay) {
+      // Window full (or every bay is genuinely claimed) → enqueue instead of
+      // rejecting, so the driver still gets a position and their turn.
       await renumberQueue(ctx, dateKey);
       const q = await getQueue(ctx, dateKey);
       const maxQueueSize = settingsRow?.maxQueueSize ?? 10;
@@ -324,15 +346,7 @@ export const bookSlot = mutation({
       return { bookingId, isQueued: true, queuePosition: q.length + 1 };
     }
 
-    // Direct booking: assign first free bay for this window.
-    const busyBays = new Set<Id<"chargingStations">>();
-    for (const b of overlapping) {
-      if (b.stationId) busyBays.add(b.stationId);
-    }
-    const freeBay = stations
-      .filter((s) => s.status !== "maintenance" && !busyBays.has(s._id))
-      .sort((a, b) => a.orderIndex - b.orderIndex)[0];
-
+    // Direct booking: the free bay found above (no live claim on it).
     const bookingId: Id<"bookings"> = await ctx.db.insert("bookings", {
       userId,
       stationId: freeBay?._id,
