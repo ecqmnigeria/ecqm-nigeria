@@ -21,15 +21,23 @@ export const callerIsAdmin = internalQuery({
 });
 
 /**
- * True when a booking's bay has already been handed back ("I've moved my EV"
- * tapped, admin marked it moved, or an escalation closed it). Used by the
- * async dispatch to drop escalations that were superseded by a move.
+ * True when an escalation was SUPERSEDED by a genuine move: the bay was
+ * handed back ("I've moved my EV" tapped, admin cleared it) WITHOUT an ops
+ * escalation ever being stamped. Used by the async dispatch to drop those.
+ *
+ * IMPORTANT: a bay release that happens WITH an escalation stamp — the
+ * sweep's stage-2 (ECQM 10) releases the bay and stamps escalationSentAt in
+ * the same transaction — is NOT superseded. The earlier version of this
+ * guard returned true merely because releasedAt was set, which silently
+ * cancelled the sweep's own admin_escalation dispatch every single time
+ * (driver_escalation worked because stage-1 never releases the bay).
  */
 export const bookingReleased = internalQuery({
   args: { bookingId: v.id("bookings") },
   handler: async (ctx, args) => {
     const b = await ctx.db.get(args.bookingId);
-    return b === null || b.releasedAt !== undefined;
+    if (b === null) return true;
+    return b.releasedAt !== undefined && b.escalationSentAt === undefined;
   },
 });
 

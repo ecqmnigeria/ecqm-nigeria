@@ -170,12 +170,12 @@ export const dispatch = internalAction({
     removeSubscription: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    // Superseded-escalation guard: the sweep may have decided to escalate
-    // while this dispatch was still queued — by the time it runs, the driver
-    // or an admin may already have marked the EV as moved. Re-check at send
-    // time so ECQM 07 (driver) and ECQM 10 (ops) can never fire after
-    // "EV moved" is recorded. Fails open: a query error must never block a
-    // genuine escalation.
+    // Superseded-escalation guard: skip only a bay release that happened
+    // WITHOUT an escalation stamp (the driver tapped "I've moved my EV" or
+    // an admin cleared the bay before the escalation dispatched). The
+    // sweep's stage-2 release carries escalationSentAt in the same commit
+    // and MUST still send — the old check (any releasedAt) silently
+    // cancelled the sweep's own admin_escalation every time.
     if (
       (args.type === "driver_escalation" || args.type === "admin_escalation") &&
       args.bookingId !== undefined

@@ -524,6 +524,29 @@ export const sweep = internalMutation({
           ? (l.payload as Record<string, unknown>).retriedAt
           : undefined;
       if (typeof retriedAt === "number" && now - retriedAt < 10 * 60_000) continue;
+      // Terminal cap: after 6 retries (~1 h of sweep-side attempts) a
+      // dispatch is marked FAILED rather than retried forever — pending
+      // rows are invisible in the admin panel, so a truly broken delivery
+      // must surface as a red record, not lurk as a ghost.
+      const retryCount =
+        typeof retriedAt === "number"
+          ? (typeof (l.payload as Record<string, unknown>).retryCount === "number"
+              ? ((l.payload as Record<string, unknown>).retryCount as number)
+              : 1)
+          : 0;
+      if (retryCount >= 6) {
+        await ctx.db.patch(l._id, {
+          status: "failed",
+          payload: {
+            ...(typeof l.payload === "object" && l.payload !== null
+              ? (l.payload as Record<string, unknown>)
+              : {}),
+            error: "delivery could not be scheduled after 6 retries",
+          },
+        });
+        actions.push(`dispatch-cap:${l._id}`);
+        continue;
+      }
 
       const [user, sub] = await Promise.all([
         ctx.db.get(l.userId),
@@ -546,7 +569,7 @@ export const sweep = internalMutation({
           ? (l.payload as Record<string, unknown>)
           : {};
       await ctx.db.patch(l._id, {
-        payload: { ...payload, retriedAt: now },
+        payload: { ...payload, retriedAt: now, retryCount: retryCount + 1 },
       });
       actions.push(`requeue-dispatch:${l._id}`);
       await ctx.scheduler.runAfter(0, internal.notify.dispatch, {
