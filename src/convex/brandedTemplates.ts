@@ -1,0 +1,476 @@
+/**
+ * MTN-branded email templates (ECQM) — one full HTML document per
+ * notification type, with {{token}} placeholders filled at send time.
+ *
+ * Used two ways:
+ *  - The admin template panel ("Insert MTN branded template") copies a
+ *    template's HTML into the editor, so the admin can tweak and save it as
+ *    the per-type custom template (Ask 1).
+ *  - The {{token}} syntax is the same one `interpolateTemplate` fills at
+ *    send time, so a saved template renders with live booking data (Ask 2:
+ *    a saved template is used only for its own type; every other type keeps
+ *    the built-in default — that switch is the admin panel's per-type
+ *    "Use custom template" toggle and is not touched here).
+ *
+ * Standalone module: no Node imports, safe to import from both the query
+ * runtime (notifications.ts) and "use node" files.
+ */
+
+export const APP_URL_FALLBACK = "https://mtnnigeriaevqueuemanager.freebuff.app";
+
+/** Branded subject line per notification type. */
+export function brandedSubject(type: string): string {
+  switch (type) {
+    case "welcome":
+      return "Welcome to MTN EV Charging";
+    case "booking_confirmed":
+      return "Booking confirmed · {{when}}";
+    case "your_turn":
+      return "It's your turn — plug in now";
+    case "charging_started":
+      return "Charging started · {{station}}";
+    case "almost_done":
+      return "10 minutes left — get ready to move";
+    case "fully_charged":
+      return "Fully charged — move your EV within {{graceMinutes}} min";
+    case "admin_escalation":
+      return "Overstay alert: {{userName}} · {{station}}";
+    case "driver_escalation":
+      return "Final reminder — please move your vehicle now";
+    case "cancelled":
+      return "Booking cancelled · {{when}}";
+    case "queue_update":
+      return "Queue update — you're #{{queuePosition}}";
+    case "turn_soon":
+      return "{{turnMinutes}} minutes to your turn";
+    default:
+      return "{{title}}";
+  }
+}
+
+interface BrandCopy {
+  eyebrow: string;
+  heroIcon: string;
+  heroTitle: string;
+  heroSubtitle: string;
+  heroBg: string; // hero band background color
+  accent: string; // accent color for detail values
+}
+
+const BRAND: Record<string, BrandCopy> = {
+  welcome: {
+    eyebrow: "MTN Nigeria EV Charging System",
+    heroIcon: "🎉",
+    heroTitle: "Welcome Aboard!",
+    heroSubtitle: "Your account is ready to go",
+    heroBg: "#FFCC00",
+    accent: "#111111",
+  },
+  booking_confirmed: {
+    eyebrow: "Slot confirmed",
+    heroIcon: "✅",
+    heroTitle: "Your slot is booked",
+    heroSubtitle: "See you at the station",
+    heroBg: "#FFCC00",
+    accent: "#111111",
+  },
+  your_turn: {
+    eyebrow: "Bay ready",
+    heroIcon: "🔌",
+    heroTitle: "It's your turn",
+    heroSubtitle: "Move in and plug in now",
+    heroBg: "#FFCC00",
+    accent: "#111111",
+  },
+  charging_started: {
+    eyebrow: "Session active",
+    heroIcon: "⚡",
+    heroTitle: "Charging started",
+    heroSubtitle: "We'll keep you posted",
+    heroBg: "#FFCC00",
+    accent: "#111111",
+  },
+  almost_done: {
+    eyebrow: "Heads up",
+    heroIcon: "⏰",
+    heroTitle: "10 minutes left",
+    heroSubtitle: "Get ready to move your EV",
+    heroBg: "#FFCC00",
+    accent: "#111111",
+  },
+  fully_charged: {
+    eyebrow: "Session complete",
+    heroIcon: "🔋",
+    heroTitle: "Your EV is fully charged",
+    heroSubtitle: "Please move it within the grace window",
+    heroBg: "#FFCC00",
+    accent: "#111111",
+  },
+  admin_escalation: {
+    eyebrow: "Operator alert",
+    heroIcon: "🚨",
+    heroTitle: "Overstay at the station",
+    heroSubtitle: "Grace period expired — action needed",
+    heroBg: "#FFCC00",
+    accent: "#111111",
+  },
+  driver_escalation: {
+    eyebrow: "Final reminder",
+    heroIcon: "🚨",
+    heroTitle: "Please move your EV now",
+    heroSubtitle: "The operator has been alerted",
+    heroBg: "#FFCC00",
+    accent: "#111111",
+  },
+  cancelled: {
+    eyebrow: "Booking update",
+    heroIcon: "❌",
+    heroTitle: "Booking cancelled",
+    heroSubtitle: "You can book a new slot any time",
+    heroBg: "#FFCC00",
+    accent: "#111111",
+  },
+  queue_update: {
+    eyebrow: "Queue update",
+    heroIcon: "📍",
+    heroTitle: "You're #{{queuePosition}} in the queue",
+    heroSubtitle: "We'll alert you when a bay frees up",
+    heroBg: "#FFCC00",
+    accent: "#111111",
+  },
+  turn_soon: {
+    eyebrow: "Almost your turn",
+    heroIcon: "⏱",
+    heroTitle: "{{turnMinutes}} minutes to your turn",
+    heroSubtitle: "Get your EV ready to move in",
+    heroBg: "#FFCC00",
+    accent: "#111111",
+  },
+  default: {
+    eyebrow: "MTN Nigeria EV Charging System",
+    heroIcon: "⚡",
+    heroTitle: "{{title}}",
+    heroSubtitle: "",
+    heroBg: "#FFCC00",
+    accent: "#111111",
+  },
+};
+
+/** Detail-row block: only types that carry the relevant fields. */
+function detailRows(type: string): string {
+  const row = (label: string, token: string, fallback = "—") => `
+        <tr>
+          <td style="padding:10px 0;color:#8a8f98;font-size:13px;">${label}</td>
+          <td style="padding:10px 0;text-align:right;color:${BRAND[type]?.accent ?? "#111111"};font-size:14px;font-weight:700;">{{${token}}}${fallback === "" ? "" : ""}</td>
+        </tr>`;
+
+  switch (type) {
+    case "welcome":
+      return `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+        <tr>
+          <td style="padding:18px 22px;">
+            <p style="margin:0 0 2px;font-size:14px;font-weight:700;color:#1a1a1a;">Account created successfully</p>
+            <p style="margin:0;font-size:13px;color:#8a8f98;font-family:'Courier New',monospace;">{{email}}</p>
+          </td>
+        </tr>
+      </table>`;
+    case "booking_confirmed":
+      return `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+        ${row("When", "when")}
+        ${row("Session length", "chargeMinutes", "45 minutes")}
+        ${row("Queue position", "queuePosition")}
+      </table>`;
+    case "your_turn":
+      return `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+        ${row("Bay", "station")}
+        ${row("Session length", "chargeMinutes", "45 minutes")}
+      </table>`;
+    case "charging_started":
+      return `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+        ${row("Bay", "station")}
+        ${row("Ends around", "endTime")}
+      </table>`;
+    case "almost_done":
+      return `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+        ${row("Bay", "station")}
+      </table>`;
+    case "fully_charged":
+      return `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+        ${row("Bay", "station")}
+        ${row("Fully charged at", "completedAt")}
+        ${row("Move within", "graceMinutes", "{{graceMinutes}} minutes")}
+      </table>`;
+    case "admin_escalation":
+      return `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+        ${row("Driver", "userName")}
+        ${row("Email", "userEmail")}
+        ${row("Vehicle reg", "vehicleReg")}
+        ${row("Phone", "phone")}
+        ${row("Bay", "station")}
+        ${row("Fully charged at", "completedAt")}
+      </table>`;
+    case "driver_escalation":
+      return `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+        ${row("Bay", "station")}
+        ${row("Overstay by", "graceMinutes", "{{graceMinutes}} minutes")}
+      </table>`;
+    case "queue_update":
+      return `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+        ${row("Date", "when")}
+        ${row("Your position", "queuePosition")}
+      </table>`;
+    case "turn_soon":
+      return `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+        ${row("Queue position", "queuePosition")}
+        ${row("Estimated turn", "estimatedTurn")}
+      </table>`;
+    case "cancelled":
+      return `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+        ${row("When", "when")}
+      </table>`;
+    default:
+      return "";
+  }
+}
+
+/** Type-specific body copy between the hero and the CTA. */
+function bodyCopy(type: string): string {
+  switch (type) {
+    case "welcome":
+      return `
+      <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
+        Your account has been created successfully. Here's how charging works at the MTN station:
+      </p>
+      <div style="margin:0 0 26px;">
+        <p style="margin:0 0 8px;font-size:14px;color:#1a1a1a;"><b>1 · Book a slot</b> — every driver gets a {{chargeMinutes}}-minute session.</p>
+        <p style="margin:0 0 8px;font-size:14px;color:#1a1a1a;"><b>2 · Arrive &amp; confirm</b> — tap "I've started charging" once plugged in.</p>
+        <p style="margin:0 0 8px;font-size:14px;color:#1a1a1a;"><b>3 · Get warned at 10 min left</b> — in-app and by email.</p>
+        <p style="margin:0;font-size:14px;color:#1a1a1a;"><b>4 · Move within 10 minutes</b> of the full-charge alert.</p>
+      </div>`;
+    case "booking_confirmed":
+      return `
+      <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
+        Once you're plugged in, open MTN EV Charging and confirm
+        <b>"I've started charging"</b> to begin your session timer.
+      </p>`;
+    case "your_turn":
+      return `
+      <p style="margin:0 0 12px;font-size:15px;color:#5f6368;line-height:1.7;">
+        <b>Move your EV now</b>, plug in, then confirm "I've started charging" in the app
+        to start your {{chargeMinutes}}-minute session.
+      </p>
+      <p style="margin:0 0 22px;font-size:14px;color:#8a8f98;line-height:1.6;">
+        Your session timer only starts after you confirm — but don't linger, other drivers are waiting.
+      </p>`;
+    case "charging_started":
+      return `
+      <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
+        We'll email you when <b>10 minutes remain</b> and again when your EV is
+        <b>fully charged</b>.
+      </p>`;
+    case "almost_done":
+      return `
+      <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
+        Please make your way back to your EV so you can move it promptly when the
+        full-charge alert arrives.
+      </p>`;
+    case "fully_charged":
+      return `
+      <p style="margin:0 0 12px;font-size:15px;color:#5f6368;line-height:1.7;">
+        <b>Move your vehicle within {{graceMinutes}} minutes.</b> After that the bay is
+        reassigned to the next driver and the operator is notified.
+      </p>
+      <p style="margin:0 0 22px;font-size:14px;color:#8a8f98;line-height:1.6;">
+        Tap "I've moved my EV" in the app once done.
+      </p>`;
+    case "admin_escalation":
+      return `
+      <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
+        The grace period has expired. Contact the driver or arrange a tow/move.
+      </p>`;
+    case "driver_escalation":
+      return `
+      <p style="margin:0 0 12px;font-size:15px;color:#5f6368;line-height:1.7;">
+        <b>This is the final reminder.</b> If the vehicle is not moved now, the station
+        operator is alerted and the bay is reassigned to the next driver.
+      </p>
+      <p style="margin:0 0 22px;font-size:14px;color:#8a8f98;line-height:1.6;">
+        Open the app and tap "I've moved my EV" once the bay is clear.
+      </p>`;
+    case "cancelled":
+      return `
+      <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
+        Your charging booking has been cancelled{{byAdminNote}}. Book a new slot any time.
+      </p>`;
+    case "queue_update":
+      return `
+      <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
+        We'll notify you the moment a bay frees up — no action needed until then.
+      </p>`;
+    case "turn_soon":
+      return `
+      <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
+        Please get your EV ready to move into the bay — we'll alert you the moment it frees up.
+      </p>`;
+    default:
+      return `
+      <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
+        {{message}}
+      </p>`;
+  }
+}
+
+/** CTA label + path per type (empty = no button). */
+function ctaFor(type: string): { label: string; path: string } | null {
+  switch (type) {
+    case "welcome":
+      return { label: "Book Your First Slot", path: "/dashboard?tab=charge" };
+    case "booking_confirmed":
+      return { label: "View My Booking", path: "/dashboard?tab=bookings" };
+    case "your_turn":
+      return { label: "I've Started Charging", path: "/dashboard?tab=charge" };
+    case "fully_charged":
+    case "driver_escalation":
+      return { label: "I've Moved My EV", path: "/dashboard?tab=charge" };
+    case "queue_update":
+    case "turn_soon":
+      return { label: "Check the Queue", path: "/dashboard?tab=charge" };
+    case "admin_escalation":
+      return { label: "Open Station Control", path: "/dashboard?tab=live" };
+    default:
+      return { label: "Open MTN EV Charging", path: "/dashboard" };
+  }
+}
+
+/**
+ * The full branded HTML document for one notification type, with live
+ * {{token}} placeholders left in place (filled at send time by
+ * interpolateTemplate). `title`/`message` fill the generic fallback.
+ */
+export function brandedTemplate(
+  type: string,
+  title: string,
+  message: string,
+  extra: Record<string, unknown>,
+): string {
+  const brand = BRAND[type] ?? BRAND.default;
+  const str = (k: string, fb = "") =>
+    typeof extra[k] === "string" && (extra[k] as string) !== ""
+      ? (extra[k] as string)
+      : fb;
+  const appUrl = str("app_url", APP_URL_FALLBACK);
+
+  // Hero title: prefer the type-specific brand copy; the generic fallback
+  // renders the caller's title verbatim.
+  const heroTitle =
+    type in BRAND
+      ? brand.heroTitle
+      : title || brand.heroTitle;
+  const heroSubtitle =
+    type === "default" || !(type in BRAND) ? "" : brand.heroSubtitle;
+
+  // "cancelled by the operator" note without a token that could print blank.
+  const messageHtml = message ? message : "";
+
+  const cta = ctaFor(type);
+  const ctaBlock = cta
+    ? `
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:30px auto 6px;">
+        <tr>
+          <td style="border-radius:50px;background:#000000;">
+            <a href="${appUrl}${cta.path}" style="display:inline-block;padding:16px 44px;font-family:Arial,sans-serif;font-size:15px;font-weight:700;color:#FFCC00;text-decoration:none;border-radius:50px;">${cta.label}</a>
+          </td>
+        </tr>
+      </table>`
+    : "";
+
+  const byAdminNote =
+    str("byAdmin") === "true"
+      ? " by the station operator"
+      : "";
+
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<title>${heroTitle}</title>
+<style>
+  @media only screen and (max-width: 600px) {
+    .ecqm-wrap { padding: 0 !important; }
+    .ecqm-card { border-radius: 0 !important; }
+    .ecqm-header, .ecqm-hero, .ecqm-body, .ecqm-footer { padding-left: 24px !important; padding-right: 24px !important; }
+    .ecqm-hero-title { font-size: 25px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#f2f3f0;">
+<div class="ecqm-wrap" style="padding:32px 16px;font-family:'MTN Brighter Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <div class="ecqm-card" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e8e8e6;">
+
+    <!-- Header -->
+    <div class="ecqm-header" style="background:#000000;padding:26px 40px 20px;text-align:center;">
+      <table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td style="padding-bottom:6px;">
+            <svg width="52" height="52" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="display:block;">
+              <circle cx="50" cy="50" r="48" fill="#FFCC00"/>
+              <text x="50" y="60" font-family="Arial,sans-serif" font-size="22" font-weight="700" fill="#000000" text-anchor="middle">MTN</text>
+            </svg>
+          </td>
+        </tr>
+      </table>
+      <p style="margin:0;color:#FFCC00;font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">${brand.eyebrow}</p>
+    </div>
+
+    <!-- Hero -->
+    <div class="ecqm-hero" style="background:${brand.heroBg};padding:42px 40px 38px;text-align:center;">
+      <div style="width:78px;height:78px;background:#000000;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;margin-bottom:18px;">
+        <span style="font-size:36px;line-height:78px;">${brand.heroIcon}</span>
+      </div>
+      <p class="ecqm-hero-title" style="margin:0 0 6px;color:#000000;font-size:29px;font-weight:700;line-height:1.2;">${heroTitle}</p>
+      ${heroSubtitle ? `<p style="margin:0;color:#4a3d00;font-size:15px;">${heroSubtitle}</p>` : ""}
+    </div>
+
+    <!-- Body -->
+    <div class="ecqm-body" style="padding:38px 40px 8px;">
+${bodyCopy(type).replace("{{byAdminNote}}", byAdminNote)}
+${detailRows(type)}
+${messageHtml ? `
+      <p style="margin:0 0 18px;font-size:14px;color:#8a8f98;line-height:1.6;">${messageHtml}</p>` : ""}
+${ctaBlock}
+    </div>
+
+    <!-- Divider -->
+    <div style="padding:0 40px;">
+      <hr style="border:none;border-top:1px solid #eeeeee;margin:30px 0 0;">
+    </div>
+
+    <!-- Footer -->
+    <div class="ecqm-footer" style="background:#fafafa;padding:30px 40px 32px;text-align:center;border-top:1px solid #eeeeee;">
+      <p style="margin:0 0 4px;font-size:14px;color:#5f6368;">Thanks,</p>
+      <p style="margin:0 0 18px;font-size:14px;font-weight:700;color:#000000;">MTN Nigeria EV Charging Team</p>
+      <p style="margin:0 0 14px;font-size:12px;color:#8a8f98;">
+        <a href="${appUrl}/help" style="color:#8a8f98;text-decoration:none;">Help Center</a> ·
+        <a href="mailto:facilities@mtn.com" style="color:#8a8f98;text-decoration:none;">Contact Support</a>
+      </p>
+      <p style="margin:0;font-size:11px;color:#b0b3b8;">© ${new Date().getFullYear()} MTN Nigeria. All rights reserved.</p>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>`;
+}

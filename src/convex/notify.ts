@@ -321,7 +321,12 @@ export const dispatch = internalAction({
           type: args.type,
           extra,
         });
-        const email = await sendEmail(args.email, tpl.subject, emailShell(tpl.subject, tpl.body), args.message);
+        // loadEmailTemplate returns either the built-in template wrapped in
+        // the shared branded shell, or a full-HTML custom document (e.g. an
+        // MTN branded template inserted in the admin editor) already fully
+        // assembled — send whichever as-is, never double-wrap.
+        const html = tpl.fullHtml ? tpl.body : emailShell(tpl.subject, tpl.body);
+        const email = await sendEmail(args.email, tpl.subject, html, args.message);
         results.push({
           channel: "email",
           status: email.status,

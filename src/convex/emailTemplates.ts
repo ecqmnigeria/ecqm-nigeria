@@ -11,6 +11,27 @@
 const MTN_YELLOW = "#ffcc00";
 const MTN_INK = "#111111";
 
+/**
+ * Fill {{token}} placeholders in a saved (or inserted) template from the
+ * event's payload. Tokens with no matching value render as a friendly
+ * em-dash rather than leaking raw braces. Only applies when the template
+ * actually contains placeholders — plain-text custom bodies pass through
+ * unchanged.
+ */
+export function interpolateTemplate(
+  text: string,
+  extra: Record<string, unknown>,
+): string {
+  if (!text.includes("{{")) return text;
+  return text.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_m, key: string) => {
+    const v = extra[key];
+    if (v === undefined || v === null || v === "") return "—";
+    if (typeof v === "string") return v;
+    if (typeof v === "number" || typeof v === "boolean") return String(v);
+    return "—";
+  });
+}
+
 /** Branded email shell for all MTN ECQM notifications. */
 export function emailShell(title: string, bodyHtml: string): string {
   return `<!doctype html>

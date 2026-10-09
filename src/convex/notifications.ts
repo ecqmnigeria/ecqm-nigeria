@@ -2,7 +2,8 @@ import { v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query, MutationCtx, QueryCtx } from "./_generated/server";
 import { Id, Doc } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { emailTemplate } from "./emailTemplates";
+import { emailShell, emailTemplate, interpolateTemplate } from "./emailTemplates";
+import { brandedSubject, brandedTemplate, APP_URL_FALLBACK } from "./brandedTemplates";
 import { requireAdminId, requireUserId, getSettingsOrDefault } from "./helpers";
 import { notificationTypeValidator, ROLES } from "./schema";
 
@@ -61,6 +62,12 @@ export const getDbPushKeys = internalQuery({
  * MTN template when the admin has never saved one. Implemented as an
  * internal query (read-only) so `dispatch` can call it via `runQuery`; the
  * handler reads `ctx.db` only, which `QueryCtx` provides.
+ *
+ * A saved custom template may use {{token}} placeholders (and may be an
+ * MTN branded full-HTML document inserted from the admin editor); both the
+ * subject and body are interpolated with the live event payload at send
+ * time. A full HTML document (starting with <html or <!doctype) is returned
+ * as `fullHtml` so notify.dispatch can send it without the shared shell.
  */
 export const loadEmailTemplate = internalQuery({
   args: {
@@ -72,8 +79,42 @@ export const loadEmailTemplate = internalQuery({
       .query("emailTemplates")
       .withIndex("by_type", (q) => q.eq("notificationType", args.type))
       .first();
-    if (row && (row.subject || row.body)) return { subject: row.subject, body: row.body };
-    return emailTemplate(args.type, "", "", args.extra);
+    if (row && (row.subject || row.body)) {
+      const withApp = {
+        ...args.extra,
+        app_url:
+          typeof args.extra?.app_url === "string" && args.extra.app_url
+            ? args.extra.app_url
+            : process.env.APP_URL ?? APP_URL_FALLBACK,
+      };
+      const subject = interpolateTemplate(row.subject, withApp);
+      const body = interpolateTemplate(row.body, withApp);
+      const isFullDoc = /^\s*(<!doctype|<html)/i.test(body);
+      return { subject, body: isFullDoc ? body : emailShell(subject, body), fullHtml: isFullDoc };
+    }
+    const builtIn = emailTemplate(args.type, "", "", args.extra);
+    return {
+      subject: builtIn.subject,
+      body: emailShell(builtIn.subject, builtIn.body),
+      fullHtml: false,
+    };
+  },
+});
+
+/**
+ * Admin: the MTN branded template (subject + full HTML body) for one
+ * notification type, for the "Insert MTN branded template" button in the
+ * admin template editor. Tokens are left un-interpolated so the saved
+ * template renders live values at send time.
+ */
+export const adminGetBrandedTemplate = query({
+  args: { notificationType: v.string() },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
+    return {
+      subject: brandedSubject(args.notificationType),
+      body: brandedTemplate(args.notificationType, "", "", {}),
+    };
   },
 });
 

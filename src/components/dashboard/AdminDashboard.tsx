@@ -1190,8 +1190,14 @@ function NotificationTemplatePanel() {
   const saveTemplate = useMutation(api.notifications.adminSaveEmailTemplate);
   const deleteTemplate = useMutation(api.notifications.adminDeleteEmailTemplate);
   const saved = useQuery(api.notifications.listEmailTemplates);
-
   const [type, setType] = useState<string>(DEFAULT_TEMPLATE_TYPE);
+  // MTN branded template (subject + full HTML body, with {{token}}
+  // placeholders) for the selected type — inserted into the editor on click
+  // and then saved like any custom template. Re-fetched per type.
+  const branded = useQuery(api.notifications.adminGetBrandedTemplate, {
+    notificationType: type,
+  }) as { subject: string; body: string } | undefined;
+
   const [custom, setCustom] = useState(false);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -1337,6 +1343,31 @@ function NotificationTemplatePanel() {
                   Delete custom template
                 </Button>
               )}
+            </div>
+            <div className="rounded-lg border border-border/60 bg-muted/30 p-3">
+              <p className="text-sm font-medium">MTN branded template</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Inserts the modern MTN-branded HTML email (yellow hero, black header,
+                detail table, CTA button) for this notification type, with live
+                {' {{token}} '}placeholders filled at send time. Replaces whatever is
+                currently in the editor — review then save.
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-2"
+                disabled={branded === undefined}
+                onClick={() => {
+                  if (!branded) return;
+                  setSubject(branded.subject);
+                  setBody(branded.body);
+                  toast.success(
+                    `MTN branded template for ${type.replace(/_/g, " ")} inserted — review and save.`,
+                  );
+                }}
+              >
+                {branded === undefined ? "Loading…" : "Insert MTN branded template"}
+              </Button>
             </div>
           </>
         )}
