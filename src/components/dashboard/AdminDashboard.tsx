@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { NOTIFICATION_TYPES } from "@/convex/schema";
+import { brandedSubject, brandedTemplate } from "@/convex/brandedTemplates";
 import { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -1192,11 +1193,12 @@ function NotificationTemplatePanel() {
   const saved = useQuery(api.notifications.listEmailTemplates);
   const [type, setType] = useState<string>(DEFAULT_TEMPLATE_TYPE);
   // MTN branded template (subject + full HTML body, with {{token}}
-  // placeholders) for the selected type — inserted into the editor on click
-  // and then saved like any custom template. Re-fetched per type.
-  const branded = useQuery(api.notifications.adminGetBrandedTemplate, {
-    notificationType: type,
-  }) as { subject: string; body: string } | undefined;
+  // placeholders) for the selected type. Computed client-side from the
+  // shared template module — always available, no query needed.
+  const branded = useMemo(
+    () => ({ subject: brandedSubject(type), body: brandedTemplate(type, "", "", {}) }),
+    [type],
+  );
 
   const [custom, setCustom] = useState(false);
   const [subject, setSubject] = useState("");
@@ -1314,6 +1316,34 @@ function NotificationTemplatePanel() {
           <Switch checked={custom} onCheckedChange={onChangeCustom} />
         </div>
 
+        {/* MTN branded template insert — always visible so it's discoverable,
+            even before the custom-template editor is switched on. */}
+        <div className="rounded-lg border border-border/60 bg-muted/30 p-3">
+          <p className="text-sm font-medium">MTN branded template</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Fills the editor with the modern MTN-branded HTML email (yellow hero,
+            black header, detail table, CTA button) for the selected notification
+            type, with live {' {{token}} '}placeholders filled at send time. Then
+            flip "Use custom template" on and save to make it the active template
+            for this type — or just preview it here.
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-2"
+            onClick={() => {
+              setCustom(true);
+              setSubject(branded.subject);
+              setBody(branded.body);
+              toast.success(
+                `MTN branded template for ${type.replace(/_/g, " ")} inserted — review and save.`,
+              );
+            }}
+          >
+            Insert MTN branded template
+          </Button>
+        </div>
+
         {custom && (
           <>
             <Field label="Subject">
@@ -1343,31 +1373,6 @@ function NotificationTemplatePanel() {
                   Delete custom template
                 </Button>
               )}
-            </div>
-            <div className="rounded-lg border border-border/60 bg-muted/30 p-3">
-              <p className="text-sm font-medium">MTN branded template</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Inserts the modern MTN-branded HTML email (yellow hero, black header,
-                detail table, CTA button) for this notification type, with live
-                {' {{token}} '}placeholders filled at send time. Replaces whatever is
-                currently in the editor — review then save.
-              </p>
-              <Button
-                size="sm"
-                variant="outline"
-                className="mt-2"
-                disabled={branded === undefined}
-                onClick={() => {
-                  if (!branded) return;
-                  setSubject(branded.subject);
-                  setBody(branded.body);
-                  toast.success(
-                    `MTN branded template for ${type.replace(/_/g, " ")} inserted — review and save.`,
-                  );
-                }}
-              >
-                {branded === undefined ? "Loading…" : "Insert MTN branded template"}
-              </Button>
             </div>
           </>
         )}
