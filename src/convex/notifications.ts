@@ -6,6 +6,7 @@ import { emailShell, emailTemplate, interpolateTemplate } from "./emailTemplates
 import { brandedSubject, brandedTemplate, APP_URL_FALLBACK } from "./brandedTemplates";
 import { requireAdminId, requireUserId, getSettingsOrDefault } from "./helpers";
 import { notificationTypeValidator, ROLES } from "./schema";
+import { fmtHm12 } from "./util";
 
 /** Whether the calling session is an admin (action-side authorization). */
 export const callerIsAdmin = internalQuery({
@@ -42,6 +43,24 @@ export const bookingReleased = internalQuery({
   },
 });
 
+/**
+ * "Mon 13 Oct, 9:00 AM" (station time, WAT) for a booking's date + slot —
+ * the human-readable "when" line used when an event payload omits it.
+ */
+function fmtWhen(dateKey: string, startTs: number): string {
+  const d = new Date(`${dateKey}T12:00:00Z`);
+  const day = d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
+  const mon = d.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" });
+  return `${day} ${d.getUTCDate()} ${mon}, ${fmtHm12(dateFromTs(startTs))}`;
+}
+
+function dateFromTs(ts: number): string {
+  // ts is UTC epoch; slot times were built with combineTs which stores UTC, so
+  // re-derive the "HH:MM" WAT clock string the way util.fmtTime would.
+  const d = new Date(ts + 3_600_000);
+  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+}
+
 /** Stored (self-provisioned) VAPID keypair, used when env vars are absent. */
 export const storedPushKeys = internalQuery({
   args: {},
@@ -73,26 +92,41 @@ export const loadEmailTemplate = internalQuery({
   args: {
     type: v.string(),
     extra: v.any(),
+    bookingId: v.optional(v.id("bookings")),
   },
   handler: async (ctx, args) => {
+    // Base payload: the event's extra fields plus app_url (CTA deep links).
+    // A bookingId fallback lets any template get the bay/registration/fallback
+    // tokens at send time.
+    let extra: Record<string, unknown> = {
+      ...(args.extra ?? {}),
+      app_url:
+        typeof args.extra?.app_url === "string" && args.extra.app_url
+          ? args.extra.app_url
+          : process.env.APP_URL ?? APP_URL_FALLBACK,
+    };
+    const booking = args.bookingId ? await ctx.db.get(args.bookingId) : null;
+    if (booking) {
+      extra.bookingId = booking._id;
+      if (extra.station === undefined && booking.stationId) {
+        const s = await ctx.db.get(booking.stationId);
+        extra.station = s?.name;
+      }
+      if (extra.when === undefined && booking.slotStartTime) {
+        extra.when = fmtWhen(booking.bookingDate, booking.slotStartTime);
+      }
+    }
     const row = await ctx.db
       .query("emailTemplates")
       .withIndex("by_type", (q) => q.eq("notificationType", args.type))
       .first();
     if (row && (row.subject || row.body)) {
-      const withApp = {
-        ...args.extra,
-        app_url:
-          typeof args.extra?.app_url === "string" && args.extra.app_url
-            ? args.extra.app_url
-            : process.env.APP_URL ?? APP_URL_FALLBACK,
-      };
-      const subject = interpolateTemplate(row.subject, withApp);
-      const body = interpolateTemplate(row.body, withApp);
+      const subject = interpolateTemplate(row.subject, extra);
+      const body = interpolateTemplate(row.body, extra);
       const isFullDoc = /^\s*(<!doctype|<html)/i.test(body);
       return { subject, body: isFullDoc ? body : emailShell(subject, body), fullHtml: isFullDoc };
     }
-    const builtIn = emailTemplate(args.type, "", "", args.extra);
+    const builtIn = emailTemplate(args.type, "", "", extra);
     return {
       subject: builtIn.subject,
       body: emailShell(builtIn.subject, builtIn.body),

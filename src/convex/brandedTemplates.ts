@@ -5,12 +5,13 @@
  * Used two ways:
  *  - The admin template panel ("Insert MTN branded template") copies a
  *    template's HTML into the editor, so the admin can tweak and save it as
- *    the per-type custom template (Ask 1).
+ *    the per-type custom template.
  *  - The {{token}} syntax is the same one `interpolateTemplate` fills at
- *    send time, so a saved template renders with live booking data (Ask 2:
- *    a saved template is used only for its own type; every other type keeps
- *    the built-in default — that switch is the admin panel's per-type
- *    "Use custom template" toggle and is not touched here).
+ *    send time, so a saved template renders with live booking data.
+ *
+ * Token units: {{chargeMinutes}}, {{graceMinutes}} and {{turnMinutes}} now
+ * include their unit ("45 minutes") because the interpolation layer appends
+ * it — the copy below must NOT add a second "-minute(s)" suffix.
  *
  * Standalone module: no Node imports, safe to import from both the query
  * runtime (notifications.ts) and "use node" files.
@@ -32,7 +33,7 @@ export function brandedSubject(type: string): string {
     case "almost_done":
       return "10 minutes left — get ready to move";
     case "fully_charged":
-      return "Fully charged — move your EV within {{graceMinutes}} min";
+      return "Fully charged — move your EV within {{graceMinutes}}";
     case "admin_escalation":
       return "Overstay alert: {{userName}} · {{station}}";
     case "driver_escalation":
@@ -42,7 +43,7 @@ export function brandedSubject(type: string): string {
     case "queue_update":
       return "Queue update — you're #{{queuePosition}}";
     case "turn_soon":
-      return "{{turnMinutes}} minutes to your turn";
+      return "{{turnMinutes}} to your turn";
     default:
       return "{{title}}";
   }
@@ -54,7 +55,6 @@ interface BrandCopy {
   heroTitle: string;
   heroSubtitle: string;
   heroBg: string; // hero band background color
-  accent: string; // accent color for detail values
 }
 
 const BRAND: Record<string, BrandCopy> = {
@@ -64,7 +64,6 @@ const BRAND: Record<string, BrandCopy> = {
     heroTitle: "Welcome Aboard!",
     heroSubtitle: "Your account is ready to go",
     heroBg: "#FFCC00",
-    accent: "#111111",
   },
   booking_confirmed: {
     eyebrow: "Slot confirmed",
@@ -72,7 +71,6 @@ const BRAND: Record<string, BrandCopy> = {
     heroTitle: "Your slot is booked",
     heroSubtitle: "See you at the station",
     heroBg: "#FFCC00",
-    accent: "#111111",
   },
   your_turn: {
     eyebrow: "Bay ready",
@@ -80,7 +78,6 @@ const BRAND: Record<string, BrandCopy> = {
     heroTitle: "It's your turn",
     heroSubtitle: "Move in and plug in now",
     heroBg: "#FFCC00",
-    accent: "#111111",
   },
   charging_started: {
     eyebrow: "Session active",
@@ -88,7 +85,6 @@ const BRAND: Record<string, BrandCopy> = {
     heroTitle: "Charging started",
     heroSubtitle: "We'll keep you posted",
     heroBg: "#FFCC00",
-    accent: "#111111",
   },
   almost_done: {
     eyebrow: "Heads up",
@@ -96,7 +92,6 @@ const BRAND: Record<string, BrandCopy> = {
     heroTitle: "10 minutes left",
     heroSubtitle: "Get ready to move your EV",
     heroBg: "#FFCC00",
-    accent: "#111111",
   },
   fully_charged: {
     eyebrow: "Session complete",
@@ -104,7 +99,6 @@ const BRAND: Record<string, BrandCopy> = {
     heroTitle: "Your EV is fully charged",
     heroSubtitle: "Please move it within the grace window",
     heroBg: "#FFCC00",
-    accent: "#111111",
   },
   admin_escalation: {
     eyebrow: "Operator alert",
@@ -112,7 +106,6 @@ const BRAND: Record<string, BrandCopy> = {
     heroTitle: "Overstay at the station",
     heroSubtitle: "Grace period expired — action needed",
     heroBg: "#FFCC00",
-    accent: "#111111",
   },
   driver_escalation: {
     eyebrow: "Final reminder",
@@ -120,7 +113,6 @@ const BRAND: Record<string, BrandCopy> = {
     heroTitle: "Please move your EV now",
     heroSubtitle: "The operator has been alerted",
     heroBg: "#FFCC00",
-    accent: "#111111",
   },
   cancelled: {
     eyebrow: "Booking update",
@@ -128,7 +120,6 @@ const BRAND: Record<string, BrandCopy> = {
     heroTitle: "Booking cancelled",
     heroSubtitle: "You can book a new slot any time",
     heroBg: "#FFCC00",
-    accent: "#111111",
   },
   queue_update: {
     eyebrow: "Queue update",
@@ -136,15 +127,13 @@ const BRAND: Record<string, BrandCopy> = {
     heroTitle: "You're #{{queuePosition}} in the queue",
     heroSubtitle: "We'll alert you when a bay frees up",
     heroBg: "#FFCC00",
-    accent: "#111111",
   },
   turn_soon: {
     eyebrow: "Almost your turn",
     heroIcon: "⏱",
-    heroTitle: "{{turnMinutes}} minutes to your turn",
+    heroTitle: "{{turnMinutes}} to your turn",
     heroSubtitle: "Get your EV ready to move in",
     heroBg: "#FFCC00",
-    accent: "#111111",
   },
   default: {
     eyebrow: "MTN Nigeria EV Charging System",
@@ -152,16 +141,15 @@ const BRAND: Record<string, BrandCopy> = {
     heroTitle: "{{title}}",
     heroSubtitle: "",
     heroBg: "#FFCC00",
-    accent: "#111111",
   },
 };
 
 /** Detail-row block: only types that carry the relevant fields. */
 function detailRows(type: string): string {
-  const row = (label: string, token: string, fallback = "—") => `
+  const row = (label: string, token: string) => `
         <tr>
-          <td style="padding:10px 0;color:#8a8f98;font-size:13px;">${label}</td>
-          <td style="padding:10px 0;text-align:right;color:${BRAND[type]?.accent ?? "#111111"};font-size:14px;font-weight:700;">{{${token}}}${fallback === "" ? "" : ""}</td>
+          <td style="padding:10px 0;color:#5f6368;font-size:13px;">${label}</td>
+          <td style="padding:10px 0;text-align:right;color:#000000;font-size:14px;font-weight:700;">{{${token}}}</td>
         </tr>`;
 
   switch (type) {
@@ -179,32 +167,34 @@ function detailRows(type: string): string {
       return `
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("When", "when")}
-        ${row("Session length", "chargeMinutes", "45 minutes")}
+        ${row("Session length", "chargeMinutes")}
         ${row("Queue position", "queuePosition")}
       </table>`;
     case "your_turn":
       return `
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Bay", "station")}
-        ${row("Session length", "chargeMinutes", "45 minutes")}
+        ${row("Session length", "chargeMinutes")}
       </table>`;
     case "charging_started":
       return `
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Bay", "station")}
+        ${row("Session length", "chargeMinutes")}
         ${row("Ends around", "endTime")}
       </table>`;
     case "almost_done":
       return `
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Bay", "station")}
+        ${row("Ends around", "endTime")}
       </table>`;
     case "fully_charged":
       return `
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Bay", "station")}
         ${row("Fully charged at", "completedAt")}
-        ${row("Move within", "graceMinutes", "{{graceMinutes}} minutes")}
+        ${row("Move within", "graceMinutes")}
       </table>`;
     case "admin_escalation":
       return `
@@ -220,7 +210,7 @@ function detailRows(type: string): string {
       return `
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Bay", "station")}
-        ${row("Overstay by", "graceMinutes", "{{graceMinutes}} minutes")}
+        ${row("Overstay by", "graceMinutes")}
       </table>`;
     case "queue_update":
       return `
@@ -253,10 +243,10 @@ function bodyCopy(type: string): string {
         Your account has been created successfully. Here's how charging works at the MTN station:
       </p>
       <div style="margin:0 0 26px;">
-        <p style="margin:0 0 8px;font-size:14px;color:#1a1a1a;"><b>1 · Book a slot</b> — every driver gets a {{chargeMinutes}}-minute session.</p>
+        <p style="margin:0 0 8px;font-size:14px;color:#1a1a1a;"><b>1 · Book a slot</b> — every driver gets a {{chargeMinutes}} session.</p>
         <p style="margin:0 0 8px;font-size:14px;color:#1a1a1a;"><b>2 · Arrive &amp; confirm</b> — tap "I've started charging" once plugged in.</p>
         <p style="margin:0 0 8px;font-size:14px;color:#1a1a1a;"><b>3 · Get warned at 10 min left</b> — in-app and by email.</p>
-        <p style="margin:0;font-size:14px;color:#1a1a1a;"><b>4 · Move within 10 minutes</b> of the full-charge alert.</p>
+        <p style="margin:0;font-size:14px;color:#1a1a1a;"><b>4 · Move within the grace window</b> of the full-charge alert.</p>
       </div>`;
     case "booking_confirmed":
       return `
@@ -268,7 +258,7 @@ function bodyCopy(type: string): string {
       return `
       <p style="margin:0 0 12px;font-size:15px;color:#5f6368;line-height:1.7;">
         <b>Move your EV now</b>, plug in, then confirm "I've started charging" in the app
-        to start your {{chargeMinutes}}-minute session.
+        to start your {{chargeMinutes}} session.
       </p>
       <p style="margin:0 0 22px;font-size:14px;color:#8a8f98;line-height:1.6;">
         Your session timer only starts after you confirm — but don't linger, other drivers are waiting.
@@ -276,8 +266,8 @@ function bodyCopy(type: string): string {
     case "charging_started":
       return `
       <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
-        We'll email you when <b>10 minutes remain</b> and again when your EV is
-        <b>fully charged</b>.
+        Your session ends around <b>{{endTime}}</b>. We'll email you when <b>10 minutes remain</b>
+        and again when your EV is <b>fully charged</b>.
       </p>`;
     case "almost_done":
       return `
@@ -288,7 +278,7 @@ function bodyCopy(type: string): string {
     case "fully_charged":
       return `
       <p style="margin:0 0 12px;font-size:15px;color:#5f6368;line-height:1.7;">
-        <b>Move your vehicle within {{graceMinutes}} minutes.</b> After that the bay is
+        <b>Move your vehicle within {{graceMinutes}}.</b> After that the bay is
         reassigned to the next driver and the operator is notified.
       </p>
       <p style="margin:0 0 22px;font-size:14px;color:#8a8f98;line-height:1.6;">
@@ -377,8 +367,7 @@ export function brandedTemplate(
     type in BRAND
       ? brand.heroTitle
       : title || brand.heroTitle;
-  const heroSubtitle =
-    type === "default" || !(type in BRAND) ? "" : brand.heroSubtitle;
+  const heroSubtitle = type in BRAND ? brand.heroSubtitle : "";
 
   // "cancelled by the operator" note without a token that could print blank.
   const messageHtml = message ? message : "";
@@ -435,13 +424,13 @@ export function brandedTemplate(
       <p style="margin:0;color:#FFCC00;font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">${brand.eyebrow}</p>
     </div>
 
-    <!-- Hero -->
+    <!-- Hero: yellow band, black text (high contrast, WCAG AA) -->
     <div class="ecqm-hero" style="background:${brand.heroBg};padding:42px 40px 38px;text-align:center;">
       <div style="width:78px;height:78px;background:#000000;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;margin-bottom:18px;">
         <span style="font-size:36px;line-height:78px;">${brand.heroIcon}</span>
       </div>
       <p class="ecqm-hero-title" style="margin:0 0 6px;color:#000000;font-size:29px;font-weight:700;line-height:1.2;">${heroTitle}</p>
-      ${heroSubtitle ? `<p style="margin:0;color:#4a3d00;font-size:15px;">${heroSubtitle}</p>` : ""}
+      ${heroSubtitle ? `<p style="margin:0;color:#000000;font-size:15px;font-weight:600;">${heroSubtitle}</p>` : ""}
     </div>
 
     <!-- Body -->

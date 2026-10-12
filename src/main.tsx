@@ -83,6 +83,16 @@ class RootErrorBoundary extends React.Component<
 
 const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL as string);
 
+// Register the service worker eagerly on boot: PWA installability (Chrome on
+// Android/desktop) requires an active service worker registration, and push
+// notifications only work through one. Previously only registered on-demand
+// when a driver enabled notifications, so installs were not offered.
+if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch((err) =>
+    console.warn("[ECQM] service worker registration failed:", err),
+  );
+}
+
 
 
 function RouteSyncer() {

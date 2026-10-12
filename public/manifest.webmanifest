@@ -2,16 +2,28 @@
   "name": "MTN Nigeria EV Charging Queue Manager (ECQM)",
   "short_name": "MTN ECQM",
   "description": "Book a slot, join the queue and get notified when it's your turn — fair, organized on-premises EV charging for MTN employees.",
+  "id": "/",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui", "browser"],
+  "orientation": "portrait-primary",
   "background_color": "#161309",
   "theme_color": "#161309",
+  "lang": "en",
+  "categories": ["business", "productivity"],
   "icons": [
     {
       "src": "/logo.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
+    },
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
     }
   ]
 }

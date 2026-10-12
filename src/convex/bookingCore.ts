@@ -47,10 +47,16 @@ export async function buildSlots(
     .query("bookings")
     .withIndex("by_date", (q) => q.eq("bookingDate", dateKey))
     .collect();
+  // A window is occupied while ANY live claim still holds it: not just
+  // pending/confirmed/charging, but also a completed session whose EV hasn't
+  // been moved out yet (releasedAt unstamped). Otherwise the 9:00 window the
+  // user just booked would flip back to "available" for everyone else the
+  // moment the session shows completed — before the bay is physically free.
   const active = bookings.filter(
     (b) =>
       b.slotStartTime !== undefined &&
-      ["confirmed", "charging", "pending"].includes(b.status),
+      (["confirmed", "charging", "pending"].includes(b.status) ||
+        (b.status === "completed" && b.releasedAt === undefined)),
   );
 
   const now = Date.now();

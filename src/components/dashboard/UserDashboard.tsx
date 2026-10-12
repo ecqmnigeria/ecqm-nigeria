@@ -30,6 +30,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { enablePushNotifications } from "@/lib/push";
+import { InstallBanner } from "@/components/pwa/InstallBanner";
 import {
   dateKeyOffset,
   fmtCountdown,
@@ -268,6 +269,9 @@ function ChargePanel() {
 
   return (
     <div className="space-y-6">
+      {/* PWA install awareness (hidden when already installed) */}
+      <InstallBanner compact />
+
       {/* Day stats strip */}
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard

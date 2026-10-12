@@ -11,12 +11,24 @@
 const MTN_YELLOW = "#ffcc00";
 const MTN_INK = "#111111";
 
+/** Tokens that carry a duration value; interpolation appends the unit. */
+const DURATION_TOKENS = new Set([
+  "chargeMinutes",
+  "charge_minutes",
+  "graceMinutes",
+  "grace_minutes",
+  "turnMinutes",
+  "turn_minutes",
+]);
+
 /**
  * Fill {{token}} placeholders in a saved (or inserted) template from the
- * event's payload. Tokens with no matching value render as a friendly
- * em-dash rather than leaking raw braces. Only applies when the template
- * actually contains placeholders — plain-text custom bodies pass through
- * unchanged.
+ * event's payload. Duration tokens always render with their unit —
+ * "45 minutes" — regardless of whether the caller passed a number or a
+ * string, so templates never double the unit and never show a bare figure.
+ * Tokens with no matching value render as a friendly em-dash rather than
+ * leaking raw braces. Only applies when the template actually contains
+ * placeholders — plain-text custom bodies pass through unchanged.
  */
 export function interpolateTemplate(
   text: string,
@@ -24,10 +36,19 @@ export function interpolateTemplate(
 ): string {
   if (!text.includes("{{")) return text;
   return text.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_m, key: string) => {
-    const v = extra[key];
-    if (v === undefined || v === null || v === "") return "—";
-    if (typeof v === "string") return v;
-    if (typeof v === "number" || typeof v === "boolean") return String(v);
+    const raw = extra[key];
+    if (raw === undefined || raw === null || raw === "") return "—";
+    const numeric =
+      typeof raw === "number"
+        ? raw
+        : typeof raw === "string" && /^\d+(\.\d+)?$/.test(raw.trim())
+          ? Number(raw.trim())
+          : NaN;
+    if (DURATION_TOKENS.has(key)) {
+      return Number.isFinite(numeric) ? `${numeric} minutes` : String(raw);
+    }
+    if (typeof raw === "string") return raw;
+    if (typeof raw === "number" || typeof raw === "boolean") return String(raw);
     return "—";
   });
 }
@@ -66,7 +87,19 @@ export function emailShell(title: string, bodyHtml: string): string {
 
 /** Event-specific email subject + body. Returns null to skip email for a type. */
 export function emailTemplate(type: string, title: string, message: string, extra: Record<string, unknown>) {
-  const p = (k: string) => (typeof extra[k] === "string" ? (extra[k] as string) : "");
+  const p = (k: string) => {
+    const v = extra[k];
+    if (v === undefined || v === null || v === "") return "";
+    if (typeof v === "string") return v;
+    if (typeof v === "number" || typeof v === "boolean") return String(v);
+    return "";
+  };
+  /** A duration token as "N minutes" — unit attached exactly once. */
+  const mins = (k: string, fb: number) => {
+    const raw = p(k);
+    const n = /^\d+$/.test(raw.trim()) ? Number(raw) : NaN;
+    return Number.isFinite(n) ? `${n} minutes` : raw || `${fb} minutes`;
+  };
   switch (type) {
     case "welcome":
       return {
@@ -74,7 +107,7 @@ export function emailTemplate(type: string, title: string, message: string, extr
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your account is ready. Here's how charging works:</p>
           <ol style="margin:0 0 12px;padding-left:20px;color:#374151;font-size:14px;line-height:1.8;">
-            <li><b>Book a slot</b> — every driver gets a ${p("chargeMinutes") || "45"}-minute session.</li>
+            <li><b>Book a slot</b> — every driver gets a <span style="white-space:nowrap;">${mins("chargeMinutes", 45)}</span> session.</li>
             <li><b>Arrive &amp; confirm</b> — tap “I've started charging” once plugged in.</li>
             <li><b>Get warned at 10 min left</b> — in-app + email.</li>
             <li><b>Move within 10 minutes</b> of the full-charge alert.</li>
@@ -88,7 +121,7 @@ export function emailTemplate(type: string, title: string, message: string, extr
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your charging session is booked:</p>
           <table style="width:100%;border-collapse:collapse;font-size:14px;color:#374151;">
             <tr><td style="padding:6px 0;color:#6b7280;">When</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("when")}</td></tr>
-            <tr><td style="padding:6px 0;color:#6b7280;">Session length</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("chargeMinutes") || "45"} minutes</td></tr>
+            <tr><td style="padding:6px 0;color:#6b7280;">Session length</td><td style="padding:6px 0;text-align:right;font-weight:600;">${mins("chargeMinutes", 45)}</td></tr>
             <tr><td style="padding:6px 0;color:#6b7280;">Queue position</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("queuePosition") || "—"}</td></tr>
           </table>
           <p style="margin:14px 0 0;color:#6b7280;font-size:13px;">Once you're plugged in, open MTN EV Charging (ECQM) and confirm “I've started charging” to begin your session timer.</p>`,
@@ -98,14 +131,14 @@ export function emailTemplate(type: string, title: string, message: string, extr
         subject: `It's your turn — plug in now`,
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">A bay is ready for you at ${p("station") || "the station"}.</p>
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your EV now</b>, plug in, then confirm “I've started charging” in ECQM to start your ${p("chargeMinutes") || "45"}-minute session.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your EV now</b>, plug in, then confirm “I've started charging” in ECQM to start your ${mins("chargeMinutes", 45)} session.</p>
           <p style="margin:0;color:#6b7280;font-size:13px;">Your session timer only starts after you confirm — but don't linger, other drivers are waiting.</p>`,
       };
     case "charging_started":
       return {
         subject: `Charging started · ${p("station") || "session active"}`,
         body: `
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your ${p("chargeMinutes") || "45"}-minute session at ${p("station") || "the station"} has begun.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your ${mins("chargeMinutes", 45)} session at ${p("station") || "the station"} has begun.</p>
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">We'll email you when <b>10 minutes remain</b> and again when your EV is <b>fully charged</b>.</p>
           <p style="margin:0;color:#6b7280;font-size:13px;">Ends around ${p("endTime")}.</p>`,
       };
@@ -118,10 +151,10 @@ export function emailTemplate(type: string, title: string, message: string, extr
       };
     case "fully_charged":
       return {
-        subject: `⚡ Fully charged — move your EV within ${p("graceMinutes") || "10"} min`,
+        subject: `⚡ Fully charged — move your EV within ${mins("graceMinutes", 10)}`,
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at ${p("station") || "the station"} is <b>fully charged</b>.</p>
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your vehicle within ${p("graceMinutes") || "10"} minutes.</b> After that the bay is reassigned to the next driver and the operator is notified.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your vehicle within ${mins("graceMinutes", 10)}.</b> After that the bay is reassigned to the next driver and the operator is notified.</p>
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Tap “I've moved my EV” in MTN EV Charging once done.</p>`,
       }
     case "admin_escalation":
@@ -141,7 +174,7 @@ export function emailTemplate(type: string, title: string, message: string, extr
       return {
         subject: `🚨 Final reminder — please move your vehicle now`,
         body: `
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at <b>${p("station") || "the station"}</b> finished charging and has now been in the bay for <b>${p("graceMinutes") || "10"} minutes</b> past the move window.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at <b>${p("station") || "the station"}</b> finished charging and has now been in the bay for <b>${mins("graceMinutes", 10)}</b> past the move window.</p>
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>This is the final reminder.</b> If the vehicle is not moved now, the station operator is alerted and the bay is reassigned to the next driver.</p>
           <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Open MTN EV Charging and tap “I've moved my EV” once the bay is clear.</p>`,
       };
@@ -157,7 +190,7 @@ export function emailTemplate(type: string, title: string, message: string, extr
       };
     case "turn_soon":
       return {
-        subject: `⏱ ${p("turnMinutes") || "10"} minutes to your turn`,
+        subject: `⏱ ${mins("turnMinutes", 10)} to your turn`,
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">You're <b>#${p("queuePosition")}</b> in the queue and your turn is expected around <b>${p("estimatedTurn")}</b>.</p>
           <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Please get your EV ready to move into the bay — we'll alert you the moment it frees up.</p>`,

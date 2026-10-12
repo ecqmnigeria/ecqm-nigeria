@@ -59,6 +59,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { dateKeyOffset, fmtCountdown, fmtDateKey, fmtTime, useNow } from "./useDayKey";
+import { InstallBanner } from "@/components/pwa/InstallBanner";
 
 type StationView = {
   _id: string;
@@ -191,7 +192,8 @@ export function AdminDashboard({
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="live" className="mt-4">
+        <TabsContent value="live" className="mt-4 space-y-6">
+          <InstallBanner compact />
           <LiveOps overview={overview} now={now} />
         </TabsContent>
         <TabsContent value="analytics" className="mt-4">
