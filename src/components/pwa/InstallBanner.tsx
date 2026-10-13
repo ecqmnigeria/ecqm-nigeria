@@ -17,6 +17,16 @@ function isAndroid(): boolean {
 }
 const mobile = isAndroid();
 
+/** Runs in an iframe/embed (e.g. the Freebuff preview)? Blockable, so try. */
+function isEmbedded(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true; // cross-origin access failure ⇒ definitely framed
+  }
+}
+
 /**
  * "Install the app" banner — a pure install button, never instructions.
  *
@@ -32,11 +42,18 @@ const mobile = isAndroid();
  * Screen.
  *
  * Hidden when the app already runs standalone or after being dismissed.
+ *
+ * In an embedded preview (iframe, most likely the Freebuff preview env) no
+ * browser can offer the prompt API — there the banner renders a clearly
+ * labelled PREVIEW note saying the install button appears on the live
+ * domain, so the surface's existence stays visible instead of looking
+ * broken.
  */
 export function InstallBanner({ compact = false }: { compact?: boolean }) {
   const [installable, setInstallable] = useState(canInstallDirectly());
   const standalone = isStandalone();
   const ios = isIOSSafari();
+  const embedded = isEmbedded();
   const [dismissed, setDismissed] = useState(() => {
     try {
       const until = Number(localStorage.getItem("ecqm-install-dismissed") ?? 0);
@@ -50,8 +67,9 @@ export function InstallBanner({ compact = false }: { compact?: boolean }) {
 
   if (standalone || dismissed) return null;
   // The Chromium install button only exists where a tap can install; the
-  // iOS informational banner shows on iOS regardless of captured prompts.
-  if (!installable && !ios) return null;
+  // iOS informational banner shows on iOS regardless of captured prompts;
+  // in an embed the PREVIEW note keeps the surface visible.
+  if (!installable && !ios && !embedded) return null;
 
   const dismiss = () => {
     setDismissed(true);
@@ -91,6 +109,34 @@ export function InstallBanner({ compact = false }: { compact?: boolean }) {
       <X className="size-4" />
     </button>
   );
+
+  // Embedded preview: no browser can offer the prompt API inside an iframe.
+  // Render a clearly labelled PREVIEW note so the surface's existence stays
+  // visible instead of looking broken. Dismissible like the others.
+  if (embedded && !installable && !ios) {
+    return (
+      <Card className="border-dashed border-border/60 bg-muted/30">
+        <CardContent
+          className={compact ? "flex items-start gap-3 p-3" : "flex items-start gap-4 p-4"}
+        >
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted">
+            <Monitor className="size-5 text-foreground/60" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-foreground/80">
+              Install banner — preview only
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              On your live domain this banner shows an <b>Install app</b> button
+              that opens Chrome/Edge's native install dialog. Native install
+              prompts are only offered outside embedded previews.
+            </p>
+          </div>
+          {onClose}
+        </CardContent>
+      </Card>
+    );
+  }
 
   // iOS: no programmatic install API exists — show an explicitly
   // INFORMATIONAL banner (no install button, nothing that pretends to
