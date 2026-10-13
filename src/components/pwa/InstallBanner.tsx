@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { Download, Monitor, Smartphone, X } from "lucide-react";
+import { Download, Monitor, Share2, Smartphone, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   canInstallDirectly,
+  isIOSSafari,
   isStandalone,
   onInstallAvailability,
   promptInstall,
@@ -24,16 +25,18 @@ const mobile = isAndroid();
  * and desktop, including the experimental Web Install API). When tapped it
  * opens the real install dialog — no instructions, no fallback dialog.
  *
- * On browsers without a programmatic install API (iOS Safari, Firefox, and
- * embedded preview contexts) the banner is hidden: there is nothing a web
- * app can install by itself there, so showing an "Install" button would be
- * dishonest and an instruction chip is deliberately out of scope.
+ * On browsers without a programmatic install API — iOS Safari (no Apple
+ * install API), Firefox — the Chromium install button is hidden. iOS Safari
+ * instead gets a clearly INFORMATIONAL banner (no button, nothing that
+ * pretends to install) pointing at Apple's only path: Share → Add to Home
+ * Screen.
  *
  * Hidden when the app already runs standalone or after being dismissed.
  */
 export function InstallBanner({ compact = false }: { compact?: boolean }) {
   const [installable, setInstallable] = useState(canInstallDirectly());
   const standalone = isStandalone();
+  const ios = isIOSSafari();
   const [dismissed, setDismissed] = useState(() => {
     try {
       const until = Number(localStorage.getItem("ecqm-install-dismissed") ?? 0);
@@ -45,7 +48,10 @@ export function InstallBanner({ compact = false }: { compact?: boolean }) {
 
   useEffect(() => onInstallAvailability(setInstallable), []);
 
-  if (standalone || dismissed || !installable) return null;
+  if (standalone || dismissed) return null;
+  // The Chromium install button only exists where a tap can install; the
+  // iOS informational banner shows on iOS regardless of captured prompts.
+  if (!installable && !ios) return null;
 
   const dismiss = () => {
     setDismissed(true);
@@ -75,6 +81,43 @@ export function InstallBanner({ compact = false }: { compact?: boolean }) {
     // updates via onInstallAvailability when/if Chrome fires it.
   };
 
+  const onClose = (
+    <button
+      type="button"
+      onClick={dismiss}
+      aria-label="Dismiss install banner"
+      className="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+    >
+      <X className="size-4" />
+    </button>
+  );
+
+  // iOS: no programmatic install API exists — show an explicitly
+  // INFORMATIONAL banner (no install button, nothing that pretends to
+  // install) with the one Share-menu path Apple provides.
+  if (ios) {
+    return (
+      <Card className="border-border/60 bg-muted/30">
+        <CardContent
+          className={compact ? "flex items-start gap-3 p-3" : "flex items-start gap-4 p-4"}
+        >
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted">
+            <Smartphone className="size-5 text-foreground/70" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">Want MTN ECQM as an iPhone app?</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              In Safari, tap <Share2 className="inline size-3" /> <b>Share</b>
+              → <b>Add to Home Screen</b>. It then opens full-screen and can
+              send you notifications.
+            </p>
+          </div>
+          {onClose}
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <Card className="border-primary/30 bg-primary/5">
       <CardContent
@@ -101,14 +144,7 @@ export function InstallBanner({ compact = false }: { compact?: boolean }) {
             Install app
           </Button>
         </div>
-        <button
-          type="button"
-          onClick={dismiss}
-          aria-label="Dismiss install banner"
-          className="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground cursor-pointer"
-        >
-          <X className="size-4" />
-        </button>
+        {onClose}
       </CardContent>
     </Card>
   );

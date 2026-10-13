@@ -41,6 +41,20 @@ export function isStandalone(): boolean {
   );
 }
 
+/**
+ * Is this iOS/iPadOS Safari (or another iOS browser without an install
+ * API)? Used to show the iOS informational banner — never an install
+ * button, since no programmatic install exists on iOS.
+ */
+export function isIOSSafari(): boolean {
+  if (typeof window === "undefined") return false;
+  const ua = window.navigator.userAgent;
+  const iOS =
+    /iPad|iPhone|iPod/.test(ua) ||
+    (/Macintosh/.test(ua) && "ontouchend" in document);
+  return iOS && !isStandalone();
+}
+
 /** Chromium Android/desktop; also Samsung Internet. iOS/Firefox: never. */
 export function canPromptInstall(): boolean {
   return deferredPrompt !== null;

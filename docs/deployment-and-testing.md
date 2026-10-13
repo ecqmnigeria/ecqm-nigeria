@@ -131,8 +131,8 @@ work fully on the live (non-embedded) domain.
 | A3 | Code expired | Request a code, wait 15+ minutes, then use it | Rejected with a clear message; requesting a fresh code works. |
 | A4 | Session stays | Sign in, close the browser, open it again | You're still signed in and land on the dashboard. Sign out returns you to the landing page. |
 | A5 | Profile | Open Profile tab, add name, vehicle reg, phone, and enable notifications | Saved without error; your name shows in the header/welcome area. |
-| A6 | Install the app | On the dashboard, tap the **Install app** button in the banner | Android/desktop Chrome: the browser's real install dialog opens → after installing, the app opens on its own from your home screen/desktop, full-screen, no browser bar. iPhone/other browsers: a short popup shows 2–3 taps (Share → Add to Home Screen etc.); following them adds the app. |
-| A7 | Banner disappears | After installing, open the installed home-screen app | No install banner (it's already an app). Dismissing the banner (X) keeps it hidden for 7 days. |
+| A6 | Install the app | On Android/desktop Chrome, tap the **Install app** button in the banner; on iPhone, open the site in Safari and tap **Share → Add to Home Screen** | Android/desktop Chrome: the browser's real install dialog opens → after installing, the app opens on its own from your home screen/desktop, full-screen, no browser bar. The button is hidden outside those browsers — iOS instead shows a small info banner with the Share steps (no fake install button). Following them adds the app. |
+| A7 | Banner disappears | After installing, open the installed home-screen app | No install banner and no info banner — the app already runs on its own. Dismissing the banner (X) keeps it hidden for 7 days. |
 | A8 | Welcome email content | Open the welcome email | Show/subject correct, buttons open the app, **all values filled in** (no "-"). |
 
 ### Section B · Booking a session
