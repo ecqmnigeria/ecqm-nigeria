@@ -1,54 +1,39 @@
 import { useEffect, useState } from "react";
-import {
-  Download,
-  MoreVertical,
-  Monitor,
-  Share2,
-  Smartphone,
-  X,
-} from "lucide-react";
+import { Download, Monitor, Smartphone, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  canPromptInstall,
-  isIOSSafari,
+  canInstallDirectly,
   isStandalone,
   onInstallAvailability,
   promptInstall,
 } from "@/lib/pwaInstall";
 
-/** Android UA (Chrome, Samsung Internet, Firefox, Edge — all A2HS-capable). */
+/** Mobile Chromium (Chrome, Samsung Internet) — WebAPK-style install. */
 function isAndroid(): boolean {
   return typeof navigator !== "undefined" && /Android/.test(navigator.userAgent);
 }
+const mobile = isAndroid();
 
 /**
- * "Install the app" banner with a real install button for every platform.
+ * "Install the app" banner — a pure install button, never instructions.
  *
- * The button is always an actionable install CTA — never a passive hint:
- *  - Chrome/Edge with the prompt captured → opens the native install dialog
- *    (one tap, no instructions needed);
- *  - every other platform (iOS Safari, Firefox, Samsung Internet, desktop
- *    Safari, in-app browsers) → opens a compact step-by-step dialog whose
- *    2–3 taps complete the install natively.
+ * It renders ONLY on browsers where a tap can genuinely trigger the native
+ * install dialog (Chromium-based: Chrome, Edge, Samsung Internet on Android
+ * and desktop, including the experimental Web Install API). When tapped it
+ * opens the real install dialog — no instructions, no fallback dialog.
  *
- * Hidden when the app already runs standalone (installed) or after being
- * dismissed (remembered 7 days).
+ * On browsers without a programmatic install API (iOS Safari, Firefox, and
+ * embedded preview contexts) the banner is hidden: there is nothing a web
+ * app can install by itself there, so showing an "Install" button would be
+ * dishonest and an instruction chip is deliberately out of scope.
+ *
+ * Hidden when the app already runs standalone or after being dismissed.
  */
 export function InstallBanner({ compact = false }: { compact?: boolean }) {
-  const [installable, setInstallable] = useState(canPromptInstall());
-  const [showSteps, setShowSteps] = useState(false);
+  const [installable, setInstallable] = useState(canInstallDirectly());
   const standalone = isStandalone();
-  const ios = isIOSSafari();
-  const android = isAndroid();
   const [dismissed, setDismissed] = useState(() => {
     try {
       const until = Number(localStorage.getItem("ecqm-install-dismissed") ?? 0);
@@ -60,7 +45,7 @@ export function InstallBanner({ compact = false }: { compact?: boolean }) {
 
   useEffect(() => onInstallAvailability(setInstallable), []);
 
-  if (standalone || dismissed) return null;
+  if (standalone || dismissed || !installable) return null;
 
   const dismiss = () => {
     setDismissed(true);
@@ -74,140 +59,57 @@ export function InstallBanner({ compact = false }: { compact?: boolean }) {
     }
   };
 
-  /** Every tap on "Install app" proceeds as far as the platform allows. */
+  /** Tap = real native install dialog. Nothing else. */
   const handleInstall = async () => {
     const result = await promptInstall();
     if (result === "accepted") {
       toast.success("Installing MTN ECQM — check your home screen.");
-    } else if (result === "dismissed") {
       dismiss();
-    } else {
-      // Native prompt unavailable here (iOS, other browsers, embeds) —
-      // walk the user through the few taps that finish the install.
-      setShowSteps(true);
+    } else if (result === "dismissed") {
+      // User cancelled the native dialog — stop showing the banner (the
+      // browser will re-fire the prompt event on a future visit if it
+      // still considers the app installable).
+      dismiss();
     }
+    // "unavailable": event not captured yet — nothing to do; React state
+    // updates via onInstallAvailability when/if Chrome fires it.
   };
 
-  const platformCopy = ios
-    ? {
-        title: "Install MTN ECQM on your iPhone",
-        body: "Add it to your home screen for one-tap access and notifications.",
-      }
-    : android
-      ? {
-          title: "Install MTN ECQM as an app",
-          body: "Add it to your home screen for one-tap access and notifications.",
-        }
-      : {
-          title: "Install MTN ECQM on this computer",
-          body: "Runs in its own window from your taskbar or dock — just like a desktop app.",
-        };
-
-  const stepIntro = ios
-    ? "iOS doesn't allow apps to open the install dialog themselves — finish with these taps:"
-    : android
-      ? "Finish the install from your browser's menu — it takes three taps:"
-      : "Install from the browser toolbar — it takes three clicks:";
-
-  const steps = ios
-    ? [
-        "Tap the Share button (square with an arrow) at the bottom of Safari.",
-        "Scroll and tap “Add to Home Screen”.",
-        "Tap Add — MTN ECQM now opens like a native app.",
-      ]
-    : android
-      ? [
-          "Open your browser's menu (⋮ at the top right).",
-          "Tap “Add to Home screen” or “Install app”.",
-          "Tap Install — MTN ECQM is added to your home screen.",
-        ]
-      : [
-          "Look for the install icon in the address bar — a screen with a down-arrow, just right of the URL. If you don't see it, open your browser's menu instead.",
-          "Click “Install MTN ECQM”.",
-          "Click Install — it runs in its own window from your taskbar or dock.",
-        ];
-
   return (
-    <>
-      <Card className="border-primary/30 bg-primary/5">
-        <CardContent
-          className={compact ? "flex items-start gap-3 p-3" : "flex items-start gap-4 p-4"}
-        >
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15">
-            {ios || android ? (
-              <Smartphone className="size-5 text-primary" />
-            ) : (
-              <Monitor className="size-5 text-primary" />
-            )}
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">{platformCopy.title}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">{platformCopy.body}</p>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Button size="sm" className="glow-lime-sm gap-2" onClick={handleInstall}>
-                <Download className="size-3.5" />
-                Install app
-              </Button>
-              {!installable && (
-                <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                  {ios ? (
-                    <Share2 className="size-3.5" />
-                  ) : android ? (
-                    <MoreVertical className="size-3.5" />
-                  ) : null}
-                  {ios
-                    ? "finish with Share → Add to Home Screen"
-                    : android
-                      ? "finish via the browser menu"
-                      : "finish via the address-bar install icon"}
-                </span>
-              )}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={dismiss}
-            aria-label="Dismiss install banner"
-            className="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground cursor-pointer"
-          >
-            <X className="size-4" />
-          </button>
-        </CardContent>
-      </Card>
-
-      {/* Platform-guided install dialog: the "button path" for platforms
-          without a programmatic install prompt. */}
-      <Dialog open={showSteps} onOpenChange={setShowSteps}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              {ios || android ? (
-                <Smartphone className="size-4 text-primary" />
-              ) : (
-                <Download className="size-4 text-primary" />
-              )}
-              Two more taps to install
-            </DialogTitle>
-            <DialogDescription>{stepIntro}</DialogDescription>
-          </DialogHeader>
-          <ol className="space-y-2.5 text-sm">
-            {steps.map((s, i) => (
-              <li key={i} className="flex items-start gap-2.5">
-                <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">
-                  {i + 1}
-                </span>
-                <span className="text-muted-foreground">{s}</span>
-              </li>
-            ))}
-          </ol>
-          {ios && (
-            <p className="text-xs text-muted-foreground">
-              Tip: once added, launch MTN ECQM from your home screen — it runs
-              full-screen and can send push notifications.
-            </p>
+    <Card className="border-primary/30 bg-primary/5">
+      <CardContent
+        className={compact ? "flex items-start gap-3 p-3" : "flex items-start gap-4 p-4"}
+      >
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15">
+          {mobile ? (
+            <Smartphone className="size-5 text-primary" />
+          ) : (
+            <Monitor className="size-5 text-primary" />
           )}
-        </DialogContent>
-      </Dialog>
-    </>
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold">Get the MTN ECQM app</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            One tap to install — full-screen app with push notifications.
+          </p>
+          <Button
+            size="sm"
+            className="glow-lime-sm mt-3 gap-2"
+            onClick={handleInstall}
+          >
+            <Download className="size-3.5" />
+            Install app
+          </Button>
+        </div>
+        <button
+          type="button"
+          onClick={dismiss}
+          aria-label="Dismiss install banner"
+          className="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+        >
+          <X className="size-4" />
+        </button>
+      </CardContent>
+    </Card>
   );
 }

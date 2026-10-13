@@ -1,11 +1,14 @@
 /**
  * PWA install support for MTN ECQM.
  *
- * - Android/desktop Chrome shows the native install prompt via
- *   `beforeinstallprompt`; we capture it so a button can trigger it.
- * - iOS Safari never fires that event — users must use Share →
- *   "Add to Home Screen", so we surface step-by-step instructions instead.
- * - If the app is already running standalone, UI is hidden entirely.
+ * - Android/desktop Chrome & Edge (and Samsung Internet) show the native
+ *   install prompt via `beforeinstallprompt`; we capture it so a button can
+ *   trigger it. Chromium 143+ also exposes the experimental Web Install API
+ *   (`navigator.install()`), which installs directly without a captured
+ *   event; we try it opportunistically.
+ * - iOS Safari and Firefox have NO programmatic install API (researched,
+ *   current as of 2026) — the install CTA simply is not shown there.
+ * - If the app is already running standalone, install UI is not relevant.
  */
 
 interface DeferredPromptEvent extends Event {
@@ -38,18 +41,23 @@ export function isStandalone(): boolean {
   );
 }
 
-/** iOS (Safari) has no programmatic install — show A2HS instructions. */
-export function isIOSSafari(): boolean {
-  if (typeof window === "undefined") return false;
-  const ua = window.navigator.userAgent;
-  const iOS = /iPad|iPhone|iPod/.test(ua) ||
-    (/Macintosh/.test(ua) && "ontouchend" in document);
-  return iOS && !isStandalone();
-}
-
-/** Chrome/Edge desktop or Android: the native prompt can be triggered. */
+/** Chromium Android/desktop; also Samsung Internet. iOS/Firefox: never. */
 export function canPromptInstall(): boolean {
   return deferredPrompt !== null;
+}
+
+/** Does this browser support the direct Web Install API (origin trial)? */
+export function hasWebInstall(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    typeof (window.navigator as Navigator & { install?: unknown }).install ===
+    "function"
+  );
+}
+
+/** Can this browser be made to install directly from a button tap? */
+export function canInstallDirectly(): boolean {
+  return canPromptInstall() || hasWebInstall();
 }
 
 export function onInstallAvailability(fn: (available: boolean) => void): () => void {
@@ -58,21 +66,27 @@ export function onInstallAvailability(fn: (available: boolean) => void): () => v
 }
 
 /**
- * Trigger the native install dialog. Returns "accepted" | "dismissed" |
- * "unavailable" (event not captured — e.g. iOS, already installed, or
- * opened inside an embed that suppresses the prompt).
+ * Trigger the install directly — either the captured native dialog or the
+ * Web Install API. Returns "accepted" | "dismissed" | "unavailable".
+ * (iOS Safari / Firefox: "unavailable" — no install API exists.)
  */
 export async function promptInstall(): Promise<
   "accepted" | "dismissed" | "unavailable"
 > {
-  if (!deferredPrompt) return "unavailable";
-  await deferredPrompt.prompt();
-  const choice = await deferredPrompt.userChoice;
-  deferredPrompt = null;
-  return choice.outcome === "accepted" ? "accepted" : "dismissed";
-}
-
-/** Short, platform-specific guidance string for iOS users. */
-export function iosInstallHint(): string {
-  return "Tap the Share button, then choose \"Add to Home Screen\" to install MTN ECQM as an app.";
+  if (deferredPrompt) {
+    await deferredPrompt.prompt();
+    const choice = await deferredPrompt.userChoice;
+    deferredPrompt = null;
+    return choice.outcome === "accepted" ? "accepted" : "dismissed";
+  }
+  const nav = window.navigator as Navigator & { install?: () => Promise<void> };
+  if (typeof nav.install === "function") {
+    try {
+      await nav.install();
+      return "accepted";
+    } catch {
+      return "unavailable";
+    }
+  }
+  return "unavailable";
 }
