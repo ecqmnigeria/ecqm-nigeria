@@ -23,7 +23,7 @@ domain.
 | 5 | Correct files at root | The host must serve `sw.js` and `manifest.webmanifest` **from the site root scope** (they're shipped in `dist/`). Wrong scope breaks install + push. |
 | 6 | PWA icons | Chrome's install criteria: manifest with `name`/`short_name`, **192×192 and 512×512** icons, `start_url`, standalone `display`. Current manifest ships an SVG sized `any` — add real 192/512 PNG exports for maximum install-prompt compatibility. |
 | 7 | Convex allowlist (only if needed) | The normal Convex client works from any origin without CORS config. Only endpoints exposed as **HTTP actions** (`src/http.ts`) need `allowedOrigins`/CORS handling if called cross-origin. |
-| 8 | Backend env vars (unchanged) | `APP_URL` must be set to the **new production URL** (used in email CTA links), plus `EVENT_FROM` / `EVENT_FROM_NAME` for the branded sender. Verify the sender domain for the email gateway (see Part 2 §Email).
+| 8 | Backend env vars (unchanged) | `APP_URL` must be set to the **new production URL** (used in email CTA links), plus `EVENT_FROM` / `EVENT_FROM_NAME` for the branded sender. Verify the sender domain for the email gateway (see Part 2 §Email). |
 
 ### Steps (apex + www)
 
@@ -102,122 +102,99 @@ limitations, per the upstream guide:
 
 ---
 
-## Part 3 — Functional test plan
+## Part 3 — End-user test plan
 
-Conventions: **P0** = blocking; **P1** = important; **C** = acceptance criteria
-(automatable). Tests marked ⚡ are reactive-time (need two sessions/browsers
-open simultaneously).
+**How to use this plan:** test in the order below — it follows a real
+driver's journey from creating an account to the last feature. Each test
+lists **what to do** and **what you should see**. Write each expected result
+down (or screenshot it) and tick the box only when everything matches.
 
-### F1 · Authentication & identity
+**Before you start**
 
-**Req:** Sign-in via email OTP (branded email), anonymous guest mode,
-session persistence, per-role routing.
+- Two test inboxes you can open (e.g. `driver1@…`, `driver2@…`).
+- A phone (Android or iPhone) **and** a laptop.
+- The deployed domain open on both. For "two users" tests, open the app in
+  each browser/device and stay signed in on both.
+- Admin account: sign out, then sign in with the designated admin email.
 
-| ID | Scenario | Acceptance criteria | Pri | Type |
-|----|----------|--------------------|-----|------|
-| F1.1 | Request OTP | Email arrives within ~15 s from branded sender; code expires in 15 min; wrong code → clear error, retry works; unused code can't be reused after expiry. | P0 | C |
-| F1.2 | Branded channel fails | When n8n + gateway are both down, platform OTP mail still delivers and sign-in completes. | P0 | C |
-| F1.3 | Guest mode | Anonymous sign-in reaches Charge tab; profile completion still required before booking; guest can be upgraded later. | P1 | C |
-| F1.4 | Session | Reload keeps signed-in state; sign-out returns to landing; `/dashboard` unauthenticated → `/auth?returnTo=/dashboard` and sign-in returns to `/dashboard` (not landing). | P0 | C |
-| F1.5 | Role | First non-anonymous user claims admin; subsequent users are members; admin sees Live ops default, member sees Charge default. | P0 | C |
+**Note:** push notifications and the automatic "Install app" dialog only
+work fully on the live (non-embedded) domain.
 
-### F2 · Booking & slot grid
+---
 
-**Req:** Weekday-only grid built from admin settings (open/close hours,
-slot duration); grid reflects bookings in real time; full windows queue.
+### Section A · Getting started
 
-| ID | Scenario | Acceptance criteria | Pri | Type |
-|----|----------|--------------------|-----|------|
-| F2.1 | Grid correctness | Slots generated from opening/closing/duration; weekend dates show empty grid and reject booking; >14 days ahead rejected. | P0 | C |
-| F2.2 | ⚡ Real-time availability | **Given** user A books 9:00 (ending 9:20 for 20-min setting), **when** user B (other session) has the grid open, **then** the 9:00 window disappears/turns full within ~2 s without refresh — and remains unavailable for the complete session duration, including after "completed" until the EV is moved (releasedAt) or the session expires. | P0 | C |
-| F2.3 | Bay reuse ≠ window reuse | With 1 bay: A booked 9:00–9:20; A starts charging at 9:10 and runs 45 min; the 10:00 window must NOT open for booking the same bay while A is charging (no ghost bookings). | P0 | C |
-| F2.4 | Full window → queue | When all bays for a window are claimed, booking lands in the queue with correct position, not a rejection. | P0 | C |
-| F2.5 | Queue cap | Joining beyond `maxQueueSize` errors with clear message. | P1 | C |
-| F2.6 | One booking/day | Second active booking for same day rejected with instructive message; cancel frees the slot for rebooking. | P1 | C |
-| F2.7 | Stale slot guard | Slot whose start passed while page open: server refuses ("already passed") even if UI showed it. | P1 | C |
-| F2.8 | Maintenance | All bays in maintenance → bookings paused with clear message; grid shows maintenance state. | P1 | C |
+| # | Test | What to do | Expected result |
+|---|------|------------|-----------------|
+| A1 | Create an account | Enter your email → request a sign-in code → check your inbox → type the code in the app | Code email arrives within ~15 s from "MTN EV Charging". Code opens the dashboard. A "Welcome Aboard" email is also in the inbox. |
+| A2 | Wrong code | Enter the last 6 digits of your phone number by mistake | The app says the code is wrong — no crash; you can request a new code and sign in. |
+| A3 | Code expired | Request a code, wait 15+ minutes, then use it | Rejected with a clear message; requesting a fresh code works. |
+| A4 | Session stays | Sign in, close the browser, open it again | You're still signed in and land on the dashboard. Sign out returns you to the landing page. |
+| A5 | Profile | Open Profile tab, add name, vehicle reg, phone, and enable notifications | Saved without error; your name shows in the header/welcome area. |
+| A6 | Install the app | On the dashboard, tap the **Install app** button in the banner | Android/desktop Chrome: the browser's real install dialog opens → after installing, the app opens on its own from your home screen/desktop, full-screen, no browser bar. iPhone/other browsers: a short popup shows 2–3 taps (Share → Add to Home Screen etc.); following them adds the app. |
+| A7 | Banner disappears | After installing, open the installed home-screen app | No install banner (it's already an app). Dismissing the banner (X) keeps it hidden for 7 days. |
+| A8 | Welcome email content | Open the welcome email | Show/subject correct, buttons open the app, **all values filled in** (no "-"). |
 
-### F3 · Queue lifecycle
+### Section B · Booking a session
 
-| ID | Scenario | Acceptance criteria | Pri | Type |
-|----|----------|--------------------|-----|------|
-| F3.1 | FIFO order | Positions are 1..N in join order; leaving (cancel/no-show) compacts positions and notifies affected members of their new position. | P0 | C |
-| F3.2 | Promotion | Bay freed (EV moved, admin clear, cancel) → next queued driver promoted, bay marked occupied, `your_turn` sent. | P0 | C |
-| F3.3 | Re-numbering consistency | Stored `queuePosition` equals computed order shown in admin panel after every mutation (cancel, promote, prioritize). | P0 | C |
-| F3.4 | Prioritize | Admin moves #3 to front → positions re-fuse to 1..N; #3's own notifications reflect position 1. | P1 | C |
+| # | Test | What to do | Expected result |
+|---|------|------------|-----------------|
+| B1 | Slot grid | Open Charge tab | Grid of bookable times built from admin hours/duration. Weekends show no slots (station closed Monday–Friday). |
+| B2 | Book a slot | Pick an open window and book | Confirmed on the screen; "Booking confirmed" email within seconds showing the right time, right session length ("45 minutes" per admin setting) and no "-". |
+| B3 | Taken slot gone | **Two users:** user A books 9:00. User B (other browser) has the grid open | Within ~2 s the 9:00 window disappears from B's screen without refreshing — and stays gone for the whole session, even after A's charge shows complete, until A's EV is moved. |
+| B4 | One booking per day | Book a second slot the same day | Refused with a clear message. Cancel your first booking — then booking works again. |
+| B5 | Slot already past | Wait until a slot's start time passes while the grid is open | Past times no longer bookable; if you tap one anyway the server refuses. |
+| B6 | Queue when full | Book when all slot windows you can still take are claimed (or tap "Join queue") | You are placed in the queue with a position (e.g. "#2"), get a queue-update email, and the position matches the admin's queue list. |
 
-### F4 · Charging session lifecycle
+### Section C · Charging session (the lifecycle)
 
-| ID | Scenario | Acceptance criteria | Pri | Type |
-|----|----------|--------------------|-----|------|
-| F4.1 | Start | "I've started charging" required before timer; claims bay (`currentBookingId` set); session end = start + admin slot duration. | P0 | C |
-| F4.2 | ⚡ 10-min warning | At configured duration − 10 min, `almost_done` push+email fires once. | P0 | C |
-| F4.3 | Fully charged | Marking charged completes session, stamps grace deadline (settings grace), notifies driver with correct grace minutes. | P0 | C |
-| F4.4 | ⚡ Grace expiry | No "EV moved" within grace → driver_escalation at grace end, then admin_escalation (superseded if driver moved in between — the escalated release must still send admin alert). | P0 | C |
-| F4.5 | No-show reclaim | Promoted driver not confirmed within no-show window → bay reclaimed, booking no_show, next promoted. | P1 | C |
-| F4.6 | Move-EV idempotency | Confirming move twice → second call no-ops ("already"); only one `your_turn` per promotion. | P1 | C |
-| F4.7 | Session length from settings | All copy/emails show "N minutes" matching current admin setting (20 → "20 minutes"; change to 45 mid-day affects subsequent sessions and their emails). | P0 | C |
+| # | Test | What to do | Expected result |
+|---|------|------------|-----------------|
+| C1 | Start a session (driver) | When it's your turn / on your slot: arrive at the bay, plug in, tap **"I've started charging"** | A session starts: timer, bay shows occupied, greeting email with correct "Ends around" time. |
+| C2 | 10-minute warning | Stay charging until 10 minutes remain | A warning arrives (push + email): "10 minutes left". It fires once, no backup. |
+| C3 | Fully charged | Let the session run out (admin's configured slot length) | "Fully charged" email arrives immediately, says "Your EV is fully charged", and shows "Fully charged at" with a real time (not "-"), "Move within 10 minutes" and the correct bay. |
+| C4 | Move EV | Physically "confirm" by tapping **"I've moved my EV"** | The pickup item disappears; bay frees up; your slot grid unlocks. Tapping it twice does nothing bad. |
+| C5 | Your turn (queued driver, **two users**) | Leave the queue while driver A charges | When A's EV is moved, driver B gets "It's your turn" (push + email) with the correct bay and session length. B can now start charging. |
+| C6 | No-show | Get told "your turn" but don't tap "I've started charging" for 15 minutes | Your bay is given back, your booking shows as missed, and the next driver is promoted automatically. |
+| C7 | Overstay | Get fully charged and don't move the EV | After ~10 minutes grace: driver's final warning email. After another 10: admins get the escalation email including driver/vehicle/registration details; queue advances. |
 
-### F5 · Notifications & templates
+### Section D · Cancellation & edge behaviour
 
-| ID | Scenario | Acceptance criteria | Pri | Type |
-|----|----------|--------------------|-----|------|
-| F5.1 | Channel order | Every event: n8n first; on n8n failure/unconfigured/inactive → branded built-in (or custom) email. Exactly **one email per event.** | P0 | C |
-| F5.2 | Template selection | Custom template used **only for its own type** when "Use custom template" is ON; other types keep built-in; toggle OFF → built-in again byte-for-byte behavior. | P0 | C |
-| F5.3 | Interpolation | Booked template tokens always render live values: `{{when}}` → "Mon 13 Oct, 9:00 AM" style; `{{station}}` → real bay name (booking-derived fallback); durations → "20 minutes"/"45 minutes" per current setting; missing-only tokens render "—" not raw braces. | P0 | C |
-| F5.4 | Full-HTML templates | Inserted branded doc sent as-is (no double shell-wrap); partial HTML still wrapped once. | P0 | C |
-| F5.5 | Contrast/rendering | Hero band text black-on-yellow; layout OK in Gmail/Outoak/iOS Mail at 375px; CTA deep-links to `/dashboard?tab=…` on `APP_URL`. | P1 | Manual visual |
-| F5.6 | Push delivery | `subscribePush` → push arrives on subsequent events; expired subscription (404/410) removed and next push skipped without error loop. | P1 | C |
-| F5.7 | Delivery audit | Admin "Recent deliveries" shows per-channel status incl. `to:` + messageId for email; failures show provider error verbatim. | P1 | C |
-| F5.8 | n8n health | Health check pings 12 paths; 404 = inactive flagged distinctly; circuit breaker skips a dead host for 60 s and email fallback still fires. | P1 | C |
-| F5.9 | Auth OTP mail not gated by notification prefs | OTP mail always arrives regardless of per-user notification settings. | P0 | C |
+| # | Test | What to do | Expected result |
+|---|------|------------|-----------------|
+| D1 | Cancel before charging | Book, then cancel | Booking shows Cancelled; the slot returns to the grid for others; email says which booking was cancelled. |
+| D2 | Admin cancels you | Have the admin cancel your booking | You're notified it was cancelled **by the operator**; slot is freed. |
+| D3 | Day rollover | Leave a queue entry or unstarted booking to the next day | It's cancelled by the system (no email needed after the fact); you can rebook the next day. |
 
-### F6 · PWA install (Android · iOS · desktop)
+### Section E · For the station operator (admin)
 
-| ID | Scenario | Acceptance criteria | Pri | Type |
-|----|----------|--------------------|-----|------|
-| F6.1 | Manifest valid | `/manifest.webmanifest` served at root; `name`, `short_name`, `start_url`, standalone display, `id`/`scope` correct; maskable icon present. | P0 | C (lighthouse PWA) |
-| F6.2 | Service worker | `/sw.js` registered on first load (DevTools → Application); push handler functional; no broken cache. | P0 | C |
-| F6.3 | ⚡ Android install | Chrome on https domain: install chip appears after engagement (≥30 s + interaction); banner "Install app" opens **native** dialog; accepting adds standalone app. | P0 | Manual device |
-| F6.4 | iOS | Safari: banner shows Share → A2HS guidance; after install, standalone launch + status bar styling. | P0 | Manual device |
-| F6.5 | Desktop | Chrome/Edge → address-bar install works; Safari/Firefox show the address-bar guidance chip (not an empty banner). | P1 | Manual |
-| F6.6 | State machine | Hidden when already running standalone; X-dismiss remembered 7 days; platform copy renders correct variant (phone vs monitor icon). | P1 | Manual |
-| F6.7 | HTTPS origin rule | All of the above must run on the **production origin** — in an iframe preview the native prompt is intentionally unavailable (manual chip shown instead). | P0 | Known limitation |
+| # | Test | What to do | Expected result |
+|---|------|------------|-----------------|
+| E1 | Live ops overview | Open **Live ops** | Stat values (active sessions, in queue, completed, escalations) match what the driver accounts are actually doing. |
+| E2 | **Slots used / left today** | Look at the "Slots today · right now" card while drivers book | "Slots used" grows and "slots left" falls in real time as each booking happens; "full windows" and "waiting in queue" match reality; the progress bar fills; when everything for today is done, "no bookable windows left today". |
+| E3 | Bay control | Force-start a stuck session, clear a bay, prioritise a queued driver | Each action moves the state and the notifications/drivers follow correctly. |
+| E4 | Notifications control | In Settings → templates: edit a template, add a token like {{station}}, save, trigger one event | Email is delivered safely wrapping it uses the custom template with REAL values (bay name, "45 minutes", date) — no raw {{tokens}}, no double-shell, no "-". |
+| E5 | Delivery report | Check "Recent deliveries" in the Notifications panel | Each event lists channel outcomes (e-mail sent + who got it; push; skipped) so you can see exactly why a message did or didn't land. |
+| E6 | Settings change | Change slot duration (e.g. 20 → 45 min) | New grid rebuilds; new confirmation mails say "45 minutes"; existing charging sessions keep their own end time. |
 
-### F7 · Admin station control
+### Section F · Smoke pass after every update (5–10 min)
 
-| ID | Scenario | Acceptance criteria | Pri | Type |
-|----|----------|--------------------|-----|------|
-| F7.1 | Live ops accuracy | Bay cards reflect status/occupant/timers identically to driver dashboards; stat cards correct after each lifecycle event. | P0 | ⚡ two-session |
-| F7.2 | Force actions | Force-start, prioritize, cancel, clear bay each produce the correct follow-on notifications and queue movement. | P0 | C |
-| F7.3 | Settings edits | Hours change re-generates slot grid; duration change both updates grid, future emails' "N minutes", and validation (`10–240` bounds). | P0 | C |
-| F7.4 | Users ops | Delete → trash (30-day restore countdown shown) → purge after retention; restore re-enables. | P1 | C |
-| F7.5 | Analytics | Counts/histogram match manual spot-checks for the window; avg charging time uses started→completed. | P2 | Manual |
+1. Sign in (driver) → book the first available slot.
+2. On the other device confirm the slot is gone.
+3. Start charging → verify the 4 lifecycle events for that driver (turn /
+   started / 10-min warning / fully charged, if applicable) all arrive.
+4. Move EV → next queued driver gets "Your turn".
+5. Admin checks: Live ops stats + "Slots today" card reflect the above.
+6. Install banner: "Install app" opens the native dialog on Android Chrome.
+7. Emails render in the inbox (both in light and dark mail apps) with all
+   values filled and no "-".
 
-### F8 · Smoke / regression pack (run on every deploy)
+### Known limitations (by design)
 
-1. Sign in (OTP) as driver → complete profile → book earliest available slot.
-2. Second browser: confirm that slot is gone.
-3. Start charging; fast-forward/verify 10-min warning fires.
-4. Move EV → next queued driver promoted → verify emails in test inbox.
-5. Admin cancels a booking → user notified; slot reappears.
-6. Close n8n webhook (or unset env var) → trigger one event → built-in email
-   still lands; delivery panel records reason.
-7. Lighthouse PWA audit on production origin ≥ installable.
-
-### Environments & tooling
-
-- **Preview env:** Convex dev deployment; expect F6 native-prompt limitation.
-- **Test inbox(s):** Gmail + Outlook (rendering), one phone mailbox.
-- **Devices:** Android Chrome (high & low engagement), iPhone Safari,
-  desktop Chrome/Edge/Safari/Firefox.
-- **Automation:** manual pack above maps 1:1 to Playwright specs
-  (two-context tests for ⚡ scenarios); Lighthouse CI for F6.1–F6.2.
-- **Timing note:** claims like "within 2 s" rely on Convex reactive
-  subscriptions on an open client — closed clients catch up on next open.
-
-### Known non-code risks (documented, not testable in code)
-
-- Sender domain not verified → emails marked sent still land in spam.
-- Native PWA prompt needs a real domain + real device; embeds show manual path.
-- Freebuff-preview push subscriptions don't carry to a new origin.
+- The native "Install app" dialog is offered by Chrome/Edge on the live
+  domain; in embedded previews or other browsers the button opens automatic
+  step-by-step instructions instead — that is correct behavior, not a bug.
+- Emails need a verified sender domain (SPF/DKIM) — until then providers
+  may drop it in spam even when the app reports "sent".
+- Reactive updates ("within ~2 s") need the dashboard open; a closed client
+  catches up the moment it's reopened.

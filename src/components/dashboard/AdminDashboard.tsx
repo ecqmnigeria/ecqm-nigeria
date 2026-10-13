@@ -238,6 +238,9 @@ function LiveOps({
 }) {
   const dayBookings = useQuery(api.adminBookings.dayBookings, {});
   const queueDetail = useQuery(api.adminBookings.queueDetail, {});
+  // Live slot-capacity monitor: how many bookable slot places are used and
+  // left for today, computed from the same grid drivers see.
+  const capacity = useQuery(api.appBookings.daySummary);
   const advanceQueue = useMutation(api.bookings.advanceQueue);
   const markCharged = useMutation(api.adminBookings.adminMarkCharged);
   const forceStart = useMutation(api.adminBookings.adminForceStart);
@@ -270,6 +273,19 @@ function LiveOps({
           </>
         )}
       </div>
+
+      {/* Slot capacity monitor */}
+      <SlotsMonitor
+        capacity={capacity
+          ? {
+              used: capacity.slotsTotal - capacity.slotsRemaining,
+              left: capacity.slotsRemaining,
+              total: capacity.slotsTotal,
+              fullWindows: capacity.fullWindows,
+              waiting: capacity.queueLength,
+            }
+          : undefined}
+      />
 
       {/* Bays */}
       <Card>
@@ -1660,6 +1676,73 @@ function StatCard({
       <CardContent className="p-4">
         <p className={`text-2xl font-bold ${tone ?? "text-primary"}`}>{value}</p>
         <p className="mt-0.5 text-xs text-muted-foreground">{label}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * Slot-capacity monitor: at any moment shows how many of today's bookable
+ * slot places are used vs. still left, plus full windows, live queue size,
+ * and a filled-vs-free progress bar. Updates in real time via reactive
+ * queries as drivers book, cancel and start charging.
+ */
+function SlotsMonitor({
+  capacity,
+}: {
+  capacity:
+    | { used: number; left: number; total: number; fullWindows: number; waiting: number }
+    | undefined;
+}) {
+  const pct =
+    capacity && capacity.total > 0
+      ? Math.min(100, Math.round((capacity.used / capacity.total) * 100))
+      : 0;
+  return (
+    <Card className="border-border/60">
+      <CardContent className="space-y-3 p-4">
+        {capacity === undefined ? (
+          <Skeleton className="h-16 w-full" />
+        ) : (
+          <>
+            <p className="text-xs font-semibold text-muted-foreground">
+              Slots today · right now
+            </p>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div>
+                <p className="text-2xl font-bold">{capacity.used}</p>
+                <p className="text-xs text-muted-foreground">slots used</p>
+              </div>
+              <div>
+                <p className="text-2xl font-bold text-primary">{capacity.left}</p>
+                <p className="text-xs text-muted-foreground">slots left</p>
+              </div>
+              <div>
+                <p className="text-2xl font-bold">{capacity.fullWindows}</p>
+                <p className="text-xs text-muted-foreground">full windows</p>
+              </div>
+              <div>
+                <p className="text-2xl font-bold">{capacity.waiting}</p>
+                <p className="text-xs text-muted-foreground">waiting in queue</p>
+              </div>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-primary transition-all"
+                style={{ width: `${pct}%` }}
+                aria-hidden="true"
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {capacity.used} of {capacity.total} slot places booked across
+              {' '}
+              today's remaining charging windows
+              {capacity.total === 0
+                ? " — no bookable windows left today."
+                : ` (${pct}% full).`}
+            </p>
+          </>
+        )}
       </CardContent>
     </Card>
   );

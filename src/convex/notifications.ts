@@ -6,7 +6,7 @@ import { emailShell, emailTemplate, interpolateTemplate } from "./emailTemplates
 import { brandedSubject, brandedTemplate, APP_URL_FALLBACK } from "./brandedTemplates";
 import { requireAdminId, requireUserId, getSettingsOrDefault } from "./helpers";
 import { notificationTypeValidator, ROLES } from "./schema";
-import { fmtHm12 } from "./util";
+import { fmtHm12, fmtTime } from "./util";
 
 /** Whether the calling session is an admin (action-side authorization). */
 export const callerIsAdmin = internalQuery({
@@ -115,6 +115,15 @@ export const loadEmailTemplate = internalQuery({
       if (extra.when === undefined && booking.slotStartTime) {
         extra.when = fmtWhen(booking.bookingDate, booking.slotStartTime);
       }
+      if (extra.completedAt === undefined && booking.completedAt !== undefined) {
+        // "Fully charged at" — derived from the booking row when the event
+        // payload omitted it, so the fully_charged template never shows "—".
+        extra.completedAt = fmtTime(booking.completedAt);
+      }
+    }
+    if (extra.chargeMinutes === undefined) {
+      // "Session length" from the admin's current slot-duration setting.
+      extra.chargeMinutes = (await getSettingsOrDefault(ctx)).slotDurationMinutes;
     }
     const row = await ctx.db
       .query("emailTemplates")

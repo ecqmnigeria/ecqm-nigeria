@@ -116,6 +116,11 @@ export const sweep = internalMutation({
           payload: {
             station: station?.name ?? "",
             graceMinutes: GRACE_PERIOD_MINUTES,
+            // Fully-charged time ("Fully charged at" row in the email) and
+            // the session duration ("Session length") so neither renders as
+            // an em-dash in the branded fully_charged template.
+            completedAt: fmtTime(now),
+            chargeMinutes: settingsRow.slotDurationMinutes,
           },
         });
         // Bay is still physically blocked by the EV, so the queue is NOT

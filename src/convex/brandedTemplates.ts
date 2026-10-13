@@ -148,14 +148,14 @@ const BRAND: Record<string, BrandCopy> = {
 function detailRows(type: string): string {
   const row = (label: string, token: string) => `
         <tr>
-          <td style="padding:10px 0;color:#5f6368;font-size:13px;">${label}</td>
-          <td style="padding:10px 0;text-align:right;color:#000000;font-size:14px;font-weight:700;">{{${token}}}</td>
+          <td class="ecqm-label" style="padding:10px 0;color:#5f6368;font-size:13px;">${label}</td>
+          <td class="ecqm-value" style="padding:10px 0;text-align:right;color:#000000;font-size:14px;font-weight:700;">{{${token}}}</td>
         </tr>`;
 
   switch (type) {
     case "welcome":
       return `
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+      <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         <tr>
           <td style="padding:18px 22px;">
             <p style="margin:0 0 2px;font-size:14px;font-weight:700;color:#1a1a1a;">Account created successfully</p>
@@ -165,40 +165,40 @@ function detailRows(type: string): string {
       </table>`;
     case "booking_confirmed":
       return `
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+      <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("When", "when")}
         ${row("Session length", "chargeMinutes")}
         ${row("Queue position", "queuePosition")}
       </table>`;
     case "your_turn":
       return `
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+      <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Bay", "station")}
         ${row("Session length", "chargeMinutes")}
       </table>`;
     case "charging_started":
       return `
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+      <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Bay", "station")}
         ${row("Session length", "chargeMinutes")}
         ${row("Ends around", "endTime")}
       </table>`;
     case "almost_done":
       return `
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+      <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Bay", "station")}
         ${row("Ends around", "endTime")}
       </table>`;
     case "fully_charged":
       return `
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+      <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Bay", "station")}
         ${row("Fully charged at", "completedAt")}
         ${row("Move within", "graceMinutes")}
       </table>`;
     case "admin_escalation":
       return `
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+      <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Driver", "userName")}
         ${row("Email", "userEmail")}
         ${row("Vehicle reg", "vehicleReg")}
@@ -208,25 +208,25 @@ function detailRows(type: string): string {
       </table>`;
     case "driver_escalation":
       return `
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+      <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Bay", "station")}
         ${row("Overstay by", "graceMinutes")}
       </table>`;
     case "queue_update":
       return `
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+      <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Date", "when")}
         ${row("Your position", "queuePosition")}
       </table>`;
     case "turn_soon":
       return `
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+      <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Queue position", "queuePosition")}
         ${row("Estimated turn", "estimatedTurn")}
       </table>`;
     case "cancelled":
       return `
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+      <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("When", "when")}
       </table>`;
     default:
@@ -395,17 +395,39 @@ export function brandedTemplate(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="x-apple-disable-message-reformatting">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
 <title>${heroTitle}</title>
 <style>
+  :root { color-scheme: light dark; }
   @media only screen and (max-width: 600px) {
     .ecqm-wrap { padding: 0 !important; }
     .ecqm-card { border-radius: 0 !important; }
     .ecqm-header, .ecqm-hero, .ecqm-body, .ecqm-footer { padding-left: 24px !important; padding-right: 24px !important; }
     .ecqm-hero-title { font-size: 25px !important; }
   }
+  /*
+   * Dark-mode adaptation. Inline styles keep the light design (email
+   * clients that don't understand this media query); clients that do
+   * (Apple Mail, iOS Mail, Outlook.com, Thunderbird…, on a dark device
+   * appearance) re-map the neutrals via the classes above with !important.
+   * Brand surfaces — the yellow hero band and the black header — stay
+   * untouched: both already read well on either background.
+   */
+  @media (prefers-color-scheme: dark) {
+    body.ecqm-page { background: #161309 !important; }
+    .ecqm-card { background: #232017 !important; border-color: #3a3626 !important; }
+    .ecqm-body p { color: #d8d5c9 !important; }
+    .ecqm-body table.ecqm-detail { background: #2a2619 !important; }
+    .ecqm-label { color: #a6a49b !important; }
+    .ecqm-value { color: #fffdf5 !important; }
+    .ecqm-rule { border-top-color: #3a3626 !important; }
+    .ecqm-footer { background: #1d1a12 !important; border-top-color: #3a3626 !important; }
+    .ecqm-footer p, .ecqm-footer a { color: #a6a49b !important; }
+  }
 </style>
 </head>
-<body style="margin:0;padding:0;background:#f2f3f0;">
+<body class="ecqm-page" style="margin:0;padding:0;background:#f2f3f0;">
 <div class="ecqm-wrap" style="padding:32px 16px;font-family:'MTN Brighter Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
   <div class="ecqm-card" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e8e8e6;">
 
@@ -444,7 +466,7 @@ ${ctaBlock}
 
     <!-- Divider -->
     <div style="padding:0 40px;">
-      <hr style="border:none;border-top:1px solid #eeeeee;margin:30px 0 0;">
+      <hr class="ecqm-rule" style="border:none;border-top:1px solid #eeeeee;margin:30px 0 0;">
     </div>
 
     <!-- Footer -->

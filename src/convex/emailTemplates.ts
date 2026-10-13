@@ -57,10 +57,32 @@ export function interpolateTemplate(
 export function emailShell(title: string, bodyHtml: string): string {
   return `<!doctype html>
 <html>
-  <body style="margin:0;padding:0;background:#f4f5f2;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<style>
+  :root { color-scheme: light dark; }
+  /*
+   * Dark-mode adaptation: light design stays in the inline styles (good
+   * enough everywhere), clients that honor prefers-color-scheme re-map the
+   * neutrals below. The yellow ECQM badge and the black header band keep
+   * their own colors (inline styles win for spans, deliberately).
+   */
+  @media (prefers-color-scheme: dark) {
+    body.ecqm-page { background: #161309 !important; }
+    .ecqm-card { background: #232017 !important; border-color: #3a3626 !important; }
+    .ecqm-shell h1 { color: #fffdf5 !important; }
+    .ecqm-shell p, .ecqm-shell li, .ecqm-shell td { color: #d8d5c9 !important; }
+    .ecqm-foot { color: #a6a49b !important; }
+  }
+</style>
+</head>
+  <body class="ecqm-page" style="margin:0;padding:0;background:#f4f5f2;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px;">
       <tr><td align="center">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
+        <table class="ecqm-card" role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
           <tr>
             <td style="background:${MTN_INK};padding:20px 28px;">
               <span style="display:inline-block;width:34px;height:34px;line-height:34px;text-align:center;border-radius:8px;background:${MTN_YELLOW};color:#000000;font-size:15px;font-weight:800;">ECQM</span>
@@ -68,13 +90,13 @@ export function emailShell(title: string, bodyHtml: string): string {
             </td>
           </tr>
           <tr>
-            <td style="padding:28px;">
+            <td class="ecqm-shell" style="padding:28px;">
               <h1 style="margin:0 0 12px;font-size:19px;color:#101711;">${title}</h1>
               ${bodyHtml}
             </td>
           </tr>
           <tr>
-            <td style="padding:16px 28px;background:#f4f5f2;color:#6b7280;font-size:12px;">
+            <td class="ecqm-foot" style="padding:16px 28px;background:#f4f5f2;color:#6b7280;font-size:12px;">
               You're receiving this because you have an MTN EV Charging (ECQM) account.
             </td>
           </tr>
