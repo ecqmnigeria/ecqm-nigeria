@@ -8,6 +8,13 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+// Chromium installability check: a service worker with a `fetch` handler.
+// Intentionally a pass-through (no caching) — the loader is always very
+// simple; we just need the handler to exist so Chrome offers install.
+self.addEventListener("fetch", () => {
+  // No respondWith() — the network serves everything as usual.
+});
+
 self.addEventListener("push", (event) => {
   let data = { title: "MTN EV Charging", body: "" };
   try {
