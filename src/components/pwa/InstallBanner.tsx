@@ -56,7 +56,11 @@ export function InstallBanner({ compact = false }: { compact?: boolean }) {
   const embedded = isEmbedded();
   const [dismissed, setDismissed] = useState(() => {
     try {
-      const until = Number(localStorage.getItem("ecqm-install-dismissed") ?? 0);
+      // v2: explicit-close only. The old v1 key recorded 7-day dismissals
+      // when users merely CANCELLED the native dialog — those stale entries
+      // wrongly hid the button, so v1 is ignored and removed.
+      localStorage.removeItem("ecqm-install-dismissed");
+      const until = Number(localStorage.getItem("ecqm-install-dismissed-v2") ?? 0);
       return Number.isFinite(until) && Date.now() < until;
     } catch {
       return false;
@@ -74,8 +78,10 @@ export function InstallBanner({ compact = false }: { compact?: boolean }) {
   const dismiss = () => {
     setDismissed(true);
     try {
+      // Only ever written by the explicit X close — never by cancelling the
+      // native install dialog.
       localStorage.setItem(
-        "ecqm-install-dismissed",
+        "ecqm-install-dismissed-v2",
         String(Date.now() + 7 * 86_400_000),
       );
     } catch {
@@ -90,17 +96,23 @@ export function InstallBanner({ compact = false }: { compact?: boolean }) {
       toast.success("Installing MTN ECQM — check your home screen.");
       dismiss();
     } else if (result === "dismissed") {
-      // User cancelled the native dialog — stop showing the banner (the
-      // browser will re-fire the prompt event on a future visit if it
-      // still considers the app installable).
-      dismiss();
+      // User cancelled the native dialog. Deliberately NOT recording a
+      // dismissal: a moment of hesitation shouldn't hide the button for a
+      // week. The banner simply stays; Chrome re-fires `beforeinstallprompt`
+      // on the next page load, restoring one-tap install.
+      toast.info("No worries — you can install anytime from this button.");
+    } else {
+      // "unavailable": either the prompt event hasn't fired yet (embedded
+      // preview iframe — browsers never fire it there), or the captured
+      // prompt was consumed by a previous tap (e.g. user cancelled; Chrome
+      // re-fires on the next visit). Say which, instead of silently
+      // doing nothing.
+      toast.info(
+        embedded
+          ? "Install works on the live MTN ECQM domain — this preview runs in an embedded frame, where browsers never offer the native install dialog."
+          : "Install isn't ready right now — refresh the page, it will be available again in a moment.",
+      );
     }
-    // "unavailable": event not captured yet — in an embedded preview that is
-    // always the case (browsers never fire the prompt inside an iframe), so
-    // tell the user instead of leaving a silent tap.
-    toast.info(
-      "Install works on the live MTN ECQM domain — this preview runs in an embedded frame, where browsers never offer the native install dialog.",
-    );
   };
 
   const onClose = (
