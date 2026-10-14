@@ -100,10 +100,6 @@ export default function Landing() {
 
       {/* Hero */}
       <section className="grid-bg relative overflow-hidden">
-        {/* PWA install awareness (hidden when already installed) */}
-        <div className="mx-auto max-w-6xl px-4 pt-6 sm:px-6">
-          <InstallBanner compact />
-        </div>
         <div
           aria-hidden
           className="pointer-events-none absolute -top-40 left-1/2 h-[480px] w-[720px] -translate-x-1/2 rounded-full bg-primary/15 blur-[120px]"
@@ -301,6 +297,20 @@ export default function Landing() {
         </div>
         </div>
       </footer>
+
+      {/* PWA install awareness — floating bottom-center bar, like Chrome's own
+          install mini-infobar. Keeps the hero clean, stays in view as users
+          scroll toward the CTA. Hidden when already installed or dismissed. */}
+      <motion.div
+        initial={{ opacity: 0, y: 24 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, delay: 1.4 }}
+        className="fixed inset-x-0 bottom-0 z-30 px-3 pb-3 sm:px-4 sm:pb-5"
+      >
+        <div className="mx-auto w-full max-w-2xl">
+          <InstallBanner compact />
+        </div>
+      </motion.div>
     </div>
   );
 }
