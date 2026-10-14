@@ -44,10 +44,10 @@ function isEmbedded(): boolean {
  * Hidden when the app already runs standalone or after being dismissed.
  *
  * In an embedded preview (iframe, most likely the Freebuff preview env) no
- * browser can offer the prompt API — there the banner renders a clearly
- * labelled PREVIEW note saying the install button appears on the live
- * domain, so the surface's existence stays visible instead of looking
- * broken.
+ * browser can offer the prompt API, so the banner keeps the REAL install
+ * button visible there (clearly annotated as preview) — tap falls back to an
+ * explanatory toast — so the button looks the same on desktop and mobile
+ * previews.
  */
 export function InstallBanner({ compact = false }: { compact?: boolean }) {
   const [installable, setInstallable] = useState(canInstallDirectly());
@@ -95,8 +95,12 @@ export function InstallBanner({ compact = false }: { compact?: boolean }) {
       // still considers the app installable).
       dismiss();
     }
-    // "unavailable": event not captured yet — nothing to do; React state
-    // updates via onInstallAvailability when/if Chrome fires it.
+    // "unavailable": event not captured yet — in an embedded preview that is
+    // always the case (browsers never fire the prompt inside an iframe), so
+    // tell the user instead of leaving a silent tap.
+    toast.info(
+      "Install works on the live MTN ECQM domain — this preview runs in an embedded frame, where browsers never offer the native install dialog.",
+    );
   };
 
   const onClose = (
@@ -110,26 +114,40 @@ export function InstallBanner({ compact = false }: { compact?: boolean }) {
     </button>
   );
 
-  // Embedded preview: no browser can offer the prompt API inside an iframe.
-  // Render a clearly labelled PREVIEW note so the surface's existence stays
-  // visible instead of looking broken. Dismissible like the others.
-  if (embedded && !installable && !ios) {
+  // Embedded preview: browsers can't offer the prompt API inside an iframe,
+  // but the surface deliberately keeps the REAL button visible (with a
+  // "preview" annotation) so it still looks and feels like the live banner.
+  // Tap here: if no native dialog appears, a toast explains why.
+  if (embedded && !ios) {
     return (
-      <Card className="border-dashed border-border/60 bg-muted/30">
+      <Card className="border-dashed border-primary/30 bg-primary/5">
         <CardContent
           className={compact ? "flex items-start gap-3 p-3" : "flex items-start gap-4 p-4"}
         >
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted">
-            <Monitor className="size-5 text-foreground/60" />
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15">
+            {mobile ? (
+              <Smartphone className="size-5 text-primary" />
+            ) : (
+              <Monitor className="size-5 text-primary" />
+            )}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-foreground/80">
-              Install banner — preview only
-            </p>
+            <p className="text-sm font-semibold">Get the MTN ECQM app</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              On your live domain this banner shows an <b>Install app</b> button
-              that opens Chrome/Edge's native install dialog. Native install
-              prompts are only offered outside embedded previews.
+              One tap to install — full-screen app with push notifications.
+            </p>
+            <Button
+              size="sm"
+              className="glow-lime-sm mt-3 gap-2"
+              onClick={handleInstall}
+            >
+              <Download className="size-3.5" />
+              Install app
+            </Button>
+            <p className="mt-2 text-[11px] text-muted-foreground/70">
+              Preview — the native install dialog only opens on your live
+              domain, outside this embedded preview. This is how the button
+              will look there.
             </p>
           </div>
           {onClose}
