@@ -169,6 +169,19 @@ export default function Landing() {
             <span className="mx-2 text-primary">•</span>
             Real-time Notifications
           </motion.p>
+
+          {/* PWA install awareness — inline in the hero flow so it never
+              overlaps or covers any content. Sits right under the CTAs where
+              "one tap to install" reads naturally. Hidden when already
+              installed or dismissed. */}
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.45 }}
+            className="mt-10 w-full max-w-2xl"
+          >
+            <InstallBanner compact />
+          </motion.div>
         </div>
       </section>
 
@@ -297,20 +310,6 @@ export default function Landing() {
         </div>
         </div>
       </footer>
-
-      {/* PWA install awareness — floating bottom-center bar, like Chrome's own
-          install mini-infobar. Keeps the hero clean, stays in view as users
-          scroll toward the CTA. Hidden when already installed or dismissed. */}
-      <motion.div
-        initial={{ opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 1.4 }}
-        className="fixed inset-x-0 bottom-0 z-30 px-3 pb-3 sm:px-4 sm:pb-5"
-      >
-        <div className="mx-auto w-full max-w-2xl">
-          <InstallBanner compact />
-        </div>
-      </motion.div>
     </div>
   );
 }
