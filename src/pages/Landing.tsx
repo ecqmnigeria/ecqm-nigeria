@@ -5,6 +5,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { InstallBanner } from "@/components/pwa/InstallBanner";
 
 const steps = [
   {
@@ -99,6 +100,10 @@ export default function Landing() {
 
       {/* Hero */}
       <section className="grid-bg relative overflow-hidden">
+        {/* PWA install awareness (hidden when already installed) */}
+        <div className="mx-auto max-w-6xl px-4 pt-6 sm:px-6">
+          <InstallBanner compact />
+        </div>
         <div
           aria-hidden
           className="pointer-events-none absolute -top-40 left-1/2 h-[480px] w-[720px] -translate-x-1/2 rounded-full bg-primary/15 blur-[120px]"

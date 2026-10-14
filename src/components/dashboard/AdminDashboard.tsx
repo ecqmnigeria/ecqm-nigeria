@@ -176,6 +176,9 @@ export function AdminDashboard({
 
   return (
     <div className="space-y-6">
+      {/* PWA install awareness (hidden when already installed) */}
+      <InstallBanner compact />
+
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="hidden sm:inline-flex">
           <TabsTrigger value="live" className="gap-1.5">
@@ -193,7 +196,6 @@ export function AdminDashboard({
         </TabsList>
 
         <TabsContent value="live" className="mt-4 space-y-6">
-          <InstallBanner compact />
           <LiveOps overview={overview} now={now} />
         </TabsContent>
         <TabsContent value="analytics" className="mt-4">
