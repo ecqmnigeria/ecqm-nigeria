@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/input-otp";
 
 import { useAuth } from "@/hooks/use-auth";
+import { ConvexHttpClient } from "convex/browser";
+import { api } from "@/convex/_generated/api";
 import logo from "@/assets/logo.svg";
 import { ArrowRight, Loader2, Mail, UserX, Zap } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
@@ -68,16 +70,34 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   // is executing surfaces as "Connection lost while action was in flight".
   // The Convex client never retries actions, so retry the send once here —
   // each attempt emails a fresh code, which is fine (the newest code wins).
+  // If the WebSocket keeps dying (phone networks / proxies that drop
+  // long-lived sockets — common in the field for this app), the final
+  // attempt replays the exact same server action over plain HTTPS so the
+  // code still goes out even with a dead socket.
   const sendCodeWithRetry = async (formData: FormData) => {
+    const email = String(formData.get("email") ?? "");
     try {
       await signIn("email-otp", formData);
+      return;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (!/connection lost|was in flight|network error|websocket/i.test(message)) {
         throw error;
       }
       await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    try {
       await signIn("email-otp", formData);
+      return;
+    } catch {
+      // WebSocket keeps failing — same auth:signIn action over HTTP fetch.
+      const client = new ConvexHttpClient(
+        import.meta.env.VITE_CONVEX_URL as string,
+      );
+      await client.action(api.auth.signIn, {
+        provider: "email-otp",
+        params: { email },
+      });
     }
   };
 
