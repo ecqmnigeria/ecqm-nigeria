@@ -17,6 +17,7 @@ export const emailOtp = Email({
     return generateRandomString(random, alphabet, 6);
   },
   async sendVerificationRequest({ identifier: email, token }) {
+    const sendStartedAt = Date.now();
     // Bound every outbound email channel tightly: `auth:signIn` runs as a
     // Convex ACTION, and the browser tears down the in-flight WebSocket call
     // when the action drags on, surfacing to users as
@@ -52,44 +53,57 @@ export const emailOtp = Email({
 
     // Middle channel: the same built-in branded email as every other ECQM
     // notification (VLY gateway → SES), mirroring the ECQM 11 workflow's
-    // "MTN EV Charging login code" mail. This file runs in the default Convex
-    // runtime — dynamic-import only so the bundler never links the AI/UI
-    // modules in @vly-ai/integrations into the auth bundle; the gateway uses
-    // plain fetch, which that runtime supports.
+    // "MTN EV Charging login code" mail. Called as a plain bounded fetch so
+    // nothing heavy is bundled into the auth action — a 5.3 MB SDK import
+    // here made every cold-started auth:signIn slow enough for the browser
+    // to tear down the connection mid-action ("Connection lost while
+    // action was in flight"). Plain fetch is all the gateway needs.
     try {
-      const { createVlyIntegrations } = await import("@vly-ai/integrations");
-      const vly = createVlyIntegrations({
-        deploymentToken: process.env.VLY_INTEGRATION_KEY!,
-      });
       const sender = `${process.env.EVENT_FROM_NAME ?? "MTN EV Charging"} <${process.env.EVENT_FROM ?? "noreply@mtnnigeriaevqueuemanager.freebuff.app"}>`;
-      const result = await Promise.race([
-        vly.email.send({
-          to: email,
-          subject: `Your MTN EV Charging login code: ${token}`,
-          html: emailShell(
-            "Your login code",
-            `<p style="margin:0 0 16px;color:#374151;font-size:14px;line-height:1.6;">Use this code to sign in to MTN EV Charging. It expires in 15 minutes.</p>
+      const controller = new AbortController();
+      const abortTimer = setTimeout(() => controller.abort(), 8_000);
+      let body: Record<string, unknown>;
+      try {
+        const res = await fetch(`${gatewayBaseUrl()}/v1/email/send`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${process.env.VLY_INTEGRATION_KEY}`, // same key the gateway provisioned
+            "Content-Type": "application/json",
+            "X-Vly-Version": "0.1.0",
+          },
+          body: JSON.stringify({
+            to: [email],
+            from: sender,
+            subject: `Your MTN EV Charging login code: ${token}`,
+            html: emailShell(
+              "Your login code",
+              `<p style="margin:0 0 16px;color:#374151;font-size:14px;line-height:1.6;">Use this code to sign in to MTN EV Charging. It expires in 15 minutes.</p>
            <div style="margin:0 0 16px;padding:16px;border-radius:10px;background:#ffcc00;color:#111111;font-size:30px;font-weight:800;letter-spacing:8px;text-align:center;">${token}</div>
            <p style="margin:0;color:#6b7280;font-size:13px;">If you didn't request this code, you can safely ignore this email.</p>`,
-          ),
-          text: `Your MTN EV Charging login code: ${token} (expires in 15 minutes).`,
-          from: sender,
-        }),
-        // SDK has no timeout option — race it so a hung gateway can't hold
-        // the auth action open.
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("branded email gateway timeout (8s)")), 8000),
-        ),
-      ]);
-      if (result.success && result.data?.status !== "failed") return;
-      console.warn(
-        "[ECQM] branded OTP email rejected by gateway:",
-        result.data?.error ?? result.error,
-      );
-      // fall through to the platform mailer
+            ),
+            text: `Your MTN EV Charging login code: ${token} (expires in 15 minutes).`,
+          }),
+          signal: controller.signal,
+        });
+        body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        if (!res.ok) {
+          console.warn(
+            "[ECQM] branded OTP email rejected by gateway:",
+            typeof body.error === "string" ? body.error : `HTTP ${res.status}`,
+          );
+          // fall through to the platform mailer
+        } else if (body.status === "failed") {
+          console.warn("[ECQM] branded OTP email failed at gateway:", body.error);
+          // fall through to the platform mailer
+        } else {
+          return; // branded channel delivered — done
+        }
+      } finally {
+        clearTimeout(abortTimer);
+      }
     } catch (err) {
       // Never block sign-in on the branded channel; the platform mailer below
-      // is the last-resort fallback.
+      // is the last-resort fallback. Treat an abort as a normal failure.
       console.warn("[ECQM] branded OTP email channel failed:", err);
     }
 
@@ -113,18 +127,23 @@ export const emailOtp = Email({
     } catch (error) {
       throw freebuffEmailOtpError(error);
     }
+    console.log(
+      `[ECQM] OTP send total ${Date.now() - sendStartedAt}ms for ${email}`,
+    );
   },
 });
 
 // Sign-in codes are sent by the Freebuff integrations gateway, which knows
 // this project by its own key: VLY_INTEGRATION_KEY, a Convex environment
-// variable set when the project was created. The email's wording is fixed by
-// the gateway.
-function freebuffEmailOtpUrl(): string {
-  const base =
-    process.env.VLY_INTEGRATION_BASE_URL || "https://integrations.vly.ai";
-  return `${base.replace(/\/+$/, "")}/v1/email/otp`;
+// variable set when the project was created.
+function gatewayBaseUrl(): string {
+  return (
+    process.env.VLY_INTEGRATION_BASE_URL || "https://integrations.vly.ai"
+  ).replace(/\/+$/, "");
 }
+
+const freebuffEmailOtpUrl = (): string =>
+  `${gatewayBaseUrl()}/v1/email/otp`;
 
 function freebuffEmailOtpHeaders(): Record<string, string> {
   const key = process.env.VLY_INTEGRATION_KEY;
