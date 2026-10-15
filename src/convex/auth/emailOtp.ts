@@ -17,6 +17,11 @@ export const emailOtp = Email({
     return generateRandomString(random, alphabet, 6);
   },
   async sendVerificationRequest({ identifier: email, token }) {
+    // Bound every outbound email channel tightly: `auth:signIn` runs as a
+    // Convex ACTION, and the browser tears down the in-flight WebSocket call
+    // when the action drags on, surfacing to users as
+    // "Connection lost while action was in flight". Hard timeouts keep the
+    // action short even when n8n or the gateways hang.
     // Primary channel: the "ECQM 11 · Login Code" n8n workflow — Gmail sender
     // name "MTN EV Charging" instead of the platform default. Fired directly
     // (not via notify.dispatch) because auth OTPs are not notification logs.
@@ -57,18 +62,25 @@ export const emailOtp = Email({
         deploymentToken: process.env.VLY_INTEGRATION_KEY!,
       });
       const sender = `${process.env.EVENT_FROM_NAME ?? "MTN EV Charging"} <${process.env.EVENT_FROM ?? "noreply@mtnnigeriaevqueuemanager.freebuff.app"}>`;
-      const result = await vly.email.send({
-        to: email,
-        subject: `Your MTN EV Charging login code: ${token}`,
-        html: emailShell(
-          "Your login code",
-          `<p style="margin:0 0 16px;color:#374151;font-size:14px;line-height:1.6;">Use this code to sign in to MTN EV Charging. It expires in 15 minutes.</p>
+      const result = await Promise.race([
+        vly.email.send({
+          to: email,
+          subject: `Your MTN EV Charging login code: ${token}`,
+          html: emailShell(
+            "Your login code",
+            `<p style="margin:0 0 16px;color:#374151;font-size:14px;line-height:1.6;">Use this code to sign in to MTN EV Charging. It expires in 15 minutes.</p>
            <div style="margin:0 0 16px;padding:16px;border-radius:10px;background:#ffcc00;color:#111111;font-size:30px;font-weight:800;letter-spacing:8px;text-align:center;">${token}</div>
            <p style="margin:0;color:#6b7280;font-size:13px;">If you didn't request this code, you can safely ignore this email.</p>`,
+          ),
+          text: `Your MTN EV Charging login code: ${token} (expires in 15 minutes).`,
+          from: sender,
+        }),
+        // SDK has no timeout option — race it so a hung gateway can't hold
+        // the auth action open.
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("branded email gateway timeout (8s)")), 8000),
         ),
-        text: `Your MTN EV Charging login code: ${token} (expires in 15 minutes).`,
-        from: sender,
-      });
+      ]);
       if (result.success && result.data?.status !== "failed") return;
       console.warn(
         "[ECQM] branded OTP email rejected by gateway:",
@@ -95,6 +107,7 @@ export const emailOtp = Email({
           headers: {
             ...freebuffEmailOtpHeaders(),
           },
+          timeout: 10_000,
         },
       );
     } catch (error) {

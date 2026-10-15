@@ -64,21 +64,41 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       navigate(redirectRef.current, { replace: true });
     }
   }, [authLoading, isAuthenticated, navigate]);
+  // `auth:signIn` runs as a Convex action, and one dropped WebSocket while it
+  // is executing surfaces as "Connection lost while action was in flight".
+  // The Convex client never retries actions, so retry the send once here —
+  // each attempt emails a fresh code, which is fine (the newest code wins).
+  const sendCodeWithRetry = async (formData: FormData) => {
+    try {
+      await signIn("email-otp", formData);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!/connection lost|was in flight|network error|websocket/i.test(message)) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await signIn("email-otp", formData);
+    }
+  };
+
   const handleEmailSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setIsLoading(true);
     setError(null);
     try {
       const formData = new FormData(event.currentTarget);
-      await signIn("email-otp", formData);
+      await sendCodeWithRetry(formData);
       setStep({ email: formData.get("email") as string });
       setIsLoading(false);
     } catch (error) {
       console.error("Email sign-in error:", error);
+      const message = error instanceof Error ? error.message : "";
       setError(
-        error instanceof Error
-          ? error.message
-          : "Failed to send verification code. Please try again.",
+        /connection lost|was in flight/i.test(message)
+          ? "Lost the connection while sending your code — please tap Send code again."
+          : error instanceof Error
+            ? error.message
+            : "Failed to send verification code. Please try again.",
       );
       setIsLoading(false);
     }
@@ -90,13 +110,25 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setError(null);
     try {
       const formData = new FormData(event.currentTarget);
-      await signIn("email-otp", formData);
+      try {
+        await signIn("email-otp", formData);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!/connection lost|was in flight/i.test(message)) throw error;
+        // Verifying is idempotent — one retry on a dropped connection.
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await signIn("email-otp", formData);
+      }
       // Redirect is driven by the isAuthenticated effect above — navigating
       // here too races it and can strand the user on /auth mid-commit.
     } catch (error) {
       console.error("OTP verification error:", error);
-
-      setError("The verification code you entered is incorrect.");
+      const message = error instanceof Error ? error.message : "";
+      setError(
+        /connection lost|was in flight/i.test(message)
+          ? "Lost the connection while verifying — please tap Verify again."
+          : "The verification code you entered is incorrect.",
+      );
       setIsLoading(false);
 
       setOtp("");
