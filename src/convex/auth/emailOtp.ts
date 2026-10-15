@@ -96,7 +96,9 @@ export const emailOtp = Email({
           console.warn("[ECQM] branded OTP email failed at gateway:", body.error);
           // fall through to the platform mailer
         } else {
-          return; // branded channel delivered — done
+          console.log("[ECQM] branded OTP accepted by gateway — also sending platform OTP as delivery backup (same code; the gateway has no verified sender domain yet, so a silently lost SES send would otherwise orphan the login).");
+          // fall through to the platform mailer: same token, so if the branded
+          // mail truly lands, the user simply sees the same code twice.
         }
       } finally {
         clearTimeout(abortTimer);
