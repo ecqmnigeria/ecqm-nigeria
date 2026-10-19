@@ -26,6 +26,18 @@ interface AuthProps {
   redirectAfterAuth?: string;
 }
 
+// Convex masks plain thrown-Error details for unauthenticated production
+// calls (users would only see "Server Error"). The auth send path now raises
+// a ConvexError whose `data` carries the human-readable per-channel summary —
+// prefer that over error.message when present.
+function authSurfaceMessage(error: unknown): string {
+  if (typeof error === "object" && error !== null && "data" in error) {
+    const data = (error as { data?: unknown }).data;
+    if (typeof data === "string" && data.trim().length > 0) return data;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
 function resolveRedirectAfterAuth(
   returnTo: string | null,
   fallback = "/dashboard",
@@ -112,7 +124,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       setIsLoading(false);
     } catch (error) {
       console.error("Email sign-in error:", error);
-      const message = error instanceof Error ? error.message : "";
+      const message = authSurfaceMessage(error);
       setError(
         /connection lost|was in flight/i.test(message)
           ? "Lost the connection while sending your code — please tap Send code again."
