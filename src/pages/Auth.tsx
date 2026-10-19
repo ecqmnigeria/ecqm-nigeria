@@ -48,6 +48,23 @@ function resolveRedirectAfterAuth(
   return fallback;
 }
 
+// Convex masks plain thrown-Error details for unauthenticated production
+// calls (users would only see "Server Error") — and even ConvexError details
+// are stripped on that path. The auth send path therefore RECORDS its true
+// outcome (sent / rate_limited / failed + reason) in the otpSendStatus
+// table; read that record so the form can say exactly what happened.
+async function checkOtpSendStatus(email: string) {
+  try {
+    const client = new ConvexHttpClient(
+      import.meta.env.VITE_CONVEX_URL as string,
+    );
+    return await client.query(api.otpSendStatus.latest, { email });
+  } catch (error) {
+    console.warn("[ECQM] otpSendStatus lookup failed:", error);
+    return null;
+  }
+}
+
 function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const { isLoading: authLoading, isAuthenticated, signIn } = useAuth();
   const navigate = useNavigate();
@@ -117,20 +134,42 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     event.preventDefault();
     setIsLoading(true);
     setError(null);
+    const formData = new FormData(event.currentTarget);
+    const email = String(formData.get("email") ?? "");
     try {
-      const formData = new FormData(event.currentTarget);
       await sendCodeWithRetry(formData);
-      setStep({ email: formData.get("email") as string });
+      // signIn() succeeding only means the action started — mask-proof truth
+      // lives in the otpSendStatus record. A "sent" record advances; anything
+      // else stays here with the exact reason.
+      const record = await checkOtpSendStatus(email);
+      if (record && record.status !== "sent") {
+        setError(
+          record.message ??
+            "Your sign-in code could not be emailed. Please wait a minute and try again.",
+        );
+        setIsLoading(false);
+        return;
+      }
+      setStep({ email });
       setIsLoading(false);
     } catch (error) {
       console.error("Email sign-in error:", error);
-      const message = authSurfaceMessage(error);
+      const record = await checkOtpSendStatus(email);
+      // A dropped socket can still leave the send completed server-side; a
+      // recorded "sent" means the code IS on its way — go to the code screen.
+      if (record?.status === "sent") {
+        setStep({ email });
+        setIsLoading(false);
+        return;
+      }
       setError(
-        /connection lost|was in flight/i.test(message)
-          ? "Lost the connection while sending your code — please tap Send code again."
-          : error instanceof Error
-            ? error.message
-            : "Failed to send verification code. Please try again.",
+        record?.message ||
+          (/connection lost|was in flight/i.test(
+            error instanceof Error ? error.message : "",
+          )
+            ? "Lost the connection while sending your code — please tap Send code again."
+            : authSurfaceMessage(error)) ||
+          "Failed to send verification code. Please try again.",
       );
       setIsLoading(false);
     }

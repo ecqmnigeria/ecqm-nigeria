@@ -102,6 +102,19 @@ const schema = defineSchema(
       deletedAt: v.optional(v.number()),
     }).index("email", ["email"]), // index for the email. do not remove or modify
 
+    // Last known result of each email-OTP send. Production Convex masks ALL
+    // thrown-error details (even ConvexError) for unauthenticated callers —
+    // the browser only ever saw a generic "Server Error". The auth send path
+    // therefore records its outcome here (it has an action ctx) and the
+    // sign-in form reads this table to tell the user exactly what happened.
+    otpSendStatus: defineTable({
+      email: v.string(),
+      status: v.string(), // "sent" | "rate_limited" | "failed"
+      channel: v.optional(v.string()),
+      message: v.optional(v.string()),
+      createdAt: v.number(),
+    }).index("by_email_time", ["email", "createdAt"]),
+
     chargingStations: defineTable({
       name: v.string(), // e.g. "Bay 1"
       status: stationStatusValidator,
