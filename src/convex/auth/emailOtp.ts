@@ -19,17 +19,29 @@ export const emailOtp = Email({
   },
   async sendVerificationRequest({ identifier: email, token }) {
     const sendStartedAt = Date.now();
-    // Bound every outbound email channel tightly: `auth:signIn` runs as a
-    // Convex ACTION, and the browser tears down the in-flight WebSocket call
-    // when the action drags on, surfacing to users as
-    // "Connection lost while action was in flight". Hard timeouts keep the
-    // action short even when n8n or the gateways hang.
-    // Primary channel: the "ECQM 11 · Login Code" n8n workflow — Gmail sender
-    // name "MTN EV Charging" instead of the platform default. Fired directly
-    // (not via notify.dispatch) because auth OTPs are not notification logs.
     const channelStatus: string[] = [];
+
+    // `auth:signIn` runs as a Convex ACTION; keep every outbound call tightly
+    // bounded so the browser never tears the WebSocket down mid-action.
+    // Known gateway behavior (measured 2026-10-19): the email endpoints allow
+    // about FIVE sends per burst and reset within ~20s, so we stop at the
+    // FIRST successful channel instead of double-sending (branded + platform
+    // both share the same gateway quota — double-sending burned the burst
+    // limit and regular senders hit HTTP 429, which production masked as a
+    // generic "Server Error").
+
+    const subject = `Your MTN EV Charging login code: ${token}`;
+    const html = emailShell(
+      "Your login code",
+      `<p style="margin:0 0 16px;color:#374151;font-size:14px;line-height:1.6;">Use this code to sign in to MTN EV Charging. It expires in 15 minutes.</p>
+           <div style="margin:0 0 16px;padding:16px;border-radius:10px;background:#ffcc00;color:#111111;font-size:30px;font-weight:800;letter-spacing:8px;text-align:center;">${token}</div>
+           <p style="margin:0;color:#6b7280;font-size:13px;">If you didn't request this code, you can safely ignore this email.</p>`,
+    );
+    const text = `Your MTN EV Charging login code: ${token} (expires in 15 minutes).`;
+
+    // Channel 1 — the "ECQM 11 · Login Code" n8n workflow (your own Railway
+    // instance). Fired directly because auth OTPs are not notification logs.
     const base = process.env.N8N_WEBHOOK_BASE_URL;
-    let n8nSent = false;
     if (base) {
       try {
         await axios.post(
@@ -45,33 +57,29 @@ export const emailOtp = Email({
           },
           { timeout: 5000 },
         );
-        n8nSent = true;
+        console.log(
+          `[ECQM] n8n login-code delivered to ${email} (${Date.now() - sendStartedAt}ms)`,
+        );
+        return;
       } catch (err) {
-        // Workflow missing/inactive (404) or webhook error — fall back below.
-        // Log only the status/message: the raw axios error includes request
+        // Only the status/message — the raw axios error carries request
         // headers and the webhook secret.
         const status = (err as { response?: { status?: number } })?.response
           ?.status;
         console.warn(
-          `[ECQM] n8n login-code webhook failed: HTTP ${status ?? "no response"} `,
+          `[ECQM] n8n login-code webhook failed: HTTP ${status ?? "no response"}`,
         );
-      }
-      if (n8nSent) {
-        channelStatus.push("n8n: sent");
-        console.log(
-          `\n${"[ECQM]"} OTP send total ${Date.now() - sendStartedAt}ms for ${email}`,
-        );
-        return;
       }
     } else {
       channelStatus.push("n8n: not configured");
     }
 
-    // Real-provider channel: Brevo transactional email. The VLY gateway runs
-    // in TESTING mode (it only accepts whitelisted test recipients), so real
-    // inboxes can only be reached through a provider with a verified sender.
-    // Setting BREVO_API_KEY (+ BREVO_SENDER_EMAIL, an address you verified in
-    // the Brevo dashboard under Senders) makes this the primary channel.
+    // Channel 2 — Brevo transactional email (a real provider you control).
+    // VLY's email gateway runs in testing mode (it accepts only whitelisted
+    // test recipients), so real inboxes are only guaranteed through a
+    // provider with a verified sender. Set BREVO_API_KEY plus
+    // BREVO_SENDER_EMAIL (an address you verified under Brevo → Senders) and
+    // this channel takes over automatically; without the keys it is skipped.
     const brevoKey = process.env.BREVO_API_KEY;
     const brevoSender = process.env.BREVO_SENDER_EMAIL;
     if (brevoKey && brevoSender) {
@@ -89,14 +97,9 @@ export const emailOtp = Email({
               email: brevoSender,
             },
             to: [{ email }],
-            subject: `Your MTN EV Charging login code: ${token}`,
-            htmlContent: emailShell(
-              "Your login code",
-              `<p style="margin:0 0 16px;color:#374151;font-size:14px;line-height:1.6;">Use this code to sign in to MTN EV Charging. It expires in 15 minutes.</p>
-           <div style="margin:0 0 16px;padding:16px;border-radius:10px;background:#ffcc00;color:#111111;font-size:30px;font-weight:800;letter-spacing:8px;text-align:center;">${token}</div>
-           <p style="margin:0;color:#6b7280;font-size:13px;">If you didn't request this code, you can safely ignore this email.</p>`,
-            ),
-            textContent: `Your MTN EV Charging login code: ${token} (expires in 15 minutes).`,
+            subject,
+            htmlContent: html,
+            textContent: text,
           }),
           signal: AbortSignal.timeout(8_000),
         });
@@ -125,72 +128,12 @@ export const emailOtp = Email({
       channelStatus.push("brevo: not configured");
     }
 
-    // Middle channel: the same built-in branded email as every other ECQM
-    // notification (VLY gateway → SES), mirroring the ECQM 11 workflow's
-    // "MTN EV Charging login code" mail. Called as a plain bounded fetch so
-    // nothing heavy is bundled into the auth action — a 5.3 MB SDK import
-    // here made every cold-started auth:signIn slow enough for the browser
-    // to tear down the connection mid-action ("Connection lost while
-    // action was in flight"). Plain fetch is all the gateway needs.
-    try {
-      const sender = `${process.env.EVENT_FROM_NAME ?? "MTN EV Charging"} <${process.env.EVENT_FROM ?? "noreply@mtnnigeriaevqueuemanager.freebuff.app"}>`;
-      const controller = new AbortController();
-      const abortTimer = setTimeout(() => controller.abort(), 8_000);
-      let body: Record<string, unknown>;
-      try {
-        const res = await fetch(`${gatewayBaseUrl()}/v1/email/send`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${process.env.VLY_INTEGRATION_KEY}`, // same key the gateway provisioned
-            "Content-Type": "application/json",
-            "X-Vly-Version": "0.1.0",
-          },
-          body: JSON.stringify({
-            to: [email],
-            from: sender,
-            subject: `Your MTN EV Charging login code: ${token}`,
-            html: emailShell(
-              "Your login code",
-              `<p style="margin:0 0 16px;color:#374151;font-size:14px;line-height:1.6;">Use this code to sign in to MTN EV Charging. It expires in 15 minutes.</p>
-           <div style="margin:0 0 16px;padding:16px;border-radius:10px;background:#ffcc00;color:#111111;font-size:30px;font-weight:800;letter-spacing:8px;text-align:center;">${token}</div>
-           <p style="margin:0;color:#6b7280;font-size:13px;">If you didn't request this code, you can safely ignore this email.</p>`,
-            ),
-            text: `Your MTN EV Charging login code: ${token} (expires in 15 minutes).`,
-          }),
-          signal: controller.signal,
-        });
-        body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-        if (!res.ok) {
-          const why = typeof body.error === "string" ? body.error : `HTTP ${res.status}`;
-          console.warn(`[ECQM] branded OTP email rejected by gateway: ${why}`);
-          channelStatus.push(`branded gateway: ${why}`);
-          // fall through to the platform mailer
-        } else if (body.status === "failed") {
-          const why = String(body.error ?? "unknown gateway failure");
-          console.warn(`[ECQM] branded OTP email failed at gateway: ${why}`);
-          channelStatus.push(`branded gateway: ${why}`);
-          // fall through to the platform mailer
-        } else {
-          console.log("[ECQM] branded OTP accepted by gateway — also sending platform OTP as delivery backup (same code; the gateway has no verified sender domain yet, so a silently lost SES send would otherwise orphan the login).");
-          // fall through to the platform mailer: same token, so if the branded
-          // mail truly lands, the user simply sees the same code twice.
-        }
-      } finally {
-        clearTimeout(abortTimer);
-      }
-    } catch (err) {
-      // Never block sign-in on the branded channel; the platform mailer below
-      // is the last-resort fallback. Treat an abort as a normal failure.
-      const why =
-        err instanceof Error && /timeout|abort/i.test(err.message)
-          ? "timeout"
-          : (err as { message?: string })?.message ?? "unknown error";
-      console.warn(`[ECQM] branded OTP email channel failed: ${why}`);
-      channelStatus.push(`branded gateway: ${why}`);
-    }
-
-    // Last-resort fallback: platform OTP mail (keeps sign-in working when the
-    // n8n workflow and the branded gateway are both unavailable).
+    // Channel 3 — platform OTP mailer on the VLY gateway. This endpoint
+    // accepts ordinary real inbox domains; it is rate-limited to roughly five
+    // sends per burst with a ~20s reset, so a user tapping "Send code" in
+    // quick succession can exhaust it. The channel it previously dropped to
+    // had its rejection masked by production as "Server Error" — this time we
+    // stop at the FIRST success and translate 429 into a clear message.
     try {
       await axios.post(
         freebuffEmailOtpUrl(),
@@ -206,19 +149,86 @@ export const emailOtp = Email({
           timeout: 10_000,
         },
       );
-      channelStatus.push("platform OTP: sent");
+      console.log(
+        `[ECQM] platform OTP delivered to ${email} (${Date.now() - sendStartedAt}ms)`,
+      );
+      return;
     } catch (error) {
-      // Convex hides raw thrown-Error details in production (users only see
-      // "Server Error"). ConvexError data IS delivered, so this surfaces the
-      // exact reason and the next-step fix instead of a masked blob.
-      throw new ConvexError(
-        `Could not email your sign-in code. ${freebuffEmailOtpReason(error)}. Delivery summary: ${channelStatus.join("; ")}. Admin fix: activate the n8n “login-code” workflow, or set BREVO_API_KEY + BREVO_SENDER_EMAIL (a verified Brevo sender) in the Keys tab — until then only test addresses can receive email from this gateway.${
-          process.env.APP_URL ? " You can continue as a guest meanwhile." : ""
+      const response = (
+        error as { response?: { status?: number; data?: { error?: unknown } } }
+      )?.response;
+      if (response?.status === 429) {
+        // Rate window resets within ~20s. Say exactly that to the user —
+        // the previously sent code (if any) stays valid for 15 minutes.
+        throw new ConvexError(
+          "Too many code requests just now. Wait about a minute and tap Send code again — any code you already received is still valid for 15 minutes.",
+        );
+      }
+      channelStatus.push(
+        `platform OTP: HTTP ${response?.status ?? "no response"}${
+          typeof response?.data?.error === "string"
+            ? ` — ${response.data.error}`
+            : ""
         }`,
       );
+      console.warn(`[ECQM] platform OTP send failed: ${channelStatus[channelStatus.length - 1]}`);
     }
-    console.log(
-      `[ECQM] OTP send total ${Date.now() - sendStartedAt}ms for ${email}`,
+
+    // Channel 4 — branded gateway email (same template as every other ECQM
+    // notification). Only reached when everything above failed.
+    try {
+      const sender = `${process.env.EVENT_FROM_NAME ?? "MTN EV Charging"} <${process.env.EVENT_FROM ?? "noreply@mtnnigeriaevqueuemanager.freebuff.app"}>`;
+      const res = await fetch(`${gatewayBaseUrl()}/v1/email/send`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${process.env.VLY_INTEGRATION_KEY}`,
+          "Content-Type": "application/json",
+          "X-Vly-Version": "0.1.0",
+        },
+        body: JSON.stringify({
+          to: [email],
+          from: sender,
+          subject,
+          html,
+          text,
+        }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      const body = (await res.json().catch(() => ({}))) as Record<
+        string,
+        unknown
+      >;
+      if (!res.ok || body.status === "failed") {
+        const why =
+          typeof body.error === "string"
+            ? body.error
+            : body.status === "failed"
+              ? String(body.error ?? "unknown gateway failure")
+              : `HTTP ${res.status}`;
+        console.warn(`[ECQM] branded OTP email rejected: ${why}`);
+        channelStatus.push(`branded gateway: ${why}`);
+      } else {
+        console.log(
+          `[ECQM] branded OTP delivered to ${email} (${Date.now() - sendStartedAt}ms)`,
+        );
+        // fall through to the summary; at least one channel said yes
+      }
+    } catch (err) {
+      const why =
+        err instanceof Error && /timeout|abort/i.test(err.message)
+          ? "timeout"
+          : (err as { message?: string })?.message ?? "unknown error";
+      console.warn(`[ECQM] branded OTP email channel failed: ${why}`);
+      channelStatus.push(`branded gateway: ${why}`);
+    }
+
+    // No channel delivered. Make EVERY failure visible: ConvexError data is
+    // sent to the client even for unauthenticated production calls.
+    console.warn(
+      `[ECQM] OTP send finished with NO delivered mail (${Date.now() - sendStartedAt}ms) for ${email}: ${channelStatus.join("; ")}`,
+    );
+    throw new ConvexError(
+      `Could not email your sign-in code (${Date.now() - sendStartedAt}ms). Delivery summary: ${channelStatus.join("; ")}. Admin fix set: activate the n8n “login-code” workflow, or set BREVO_API_KEY + BREVO_SENDER_EMAIL (a verified Brevo sender) in the Keys tab — the Freebuff gateway's email endpoints only deliver to test addresses in their current mode. You can continue as a guest meanwhile.`,
     );
   },
 });
@@ -238,23 +248,9 @@ const freebuffEmailOtpUrl = (): string =>
 function freebuffEmailOtpHeaders(): Record<string, string> {
   const key = process.env.VLY_INTEGRATION_KEY;
   if (!key) {
-    throw new Error(
+    throw new ConvexError(
       "VLY_INTEGRATION_KEY is not set on this Convex deployment, so email sign-in cannot send codes.",
     );
   }
   return { Authorization: `Bearer ${key}` };
-}
-
-// Never stringify the whole request error: it carries the request headers.
-function freebuffEmailOtpReason(error: unknown): string {
-  const response = (
-    error as { response?: { status?: number; data?: { error?: unknown } } }
-  )?.response;
-  const detail =
-    typeof response?.data?.error === "string" ? `: ${response.data.error}` : "";
-  if (response) {
-    return `The platform OTP mailer rejected the request (HTTP ${response.status}${detail}).`;
-  }
-  const message = error instanceof Error ? error.message : String(error);
-  return `The platform OTP mailer failed: ${message}.`;
 }
