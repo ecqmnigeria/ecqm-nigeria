@@ -189,6 +189,31 @@ work fully on the live (non-embedded) domain.
 7. Emails render in the inbox (both in light and dark mail apps) with all
    values filled and no "-".
 
+## Part 3 — Preventing the sign-in "Server Error" outage from recurring
+
+The Oct 2026 outage (`[Request ID: …] Server Error` on every sign-in) was caused
+by **silent deployment drift**: the built bundle baked a stale Convex URL while
+backend fixes landed elsewhere. Prevention now built into the app:
+
+| Layer | What it does |
+|---|---|
+| `src/lib/convexUrl.ts` | Single source of truth for the deployment URL; both the app client and the auth form import it. The platform `.env` value is overridden by this constant. |
+| `src/lib/deploymentGuard.ts` + `main.tsx` banner | At boot, compares the bake-time `VITE_CONVEX_URL` with the constant. On a mismatch it shows a red on-screen banner and a console error — the outage becomes loud instead of silent. |
+| Boot liveness ping | Fire-and-forget check that the configured deployment answers (auth OIDC discovery); a dead/404 deployment is console-flagged immediately. |
+| `otpSendStatus` table | Production masks every thrown error as "Server Error"; the OTP send path records its real outcome there, so the sign-in form shows the actual cause (rate limit, channel failures, etc.). |
+| `GET /api/ops/status` | Public diagnostic (`<deployment>.convex.site/api/ops/status`) proving sweep heartbeat, notification outcomes and email-gateway config — one curl answers "is the system even running?" |
+
+### Starting a new session on this project (do this first)
+
+1. Run `bunx convex env list` and confirm the CLI is pointed at **the same
+   deployment** the site uses (`src/lib/convexUrl.ts`).
+2. Confirm `EVENT_FROM_NAME` / `EVENT_FROM` are set (sender branding).
+3. Every backend change: `bun convex dev --once` — and verify in the output
+   banner which deployment accepted the push **before** testing anything.
+4. End-to-end canary: trigger one sign-in code
+   (`POST <CONVEX_URL>/api/actions auth:signIn`, provider `email-otp`) and
+   confirm the chosen channel in the Convex logs.
+
 ### Known limitations (by design)
 
 - The native "Install app" dialog is offered by Chrome/Edge on the live

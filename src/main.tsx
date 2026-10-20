@@ -7,6 +7,7 @@ import { ConvexReactClient } from "convex/react";
 import React, { StrictMode, useEffect, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { CONVEX_URL } from "@/lib/convexUrl";
+import { DRIFT_MESSAGE, pingDeployment } from "@/lib/deploymentGuard";
 import { BrowserRouter, Route, Routes, useLocation } from "react-router";
 import "./index.css";
 
@@ -96,6 +97,37 @@ if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
 
 
 
+/** Silent for users when config is correct; loud (banner + console) when the
+ *  build's baked Convex URL drifts from the code constant — the exact silent
+ *  failure that produced a week of masked "[Request ID: …] Server Error"
+ *  sign-ins during the Oct 2026 stale-deployment outage. */
+function DeploymentDriftGuard() {
+  useEffect(() => {
+    if (!DRIFT_MESSAGE) void pingDeployment();
+  }, []);
+  if (!DRIFT_MESSAGE) return null;
+  return (
+    <div
+      role="alert"
+      style={{
+        position: "fixed",
+        bottom: 0,
+        left: 0,
+        right: 0,
+        zIndex: 9999,
+        padding: "10px 14px",
+        background: "#7f1d1d",
+        color: "#fff",
+        fontSize: 12,
+        lineHeight: 1.5,
+      }}
+    >
+      <strong>Configuration problem:</strong> {" "}
+      {DRIFT_MESSAGE}
+    </div>
+  );
+}
+
 function RouteSyncer() {
   const location = useLocation();
   useEffect(() => {
@@ -123,6 +155,7 @@ function RouteSyncer() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <RootErrorBoundary>
+      <DeploymentDriftGuard />
       <ToolbarErrorBoundary>
         <VlyToolbar />
       </ToolbarErrorBoundary>
