@@ -17,6 +17,7 @@ import {
 import { useAuth } from "@/hooks/use-auth";
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
+import { CONVEX_URL } from "@/lib/convexUrl";
 import logo from "@/assets/logo.svg";
 import { ArrowRight, Loader2, Mail, UserX, Zap } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
@@ -55,9 +56,7 @@ function resolveRedirectAfterAuth(
 // table; read that record so the form can say exactly what happened.
 async function checkOtpSendStatus(email: string) {
   try {
-    const client = new ConvexHttpClient(
-      import.meta.env.VITE_CONVEX_URL as string,
-    );
+    const client = new ConvexHttpClient(CONVEX_URL);
     return await client.query(api.otpSendStatus.latest, { email });
   } catch (error) {
     console.warn("[ECQM] otpSendStatus lookup failed:", error);
@@ -120,9 +119,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       return;
     } catch {
       // WebSocket keeps failing — same auth:signIn action over HTTP fetch.
-      const client = new ConvexHttpClient(
-        import.meta.env.VITE_CONVEX_URL as string,
-      );
+      const client = new ConvexHttpClient(CONVEX_URL);
       await client.action(api.auth.signIn, {
         provider: "email-otp",
         params: { email },
