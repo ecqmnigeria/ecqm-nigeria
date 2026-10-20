@@ -157,53 +157,15 @@ async function sendVerificationRequest(
     channelStatus.push("brevo: not configured");
   }
 
-  // Channel 3 — platform OTP mailer on the VLY gateway. This endpoint accepts
-  // ordinary real inbox domains; it is rate-limited to roughly five sends per
-  // burst with a ~20s reset, so a user tapping "Send code" in quick
-  // succession can exhaust it. 429s are translated into a clear message the
-  // sign-in form reads from otpSendStatus.
+  // Channel 3 — branded gateway email (same From as every other ECQM
+  // notification: EVENT_FROM_NAME <EVENT_FROM>, e.g.
+  // "MTN Nigeria ECQM <ev.charge.mtnnigeria@gmail.com>"). This endpoint
+  // HONOURS the sender we pass, so it runs BEFORE the platform OTP mailer:
+  // that mailer stamps the gateway's own project sender (the unbranded
+  // "empty-meals-remain"-style name) and ignores anything we brand.
+  // Also reached on rate-limit 429s from earlier channels — the branded
+  // endpoint may still have budget.
   let platformRateLimited = false;
-  try {
-    await axios.post(
-      freebuffEmailOtpUrl(),
-      {
-        to: email,
-        otp: token,
-        appName: process.env.VLY_APP_NAME || "MTN EV Charging (ECQM)",
-      },
-      {
-        headers: {
-          ...freebuffEmailOtpHeaders(),
-        },
-        timeout: 10_000,
-      },
-    );
-    await reportSent("platform OTP");
-    return;
-  } catch (error) {
-    const response = (
-      error as { response?: { status?: number; data?: { error?: unknown } } }
-    )?.response;
-    if (response?.status === 429) {
-      platformRateLimited = true;
-      channelStatus.push("platform OTP: HTTP 429 (rate limit)");
-    } else {
-      channelStatus.push(
-        `platform OTP: HTTP ${response?.status ?? "no response"}${
-          typeof response?.data?.error === "string"
-            ? ` — ${response.data.error}`
-            : ""
-        }`,
-      );
-      console.warn(
-        `[ECQM] platform OTP send failed: ${channelStatus[channelStatus.length - 1]}`,
-      );
-    }
-  }
-
-  // Channel 4 — branded gateway email (same template as every other ECQM
-  // notification). Reached when the platform channel failed — including
-  // rate-limit 429s, because the branded endpoint may still have budget.
   try {
     const sender = `${process.env.EVENT_FROM_NAME ?? "MTN EV Charging"} <${process.env.EVENT_FROM ?? "noreply@mtnnigeriaevqueuemanager.freebuff.app"}>`;
     const res = await fetch(`${gatewayBaseUrl()}/v1/email/send`, {
@@ -243,6 +205,51 @@ async function sendVerificationRequest(
         : (err as { message?: string })?.message ?? "unknown error";
     console.warn(`[ECQM] branded OTP email channel failed: ${why}`);
     channelStatus.push(`branded gateway: ${why}`);
+  }
+
+  // Channel 4 — platform OTP mailer on the VLY gateway: LAST RESORT ONLY.
+  // Accepts ordinary real inbox domains (rate-limited to roughly five sends
+  // per burst with a ~20s reset), but its From header is the gateway's own
+  // project sender and cannot be branded from this codebase, so mail leaving
+  // through it MAY show the unbranded name. It only runs when every branded
+  // channel failed — a deliverable code beats branding. 429s are translated
+  // into a clear message the sign-in form reads from otpSendStatus.
+  try {
+    await axios.post(
+      freebuffEmailOtpUrl(),
+      {
+        to: email,
+        otp: token,
+        appName: process.env.VLY_APP_NAME || "MTN EV Charging (ECQM)",
+      },
+      {
+        headers: {
+          ...freebuffEmailOtpHeaders(),
+        },
+        timeout: 10_000,
+      },
+    );
+    await reportSent("platform OTP");
+    return;
+  } catch (error) {
+    const response = (
+      error as { response?: { status?: number; data?: { error?: unknown } } }
+    )?.response;
+    if (response?.status === 429) {
+      platformRateLimited = true;
+      channelStatus.push("platform OTP: HTTP 429 (rate limit)");
+    } else {
+      channelStatus.push(
+        `platform OTP: HTTP ${response?.status ?? "no response"}${
+          typeof response?.data?.error === "string"
+            ? ` — ${response.data.error}`
+            : ""
+        }`,
+      );
+      console.warn(
+        `[ECQM] platform OTP send failed: ${channelStatus[channelStatus.length - 1]}`,
+      );
+    }
   }
 
   const summary = channelStatus.join("; ");
