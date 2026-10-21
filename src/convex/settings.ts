@@ -35,7 +35,6 @@ export const update = mutation({
     maxBookingDurationMinutes: v.optional(v.number()),
     emailNotifications: v.optional(v.boolean()),
     pushNotifications: v.optional(v.boolean()),
-    stationCount: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     await requireAdminId(ctx);
@@ -90,37 +89,9 @@ export const update = mutation({
 
     await ctx.db.patch(s._id, patch);
 
-    // Adjust the number of charging bays if requested.
-    if (args.stationCount !== undefined) {
-      if (args.stationCount < 1 || args.stationCount > 20) {
-        throw new Error("Station count must be between 1 and 20.");
-      }
-      const stations = await ctx.db.query("chargingStations").collect();
-      const sorted = stations.sort((a, b) => a.orderIndex - b.orderIndex);
-      if (args.stationCount > sorted.length) {
-        for (let i = sorted.length; i < args.stationCount; i++) {
-          await ctx.db.insert("chargingStations", {
-            name: `Bay ${i + 1}`,
-            status: "available",
-            orderIndex: i,
-          });
-        }
-      } else if (args.stationCount < sorted.length) {
-        const removable = sorted
-          .slice()
-          .reverse()
-          .filter((st) => st.status !== "occupied");
-        const toRemove = sorted.length - args.stationCount;
-        if (removable.length < toRemove) {
-          throw new Error(
-            "Cannot remove bays while EVs are plugged in. Mark them charged first.",
-          );
-        }
-        for (let i = 0; i < toRemove; i++) {
-          await ctx.db.delete(removable[i]._id);
-        }
-      }
-    }
+    // The station/gun layout lives in STATION_DEFS (roleBootstrap.ts) and is
+    // converged idempotently by ensureBootstrap — the number of bays is no
+    // longer a free-form admin setting.
 
     return await getSettingsOrDefault(ctx);
   },

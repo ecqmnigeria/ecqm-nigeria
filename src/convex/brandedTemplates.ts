@@ -73,7 +73,7 @@ const BRAND: Record<string, BrandCopy> = {
     heroBg: "#FFCC00",
   },
   your_turn: {
-    eyebrow: "Bay ready",
+    eyebrow: "Charging gun ready",
     heroIcon: "🔌",
     heroTitle: "It's your turn",
     heroSubtitle: "Move in and plug in now",
@@ -125,7 +125,7 @@ const BRAND: Record<string, BrandCopy> = {
     eyebrow: "Queue update",
     heroIcon: "📍",
     heroTitle: "You're #{{queuePosition}} in the queue",
-    heroSubtitle: "We'll alert you when a bay frees up",
+    heroSubtitle: "We'll alert you when a gun frees up",
     heroBg: "#FFCC00",
   },
   turn_soon: {
@@ -173,26 +173,26 @@ function detailRows(type: string): string {
     case "your_turn":
       return `
       <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
-        ${row("Bay", "station")}
+        ${row("Gun", "station")}
         ${row("Session length", "chargeMinutes")}
       </table>`;
     case "charging_started":
       return `
       <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
-        ${row("Bay", "station")}
+        ${row("Gun", "station")}
         ${row("Session length", "chargeMinutes")}
         ${row("Ends around", "endTime")}
       </table>`;
     case "almost_done":
       return `
       <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
-        ${row("Bay", "station")}
+        ${row("Gun", "station")}
         ${row("Ends around", "endTime")}
       </table>`;
     case "fully_charged":
       return `
       <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
-        ${row("Bay", "station")}
+        ${row("Gun", "station")}
         ${row("Fully charged at", "completedAt")}
         ${row("Move within", "graceMinutes")}
       </table>`;
@@ -203,13 +203,13 @@ function detailRows(type: string): string {
         ${row("Email", "userEmail")}
         ${row("Vehicle reg", "vehicleReg")}
         ${row("Phone", "phone")}
-        ${row("Bay", "station")}
+        ${row("Gun", "station")}
         ${row("Fully charged at", "completedAt")}
       </table>`;
     case "driver_escalation":
       return `
       <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
-        ${row("Bay", "station")}
+        ${row("Gun", "station")}
         ${row("Overstay by", "graceMinutes")}
       </table>`;
     case "queue_update":

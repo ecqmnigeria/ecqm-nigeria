@@ -57,7 +57,7 @@ export default function Dashboard() {
   const ensureBootstrap = useMutation(api.roleBootstrap.ensureBootstrap);
 
   // Bootstrap: first signed-in non-anonymous user becomes the operator/admin;
-  // settings row + default bays are provisioned on first load.
+  // settings row + default charging guns are provisioned on first load.
   useEffect(() => {
     if (!isLoading && user && !user.isAnonymous) {
       claimFirstAdmin({}).catch(() => undefined);
@@ -88,8 +88,8 @@ export default function Dashboard() {
       subtitle={
         isAdmin
           ? displayName
-            ? `${displayName} · Live bays, queue and analytics`
-            : "Live bays, queue and analytics"
+            ? `${displayName} · Live guns, queue and analytics`
+            : "Live guns, queue and analytics"
           : displayName
             ? `Welcome back, ${displayName}`
             : "Reserve a slot or hold your place in line"

@@ -155,3 +155,12 @@ export function overlaps(
 export function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
 }
+
+/**
+ * Full display name for a charging gun, e.g. "Riyom · Gun A". Stations hold
+ * two guns (A/B); with 12 rows the plain station name is ambiguous, so every
+ * user-facing mention of a gun uses this label.
+ */
+export function gunLabel(s: { name: string; gun?: string }): string {
+  return s.gun ? `${s.name} · Gun ${s.gun}` : s.name;
+}

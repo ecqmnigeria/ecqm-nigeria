@@ -152,7 +152,7 @@ export function emailTemplate(type: string, title: string, message: string, extr
       return {
         subject: `It's your turn — plug in now`,
         body: `
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">A bay is ready for you at ${p("station") || "the station"}.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">A charging gun is ready for you at ${p("station") || "the station"}.</p>
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your EV now</b>, plug in, then confirm “I've started charging” in ECQM to start your ${mins("chargeMinutes", 45)} session.</p>
           <p style="margin:0;color:#6b7280;font-size:13px;">Your session timer only starts after you confirm — but don't linger, other drivers are waiting.</p>`,
       };
@@ -181,7 +181,7 @@ export function emailTemplate(type: string, title: string, message: string, extr
       }
     case "admin_escalation":
       return {
-        subject: `🚨 Overstay: ${p("userName")} — ${p("station") || "bay"}`,        body: `
+        subject: `🚨 Overstay: ${p("userName")} — ${p("station") || "the gun"}`,        body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>${p("userName")}</b> (${p("userEmail")}) has not moved their EV from ${p("station") || "the bay"}.</p>
           <table style="width:100%;border-collapse:collapse;font-size:14px;color:#374151;">
             <tr><td style="padding:6px 0;color:#6b7280;">Vehicle reg</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("vehicleReg") || "—"}</td></tr>

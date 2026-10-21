@@ -1,7 +1,8 @@
+
 import { v } from "convex/values";
 import { query, mutation } from "./_generated/server";
 import { requireAdminId } from "./helpers";
-import { todayKey, fmtTime } from "./util";
+import { todayKey, fmtTime, gunLabel } from "./util";
 import { getQueue, getWaitingDrivers, notifyUser, promoteNextInQueue, releaseStation, renumberQueue } from "./bookingCore";
 import { GRACE_PERIOD_MINUTES } from "./util";
 
@@ -96,7 +97,9 @@ export const overview = query({
           booking?.status === "confirmed" && booking.turnAt !== undefined;
         return {
           _id: s._id,
-          name: s.name,
+          name: gunLabel(s),
+          gun: s.gun ?? null,
+          location: s.location ?? null,
           status: s.status,
           booking: booking
             ? {
@@ -182,7 +185,7 @@ export const adminMarkCharged = mutation({
     const station = await ctx.db.get(args.stationId);
     if (!station) throw new Error("Station not found.");
     if (station.status !== "occupied" || !station.currentBookingId) {
-      throw new Error("No EV is charging in this bay.");
+      throw new Error("No EV is charging in this gun.");
     }
     const booking = await ctx.db.get(station.currentBookingId);
     if (!booking) throw new Error("Active booking not found.");
@@ -206,9 +209,9 @@ export const adminMarkCharged = mutation({
       bookingId: booking._id,
       type: "fully_charged",
       title: "Your EV is fully charged!",
-      message: `Your EV is fully charged! Please move your vehicle from ${station.name} within ${GRACE_PERIOD_MINUTES} minutes.`,
+      message: `Your EV is fully charged! Please move your vehicle from ${gunLabel(station)} within ${GRACE_PERIOD_MINUTES} minutes.`,
       payload: {
-        station: station.name,
+        station: gunLabel(station),
         graceMinutes: GRACE_PERIOD_MINUTES,
       },
     });
@@ -309,7 +312,7 @@ export const adminForceStart = mutation({
       title: "Charging session started",
       message: `Your charging session has started${booking.slotStartTime !== undefined ? ` (scheduled ${fmtTime(booking.slotStartTime)} UTC)` : ""}. Please plug in your EV.`,
       payload: {
-        station: station?.name ?? "",
+        station: station ? gunLabel(station) : "",
         chargeMinutes: String(settingsRow?.slotDurationMinutes ?? 45),
         graceMinutes: String(GRACE_PERIOD_MINUTES),
       },

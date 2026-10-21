@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { query, mutation } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { requireUserId } from "./helpers";
-import { todayKey, fmtTime, isValidDateKey, isWeekday } from "./util";
+import { todayKey, fmtTime, isValidDateKey, isWeekday, gunLabel } from "./util";
 import { buildSlots, getQueue, getWaitingDrivers, notifyUser, promoteNextInQueue, releaseStation, renumberQueue, type SlotInfo } from "./bookingCore";
 
 /**
@@ -278,7 +278,8 @@ export const bookSlot = mutation({
     const duration = (settingsRow?.slotDurationMinutes ?? 45) * 60_000;
     const stations = await ctx.db.query("chargingStations").collect();
     const capacity = stations.filter((s) => s.status !== "maintenance").length;
-    if (capacity === 0) throw new Error("All bays are under maintenance.");
+    if (capacity === 0)
+      throw new Error("All charging guns are under maintenance.");
 
     const dayBookings = await ctx.db
       .query("bookings")
@@ -336,7 +337,7 @@ export const bookSlot = mutation({
         bookingId,
         type: "booking_confirmed",
         title: "Added to queue",
-        message: `All bays were taken for that window — you're #${q.length + 1} in the queue for ${dateKey}.`,
+        message: `All charging guns were taken for that window — you're #${q.length + 1} in the queue for ${dateKey}.`,
         payload: {
           queuePosition: String(q.length + 1),
           when: dateKey,
@@ -375,7 +376,7 @@ export const bookSlot = mutation({
       payload: {
         when: dateKey,
         chargeMinutes: String(settingsRow?.slotDurationMinutes ?? 45),
-        station: freeBay?.name ?? "the charging station",
+        station: freeBay ? gunLabel(freeBay) : "the charging gun",
         queuePosition: String(dayBookingCount + 1),
       },
     });
@@ -401,7 +402,10 @@ export const startCharging = mutation({
         !x.isQueued &&
         x.stationId,
     );
-    if (!b) throw new Error("No bay assigned to you yet — wait for your turn notification.");
+    if (!b)
+      throw new Error(
+        "No charging gun assigned to you yet — wait for your turn notification.",
+      );
     if (b.chargingStartedAt) throw new Error("Your session has already started.");
 
     const settingsRow = await ctx.db.query("businessSettings").first();
@@ -435,9 +439,9 @@ export const startCharging = mutation({
       bookingId: b._id,
       type: "charging_started",
       title: "Charging started",
-      message: `Your session at ${station?.name ?? "the station"} has started. Ends around ${fmtTime(slotEndTime)}.`,
+      message: `Your session at ${station ? gunLabel(station) : "the station"} has started. Ends around ${fmtTime(slotEndTime)}.`,
       payload: {
-        station: station?.name ?? "",
+        station: station ? gunLabel(station) : "",
         endTime: fmtTime(slotEndTime),
         chargeMinutes: String(settingsRow?.slotDurationMinutes ?? 45),
       },

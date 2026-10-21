@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { query, mutation } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { requireUserId, requireAdminId, ensureSettings } from "./helpers";
-import { GRACE_PERIOD_MINUTES, overlaps, todayKey, isValidDateKey, fmtTime } from "./util";
+import { GRACE_PERIOD_MINUTES, overlaps, todayKey, isValidDateKey, fmtTime, gunLabel } from "./util";
 import {
   buildSlots,
   getQueue,
@@ -39,7 +39,9 @@ export const stationStatus = query({
         const user = booking ? await ctx.db.get(booking.userId) : null;
         return {
           _id: station._id,
-          name: station.name,
+          name: gunLabel(station),
+          gun: station.gun ?? null,
+          location: station.location ?? null,
           status: station.status,
           orderIndex: station.orderIndex,
           booking: booking
@@ -75,7 +77,9 @@ export const create = mutation({
     const stations = await ctx.db.query("chargingStations").collect();
     const capacity = usableStationCount(stations);
     if (capacity === 0) {
-      throw new Error("All bays are under maintenance. Bookings are paused.");
+      throw new Error(
+        "All charging guns are under maintenance. Bookings are paused.",
+      );
     }
 
     // Duplicate protection: one active booking per user per day.
@@ -200,9 +204,12 @@ export const create = mutation({
             when: dateKey,
             chargeMinutes: String(settings.slotDurationMinutes),
             station: assignedStation
-              ? (stations.find((s) => s._id === assignedStation)?.name ??
-                  "the charging station")
-              : "the charging station",
+              ? gunLabel(
+                  stations.find((s) => s._id === assignedStation) ?? {
+                    name: "the charging gun",
+                  },
+                )
+              : "the charging gun",
           },
     });
 
@@ -269,7 +276,7 @@ export const markCharged = mutation({
     const station = await ctx.db.get(args.stationId);
     if (!station) throw new Error("Station not found.");
     if (station.status !== "occupied" || !station.currentBookingId) {
-      throw new Error("No EV is charging in this bay.");
+      throw new Error("No EV is charging in this gun.");
     }
     const booking = await ctx.db.get(station.currentBookingId);
     if (!booking) throw new Error("Active booking not found.");
@@ -295,9 +302,9 @@ export const markCharged = mutation({
       bookingId: booking._id,
       type: "fully_charged",
       title: "Your EV is fully charged!",
-      message: `Your EV is fully charged! Please move your vehicle from ${station.name} within ${GRACE_PERIOD_MINUTES} minutes.`,
+      message: `Your EV is fully charged! Please move your vehicle from ${gunLabel(station)} within ${GRACE_PERIOD_MINUTES} minutes.`,
       payload: {
-        station: station.name,
+        station: gunLabel(station),
         graceMinutes: String(GRACE_PERIOD_MINUTES),
       },
     });

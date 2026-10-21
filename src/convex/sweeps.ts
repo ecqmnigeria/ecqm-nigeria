@@ -9,6 +9,7 @@ import {
   USER_TRASH_RETENTION_DAYS,
   todayKey,
   fmtTime,
+  gunLabel,
 } from "./util";
 import { getSettingsOrDefault } from "./helpers";
 import { notifyUser, promoteNextInQueue, releaseStation, getQueue, renumberQueue } from "./bookingCore";
@@ -84,7 +85,7 @@ export const sweep = internalMutation({
           title: "10 minutes left",
           message: `Your charging session has 10 minutes remaining. Please get ready to move your EV when the full-charge alert arrives.`,
           payload: {
-            station: station?.name ?? "",
+            station: station ? gunLabel(station) : "",
             endTime: fmtTime(slotEnd),
           },
         });
@@ -112,7 +113,7 @@ export const sweep = internalMutation({
           bookingId: b._id,
           type: "fully_charged",
           title: "Fully charged — move your EV",
-          message: `Your EV is fully charged! Please move your vehicle from ${station?.name ?? "the bay"} within ${GRACE_PERIOD_MINUTES} minutes.`,
+          message: `Your EV is fully charged! Please move your vehicle from ${station ? gunLabel(station) : "the gun"} within ${GRACE_PERIOD_MINUTES} minutes.`,
           payload: {
             station: station?.name ?? "",
             graceMinutes: GRACE_PERIOD_MINUTES,
@@ -239,10 +240,10 @@ export const sweep = internalMutation({
             bookingId: b._id,
             type: "admin_escalation",
             title: "Overstay escalation",
-            message: `${user?.name ?? user?.email ?? "A driver"} has not moved their EV from ${station?.name ?? "the bay"} more than ${GRACE_PERIOD_MINUTES * 2} minutes after full charge.`,
+            message: `${user?.name ?? user?.email ?? "A driver"} has not moved their EV from ${station ? gunLabel(station) : "the gun"} more than ${GRACE_PERIOD_MINUTES * 2} minutes after full charge.`,
             payload: {
-              station: station?.name ?? "",
-              userName: user?.name ?? "",
+              station: station ? gunLabel(station) : "",
+            userName: user?.name ?? "",
               userEmail: user?.email ?? "",
               vehicleReg: user?.vehicleReg ?? "",
               phone: user?.phone ?? "",
@@ -262,9 +263,9 @@ export const sweep = internalMutation({
           bookingId: b._id,
           type: "driver_escalation",
           title: "Final reminder — move your vehicle now",
-          message: `Your EV finished charging ${GRACE_PERIOD_MINUTES} minutes ago and is still in ${station?.name ?? "the bay"}. Please move it now — if it's not moved within another ${GRACE_PERIOD_MINUTES} minutes, the operator is alerted and the bay is reassigned.`,
+          message: `Your EV finished charging ${GRACE_PERIOD_MINUTES} minutes ago and is still in ${station ? gunLabel(station) : "the gun"}. Please move it now — if it's not moved within another ${GRACE_PERIOD_MINUTES} minutes, the operator is alerted and the bay is reassigned.`,
           payload: {
-            station: station?.name ?? "",
+            station: station ? gunLabel(station) : "",
             graceMinutes: GRACE_PERIOD_MINUTES,
           },
         });

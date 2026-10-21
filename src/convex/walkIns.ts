@@ -1,0 +1,209 @@
+import { v } from "convex/values";
+import { Id } from "./_generated/dataModel";
+import { query, mutation } from "./_generated/server";
+import { requireUserId, requireAdminId } from "./helpers";
+import { combineTs, fmtTime, gunLabel, isWeekday, todayKey } from "./util";
+import { notifyUser } from "./bookingCore";
+
+/** Station list for the walk-in page and the admin QR-code panel. */
+export const stations = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireUserId(ctx);
+    const all = (await ctx.db.query("chargingStations").collect()).sort(
+      (a, b) => a.orderIndex - b.orderIndex,
+    );
+    return all.map((s) => ({
+      label: gunLabel(s),
+      stationName: s.name,
+      gun: s.gun ?? null,
+      location: s.location ?? null,
+      status: s.status,
+      _id: s._id,
+    }));
+  },
+});
+
+/** Walk-in page data: the gun's identity + who occupies it right now. */
+export const stationInfo = query({
+  args: { stationId: v.id("chargingStations") },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    const station = await ctx.db.get(args.stationId);
+    if (!station) return null;
+
+    let occ: {
+      userName: string;
+      status: string;
+      slotEndTime: number | null;
+    } | null = null;
+    if (station.currentBookingId) {
+      const booking = await ctx.db.get(station.currentBookingId);
+      if (booking && booking.releasedAt === undefined) {
+        const user = await ctx.db.get(booking.userId);
+        occ = {
+          userName: user?.name ?? user?.email ?? "Another driver",
+          status: booking.status,
+          slotEndTime: booking.slotEndTime ?? null,
+        };
+      }
+    }
+
+    // Whether the signed-in driver already has a booking/session in play
+    // today — they must finish (or cancel) it before a walk-in session.
+    const today = todayKey();
+    const myBookings = await ctx.db
+      .query("bookings")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    const mine = myBookings.filter(
+      (b) =>
+        b.bookingDate === today &&
+        (["pending", "confirmed", "charging"].includes(b.status) ||
+          (b.status === "completed" && b.releasedAt === undefined)),
+    );
+
+    return {
+      _id: station._id,
+      name: station.name,
+      gun: station.gun ?? null,
+      location: station.location ?? null,
+      status: station.status,
+      occupant: occ,
+      myActiveBooking: mine[0]
+        ? { status: mine[0].status, stationId: mine[0].stationId ?? null }
+        : null,
+    };
+  },
+});
+
+/**
+ * Walk-in check-in: a driver who just PHYSICALLY plugged their EV into a free
+ * gun (no admin around, no pre-booked slot) claims that gun as their active
+ * session from the walk-in page reachable via the QR code at the station.
+ *
+ * Why the driver must tap this: the gun's slot/queue assignment and the whole
+ * lifecycle (45-min auto-complete, "move your EV" grace, overstay escalation,
+ * queue promotion) are driven by booking + station records. Without a record
+ * the unattended gun would look free forever: another driver could be booked
+ * onto it while an unrecorded EV is on it, and nobody gets the fully-charged /
+ * move-your-EV notifications.
+ */
+export const checkIn = mutation({
+  args: {
+    stationId: v.id("chargingStations"),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    const today = todayKey();
+    const now = Date.now();
+
+    if (!isWeekday(today)) {
+      throw new Error(
+        "Walk-in charging is closed on weekends — it runs Monday to Friday.",
+      );
+    }
+
+    const station = await ctx.db.get(args.stationId);
+    if (!station) throw new Error("This charging gun doesn't exist.");
+    if (station.status === "maintenance") {
+      throw new Error(
+        "This gun is under maintenance — use another charging gun.",
+      );
+    }
+    if (station.currentBookingId !== undefined) {
+      throw new Error(
+        "This gun is already in use — check another free gun at the station or join the queue.",
+      );
+    }
+
+    // One session per driver per day, exactly like booked slots: a live
+    // booking (or an unreleased completed session still blocking the bay)
+    // must be settled first.
+    const myBookings = await ctx.db
+      .query("bookings")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    if (
+      myBookings.some(
+        (b) =>
+          b.bookingDate === today &&
+          (["pending", "confirmed", "charging"].includes(b.status) ||
+            (b.status === "completed" && b.releasedAt === undefined)),
+      )
+    ) {
+      throw new Error(
+        "You already have an active booking or session today — finish or cancel it first, then check in again.",
+      );
+    }
+
+    // Operating hours: a walk-in session has to fit a full charge before the
+    // station closes, same as a booked slot.
+    const settingsRow = await ctx.db.query("businessSettings").first();
+    const sessionMs = (settingsRow?.slotDurationMinutes ?? 45) * 60_000;
+    const open = combineTs(today, settingsRow?.openingTime ?? "08:00");
+    const close = combineTs(today, settingsRow?.closingTime ?? "16:00");
+    if (now < open || now + sessionMs > close) {
+      throw new Error(
+        `Walk-in charging runs ${settingsRow?.openingTime ?? "08:00"}–${settingsRow?.closingTime ?? "16:00"} and a session needs ${Math.round(sessionMs / 60_000)} minutes. Come back during operating hours.`,
+      );
+    }
+
+    const slotEndTime = now + sessionMs;
+    const bookingId: Id<"bookings"> = await ctx.db.insert("bookings", {
+      userId,
+      stationId: station._id,
+      bookingDate: today,
+      slotStartTime: now,
+      slotEndTime,
+      status: "charging",
+      chargingStartedAt: now,
+      isQueued: false,
+      reminded: true,
+      walkIn: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await ctx.db.patch(station._id, {
+      status: "occupied",
+      currentBookingId: bookingId,
+    });
+
+    await notifyUser(ctx, {
+      userId,
+      bookingId,
+      type: "charging_started",
+      title: "Walk-in charging started",
+      message: `Your session at ${gunLabel(station)} has started. Ends around ${fmtTime(slotEndTime)} — we'll alert you when your EV is fully charged.`,
+      payload: {
+        station: gunLabel(station),
+        endTime: fmtTime(slotEndTime),
+        chargeMinutes: String(settingsRow?.slotDurationMinutes ?? 45),
+      },
+    });
+
+    return { ok: true, bookingId, slotEndTime };
+  },
+});
+
+/** Admin: retire a gun that's physically unavailable (staff change, fault). */
+export const setMaintenance = mutation({
+  args: {
+    stationId: v.id("chargingStations"),
+    maintenance: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
+    const station = await ctx.db.get(args.stationId);
+    if (!station) throw new Error("Charging gun not found.");
+    if (args.maintenance && station.status === "occupied") {
+      throw new Error(
+        "A driver is on this gun — wait for the session to finish first.",
+      );
+    }
+    await ctx.db.patch(station._id, {
+      status: args.maintenance ? "maintenance" : "available",
+    });
+    return { ok: true };
+  },
+});

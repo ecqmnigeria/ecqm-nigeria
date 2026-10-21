@@ -252,7 +252,7 @@ function ChargePanel() {
   const handleMoved = async () => {
     try {
       await confirmMoved({});
-      toast.success("Thanks! The bay is free for the next driver.");
+      toast.success("Thanks! The charging gun is free for the next driver.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't confirm.");
     }
@@ -385,7 +385,7 @@ function ChargePanel() {
               <p className="text-sm font-medium">No available slots this day</p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {dayOffset === 0
-                  ? "Every remaining window is taken or already past — join the queue and we'll alert you when a bay frees up."
+                  ? "Every remaining window is taken or already past — join the queue and we'll alert you when a charging gun frees up."
                   : "This day is fully booked or the station is closed (weekends). Join the queue to hold your place in line."}
               </p>
               <Button
@@ -422,7 +422,7 @@ function ChargePanel() {
                         {s.isPast
                           ? "Passed"
                           : s.capacity - s.booked > 0
-                            ? `${s.capacity - s.booked} bay${s.capacity - s.booked > 1 ? "s" : ""} free`
+                            ? `${s.capacity - s.booked} gun${s.capacity - s.booked > 1 ? "s" : ""} free`
                             : "Available"}
                       </p>
                     </button>
@@ -434,7 +434,7 @@ function ChargePanel() {
                   <p className="text-sm font-medium">No bookable windows left</p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {dayOffset === 0
-                      ? "Every remaining window has already passed or is taken — join the queue and we'll alert you when a bay frees up."
+                      ? "Every remaining window has already passed or is taken — join the queue and we'll alert you when a charging gun frees up."
                       : "This day is fully booked. Join the queue to hold your place in line."}
                   </p>
                   <Button
@@ -551,7 +551,7 @@ function SessionCard({
             )}
           </div>
           <p className="mt-3 text-sm text-muted-foreground">
-            Your bay is ready. Plug in your EV, then confirm below to start your{" "}
+            Your charging gun is ready. Plug in your EV, then confirm below to start your{" "}
             {myToday.slotEndTime && myToday.slotStartTime
               ? Math.round((myToday.slotEndTime - myToday.slotStartTime) / 60_000)
               : 45}

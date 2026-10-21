@@ -60,10 +60,13 @@ import {
 } from "@/components/ui/table";
 import { dateKeyOffset, fmtCountdown, fmtDateKey, fmtTime, useNow } from "./useDayKey";
 import { InstallBanner } from "@/components/pwa/InstallBanner";
+import { QRCodeSVG } from "qrcode.react";
 
 type StationView = {
   _id: string;
   name: string;
+  gun: string | null;
+  location: string | null;
   status: string;
   booking: {
     _id: string;
@@ -173,6 +176,8 @@ export function AdminDashboard({
 
   const overview = useQuery(api.adminBookings.overview);
   const settings = useQuery(api.settings.get) as Settings | undefined;
+  // Full gun list (name/gun/location/status) for the walk-in QR panel.
+  const stationList = useQuery(api.walkIns.stations);
 
   return (
     <div className="space-y-6">
@@ -211,6 +216,7 @@ export function AdminDashboard({
               <SettingsPanel
                 initial={settings}
                 currentBays={overview.stations.length}
+                stationList={stationList}
               />
             )}
             <NotificationTemplatePanel />
@@ -292,7 +298,7 @@ function LiveOps({
       {/* Bays */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">Charging bays</CardTitle>
+          <CardTitle className="text-base">Charging guns</CardTitle>
         </CardHeader>
         <CardContent>
           {overview === undefined ? (
@@ -311,7 +317,12 @@ function LiveOps({
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <p className="font-semibold">{s.name}</p>
+                    <div>
+                      <p className="font-semibold">{s.name}</p>
+                      {s.location && (
+                        <p className="text-xs text-muted-foreground">{s.location}</p>
+                      )}
+                    </div>
                     <Badge
                       variant="outline"
                       className={
@@ -622,7 +633,7 @@ function AnalyticsPanel() {
               label="Avg. charging time"
               value={`${data.avgChargingMinutes} min`}
             />
-            <StatCard label="Bay utilization" value={`${data.utilizationPct}%`} />
+            <StatCard label="Gun utilization" value={`${data.utilizationPct}%`} />
             <StatCard
               label="Peak hour (UTC)"
               value={
@@ -997,8 +1008,8 @@ function UsersPanel() {
                     {deleteTarget?.name ?? deleteTarget?.email ?? "This user"}
                   </span>{" "}
                   will be removed from the active users list and can no longer
-                  sign in. Their active bookings are cancelled and any bay
-                  assigned to them is freed. The profile is kept in the trash
+                  sign in. Their active bookings are cancelled and any
+                  charging gun assigned to them is freed. The profile is kept in the trash
                   for 30 days, where it can be restored any time — or deleted
                   permanently sooner.
                 </AlertDialogDescription>
@@ -1024,10 +1035,26 @@ function UsersPanel() {
   );
 }
 
-function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBays: number }) {
+function SettingsPanel({
+  initial,
+  currentBays,
+  stationList,
+}: {
+  initial: Settings;
+  currentBays: number;
+  stationList:
+    | {
+        _id: string;
+        label: string;
+        stationName: string;
+        gun: string | null;
+        location: string | null;
+        status: string;
+      }[]
+    | undefined;
+}) {
   const update = useMutation(api.settings.update);
   const [s, setS] = useState(initial);
-  const [stationCount, setStationCount] = useState(currentBays);
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
@@ -1041,7 +1068,6 @@ function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBay
         maxBookingDurationMinutes: s.maxBookingDurationMinutes,
         emailNotifications: s.emailNotifications,
         pushNotifications: s.pushNotifications,
-        stationCount: stationCount !== currentBays ? stationCount : undefined,
       });
       toast.success("Settings saved.");
     } catch (e) {
@@ -1106,15 +1132,6 @@ function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBay
               }
             />
           </Field>
-          <Field label="Number of bays">
-            <Input
-              type="number"
-              min={1}
-              max={20}
-              value={stationCount}
-              onChange={(e) => setStationCount(Number(e.target.value))}
-            />
-          </Field>
         </div>
         <div className="flex items-center justify-between rounded-lg border border-border/60 p-3">
           <span className="text-sm">Email notifications</span>
@@ -1133,6 +1150,10 @@ function SettingsPanel({ initial, currentBays }: { initial: Settings; currentBay
         <Button className="glow-lime-sm" onClick={save} disabled={saving}>
           {saving ? "Saving…" : "Save settings"}
         </Button>
+
+        <div className="!mt-6">
+          <StationQrPanel stationList={stationList} gunCount={currentBays} />
+        </div>
       </CardContent>
     </Card>
   );
@@ -1744,6 +1765,69 @@ function SlotsMonitor({
                 : ` (${pct}% full).`}
             </p>
           </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * Printable QR codes for every charging gun. Stick each code at its gun:
+ * scanning it opens the walk-in check-in page for that exact gun, which is
+ * how a driver plugs in without an admin physically present.
+ */
+function StationQrPanel({
+  stationList,
+  gunCount,
+}: {
+  stationList:
+    | {
+        _id: string;
+        label: string;
+        stationName: string;
+        gun: string | null;
+        location: string | null;
+        status: string;
+      }[]
+    | undefined;
+  gunCount: number;
+}) {
+  const [showQr, setShowQr] = useState(false);
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+
+  return (
+    <Card className="w-full">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Zap className="size-4 text-primary" />
+          Walk-in check-in codes ({gunCount} charging guns)
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-sm text-muted-foreground">
+          Print and stick one code at each gun. A driver scanning it while
+          plugging in claims that gun as their session — no admin required.
+        </p>
+        <Button size="sm" onClick={() => setShowQr((v) => !v)}>
+          {showQr ? "Hide" : "Show printable QR codes"}
+        </Button>
+        {showQr && (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 print:bg-white">
+            {(stationList ?? []).map((st) => (
+              <div
+                key={st._id}
+                className="rounded-lg border border-border/60 p-3 text-center print:border-black"
+              >
+                <QRCodeSVG
+                  value={`${origin}/station/${st._id}`}
+                  size={112}
+                  className="mx-auto"
+                />
+                <p className="mt-2 font-semibold">{st.label}</p>
+                <p className="text-xs text-muted-foreground">{st.location}</p>
+              </div>
+            ))}
+          </div>
         )}
       </CardContent>
     </Card>

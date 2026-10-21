@@ -11,6 +11,7 @@ import {
   MAX_ADVANCE_DAYS,
   isValidDateKey,
   isWeekday,
+  gunLabel,
 } from "./util";
 import { ensureSettings, getSettingsOrDefault } from "./helpers";
 
@@ -249,8 +250,8 @@ export async function promoteNextInQueue(
     bookingId: next._id,
     type: "your_turn",
     title: "It's your turn to charge!",
-    message: `A bay is ready at ${freeBay.name}. Move your EV, plug in, then confirm "I've started charging" in ECQM.`,
-    payload: { station: freeBay.name, chargeMinutes: settings.slotDurationMinutes },
+    message: `A charging gun is ready at ${gunLabel(freeBay)}. Move your EV, plug in, then confirm "I've started charging" in ECQM.`,
+    payload: { station: gunLabel(freeBay), chargeMinutes: settings.slotDurationMinutes },
   });
 
   // Update remaining queue positions and notify each user of their new spot.

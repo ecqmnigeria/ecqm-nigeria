@@ -15,6 +15,7 @@ import "./index.css";
 const Landing = lazy(() => import("./pages/Landing.tsx"));
 const AuthPage = lazy(() => import("./pages/Auth.tsx"));
 const Dashboard = lazy(() => import("./pages/Dashboard.tsx"));
+const StationCheckIn = lazy(() => import("./pages/StationCheckIn.tsx"));
 const LegalPage = lazy(() => import("./pages/LegalPage.tsx"));
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
 
@@ -177,6 +178,21 @@ createRoot(document.getElementById("root")!).render(
                 element={
                   <RequireAuth>
                     <Dashboard />
+                  </RequireAuth>
+                }
+              />
+              {/* Walk-in check-in: the QR code at each charging gun lands
+                  here. RequireAuth preserves /station/:id in returnTo, so a
+                  driver who scans while signed out signs in first and lands
+                  straight back on their gun's check-in page. */}
+              <Route
+                path="/station/:stationId"
+                element={
+                  <RequireAuth
+                    title="Sign in to check in at this charging gun"
+                    description="Scanned a QR at a charging station? Sign in to claim this gun and start your charging session."
+                  >
+                    <StationCheckIn />
                   </RequireAuth>
                 }
               />

@@ -165,7 +165,7 @@ export default function Landing() {
           >
             Available Monday – Friday | 8:00 AM – 4:00 PM
             <span className="mx-2 text-primary">•</span>
-            1 Charging Station Available
+            6 Stations · 12 Charging Guns
             <span className="mx-2 text-primary">•</span>
             Real-time Notifications
           </motion.p>
