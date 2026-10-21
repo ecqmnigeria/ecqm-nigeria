@@ -176,8 +176,9 @@ export const checkIn = mutation({
       title: "Walk-in charging started",
       message: `Your session at ${gunLabel(station)} has started. Ends around ${fmtTime(slotEndTime)} — we'll alert you when your EV is fully charged.`,
       payload: {
-        station: gunLabel(station),
-        endTime: fmtTime(slotEndTime),
+      station: gunLabel(station),
+      location: station.location ?? "",
+      endTime: fmtTime(slotEndTime),
         chargeMinutes: String(settingsRow?.slotDurationMinutes ?? 45),
       },
     });

@@ -379,6 +379,7 @@ export const bookSlot = mutation({
         when: dateKey,
         chargeMinutes: String(settingsRow?.slotDurationMinutes ?? 45),
         station: freeBay ? gunLabel(freeBay) : "the charging gun",
+        location: freeBay?.location ?? "",
         queuePosition: String(dayBookingCount + 1),
       },
     });
@@ -444,6 +445,7 @@ export const startCharging = mutation({
       message: `Your session at ${station ? gunLabel(station) : "the station"} has started. Ends around ${fmtTime(slotEndTime)}.`,
       payload: {
         station: station ? gunLabel(station) : "",
+        location: station?.location ?? "",
         endTime: fmtTime(slotEndTime),
         chargeMinutes: String(settingsRow?.slotDurationMinutes ?? 45),
       },

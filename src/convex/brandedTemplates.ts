@@ -168,18 +168,22 @@ function detailRows(type: string): string {
       <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("When", "when")}
         ${row("Session length", "chargeMinutes")}
+        ${row("Charging gun", "station")}
+        ${row("Location", "location")}
         ${row("Queue position", "queuePosition")}
       </table>`;
     case "your_turn":
       return `
       <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Gun", "station")}
+        ${row("Location", "location")}
         ${row("Session length", "chargeMinutes")}
       </table>`;
     case "charging_started":
       return `
       <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Gun", "station")}
+        ${row("Location", "location")}
         ${row("Session length", "chargeMinutes")}
         ${row("Ends around", "endTime")}
       </table>`;
@@ -187,12 +191,14 @@ function detailRows(type: string): string {
       return `
       <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Gun", "station")}
+        ${row("Location", "location")}
         ${row("Ends around", "endTime")}
       </table>`;
     case "fully_charged":
       return `
       <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Gun", "station")}
+        ${row("Location", "location")}
         ${row("Fully charged at", "completedAt")}
         ${row("Move within", "graceMinutes")}
       </table>`;
@@ -204,12 +210,14 @@ function detailRows(type: string): string {
         ${row("Vehicle reg", "vehicleReg")}
         ${row("Phone", "phone")}
         ${row("Gun", "station")}
+        ${row("Location", "location")}
         ${row("Fully charged at", "completedAt")}
       </table>`;
     case "driver_escalation":
       return `
       <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Gun", "station")}
+        ${row("Location", "location")}
         ${row("Overstay by", "graceMinutes")}
       </table>`;
     case "queue_update":
@@ -240,10 +248,16 @@ function bodyCopy(type: string): string {
     case "welcome":
       return `
       <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
-        Your account has been created successfully. Here's how charging works at the MTN station:
+        Your account has been created successfully. Charging runs on a network of
+        <b>6 stations · 12 charging guns</b> — you can charge at any of them:
       </p>
+      <div style="margin:0 0 26px;background:#fafafa;border:1px solid #eeeeee;border-radius:12px;padding:16px 22px;">
+        <p style="margin:0 0 6px;font-size:14px;color:#1a1a1a;"><b>Riyom</b> — GOP/MTN Plaza (Guns A &amp; B)</p>
+        <p style="margin:0 0 6px;font-size:14px;color:#1a1a1a;"><b>Gurara</b> &amp; <b>Mambilla</b> — Car park, 2nd Floor</p>
+        <p style="margin:0;font-size:14px;color:#1a1a1a;"><b>Dabengwa</b>, <b>Ikogosi</b> &amp; <b>Kajuru</b> — Car park, 3rd Floor</p>
+      </div>
       <div style="margin:0 0 26px;">
-        <p style="margin:0 0 8px;font-size:14px;color:#1a1a1a;"><b>1 · Book a slot</b> — every driver gets a {{chargeMinutes}} session.</p>
+        <p style="margin:0 0 8px;font-size:14px;color:#1a1a1a;"><b>1 · Book a slot</b> — every driver gets a {{chargeMinutes}} session. With no booking? <b>Scan the QR code</b> at any free gun to check in and start a session on the spot.</p>
         <p style="margin:0 0 8px;font-size:14px;color:#1a1a1a;"><b>2 · Arrive &amp; confirm</b> — tap "I've started charging" once plugged in.</p>
         <p style="margin:0 0 8px;font-size:14px;color:#1a1a1a;"><b>3 · Get warned at 10 min left</b> — in-app and by email.</p>
         <p style="margin:0;font-size:14px;color:#1a1a1a;"><b>4 · Move within the grace window</b> of the full-charge alert.</p>
@@ -278,7 +292,7 @@ function bodyCopy(type: string): string {
     case "fully_charged":
       return `
       <p style="margin:0 0 12px;font-size:15px;color:#5f6368;line-height:1.7;">
-        <b>Move your vehicle within {{graceMinutes}}.</b> After that the bay is
+        <b>Move your vehicle within {{graceMinutes}}.</b> After that the gun is
         reassigned to the next driver and the operator is notified.
       </p>
       <p style="margin:0 0 22px;font-size:14px;color:#8a8f98;line-height:1.6;">
@@ -293,10 +307,10 @@ function bodyCopy(type: string): string {
       return `
       <p style="margin:0 0 12px;font-size:15px;color:#5f6368;line-height:1.7;">
         <b>This is the final reminder.</b> If the vehicle is not moved now, the station
-        operator is alerted and the bay is reassigned to the next driver.
+        operator is alerted and the gun is reassigned to the next driver.
       </p>
       <p style="margin:0 0 22px;font-size:14px;color:#8a8f98;line-height:1.6;">
-        Open the app and tap "I've moved my EV" once the bay is clear.
+        Open the app and tap "I've moved my EV" once the gun is clear.
       </p>`;
     case "cancelled":
       return `
@@ -306,12 +320,12 @@ function bodyCopy(type: string): string {
     case "queue_update":
       return `
       <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
-        We'll notify you the moment a bay frees up — no action needed until then.
+        We'll notify you the moment a charging gun frees up — no action needed until then.
       </p>`;
     case "turn_soon":
       return `
       <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
-        Please get your EV ready to move into the bay — we'll alert you the moment it frees up.
+        Please get your EV ready to move into your charging gun — we'll alert you the moment it frees up.
       </p>`;
     default:
       return `

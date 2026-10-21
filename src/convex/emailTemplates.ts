@@ -127,10 +127,17 @@ export function emailTemplate(type: string, title: string, message: string, extr
       return {
         subject: `Welcome to MTN EV Charging, ${p("name") || "driver"}!`,
         body: `
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your account is ready. Here's how charging works:</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your account is ready. Charging now runs on <b>6 stations · 12 charging guns</b>:</p>
+          <ul style="margin:0 0 12px;padding-left:20px;color:#374151;font-size:14px;line-height:1.8;">
+            <li><b>Riyom</b> — GOP/MTN Plaza (Guns A &amp; B)</li>
+            <li><b>Gurara</b> &amp; <b>Mambilla</b> — Car park, 2nd Floor</li>
+            <li><b>Dabengwa</b>, <b>Ikogosi</b> &amp; <b>Kajuru</b> — Car park, 3rd Floor</li>
+          </ul>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">How charging works:</p>
           <ol style="margin:0 0 12px;padding-left:20px;color:#374151;font-size:14px;line-height:1.8;">
             <li><b>Book a slot</b> — every driver gets a <span style="white-space:nowrap;">${mins("chargeMinutes", 45)}</span> session.</li>
             <li><b>Arrive &amp; confirm</b> — tap “I've started charging” once plugged in.</li>
+            <li><b>No booking? No problem</b> — scan the QR code at any free gun to check in and start a session on the spot.</li>
             <li><b>Get warned at 10 min left</b> — in-app + email.</li>
             <li><b>Move within 10 minutes</b> of the full-charge alert.</li>
           </ol>
@@ -144,6 +151,8 @@ export function emailTemplate(type: string, title: string, message: string, extr
           <table style="width:100%;border-collapse:collapse;font-size:14px;color:#374151;">
             <tr><td style="padding:6px 0;color:#6b7280;">When</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("when")}</td></tr>
             <tr><td style="padding:6px 0;color:#6b7280;">Session length</td><td style="padding:6px 0;text-align:right;font-weight:600;">${mins("chargeMinutes", 45)}</td></tr>
+            <tr><td style="padding:6px 0;color:#6b7280;">Charging gun</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("station") || "Assigned when it's your turn"}</td></tr>
+            ${p("location") ? `<tr><td style="padding:6px 0;color:#6b7280;">Location</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("location")}</td></tr>` : ""}
             <tr><td style="padding:6px 0;color:#6b7280;">Queue position</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("queuePosition") || "—"}</td></tr>
           </table>
           <p style="margin:14px 0 0;color:#6b7280;font-size:13px;">Once you're plugged in, open MTN EV Charging (ECQM) and confirm “I've started charging” to begin your session timer.</p>`,
@@ -152,7 +161,7 @@ export function emailTemplate(type: string, title: string, message: string, extr
       return {
         subject: `It's your turn — plug in now`,
         body: `
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">A charging gun is ready for you at ${p("station") || "the station"}.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">A charging gun is ready for you at ${p("station") || "the station"}${p("location") ? ` (${p("location")})` : ""}.</p>
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your EV now</b>, plug in, then confirm “I've started charging” in ECQM to start your ${mins("chargeMinutes", 45)} session.</p>
           <p style="margin:0;color:#6b7280;font-size:13px;">Your session timer only starts after you confirm — but don't linger, other drivers are waiting.</p>`,
       };
@@ -160,7 +169,7 @@ export function emailTemplate(type: string, title: string, message: string, extr
       return {
         subject: `Charging started · ${p("station") || "session active"}`,
         body: `
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your ${mins("chargeMinutes", 45)} session at ${p("station") || "the station"} has begun.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your ${mins("chargeMinutes", 45)} session at ${p("station") || "the station"}${p("location") ? ` (${p("location")})` : ""} has begun.</p>
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">We'll email you when <b>10 minutes remain</b> and again when your EV is <b>fully charged</b>.</p>
           <p style="margin:0;color:#6b7280;font-size:13px;">Ends around ${p("endTime")}.</p>`,
       };
@@ -168,21 +177,21 @@ export function emailTemplate(type: string, title: string, message: string, extr
       return {
         subject: `⏰ 10 minutes left — get ready to move`,
         body: `
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your charging session at ${p("station") || "the station"} has <b>10 minutes remaining</b>.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your charging session at ${p("station") || "the station"}${p("location") ? ` (${p("location")})` : ""} has <b>10 minutes remaining</b>.</p>
           <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Please make your way back to your EV so you can move it promptly when the full-charge alert arrives.</p>`,
       };
     case "fully_charged":
       return {
         subject: `⚡ Fully charged — move your EV within ${mins("graceMinutes", 10)}`,
         body: `
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at ${p("station") || "the station"} is <b>fully charged</b>.</p>
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your vehicle within ${mins("graceMinutes", 10)}.</b> After that the bay is reassigned to the next driver and the operator is notified.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at ${p("station") || "the station"}${p("location") ? ` (${p("location")})` : ""} is <b>fully charged</b>.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your vehicle within ${mins("graceMinutes", 10)}.</b> After that the gun is reassigned to the next driver and the operator is notified.</p>
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Tap “I've moved my EV” in MTN EV Charging once done.</p>`,
       }
     case "admin_escalation":
       return {
         subject: `🚨 Overstay: ${p("userName")} — ${p("station") || "the gun"}`,        body: `
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>${p("userName")}</b> (${p("userEmail")}) has not moved their EV from ${p("station") || "the bay"}.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>${p("userName")}</b> (${p("userEmail")}) has not moved their EV from ${p("station") || "the charging gun"}${p("location") ? ` (${p("location")})` : ""}.</p>
           <table style="width:100%;border-collapse:collapse;font-size:14px;color:#374151;">
             <tr><td style="padding:6px 0;color:#6b7280;">Vehicle reg</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("vehicleReg") || "—"}</td></tr>
             <tr><td style="padding:6px 0;color:#6b7280;">Phone</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("phone") || "—"}</td>
@@ -196,9 +205,9 @@ export function emailTemplate(type: string, title: string, message: string, extr
       return {
         subject: `🚨 Final reminder — please move your vehicle now`,
         body: `
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at <b>${p("station") || "the station"}</b> finished charging and has now been in the bay for <b>${mins("graceMinutes", 10)}</b> past the move window.</p>
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>This is the final reminder.</b> If the vehicle is not moved now, the station operator is alerted and the bay is reassigned to the next driver.</p>
-          <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Open MTN EV Charging and tap “I've moved my EV” once the bay is clear.</p>`,
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at <b>${p("station") || "the station"}${p("location") ? ` (${p("location")})` : ""}</b> finished charging and has now been in the gun for <b>${mins("graceMinutes", 10)}</b> past the move window.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>This is the final reminder.</b> If the vehicle is not moved now, the station operator is alerted and the gun is reassigned to the next driver.</p>
+          <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Open MTN EV Charging and tap “I've moved my EV” once the gun is clear.</p>`,
       };
     case "cancelled":
       return {
@@ -208,14 +217,14 @@ export function emailTemplate(type: string, title: string, message: string, extr
     case "queue_update":
       return {
         subject: `Queue update — you're #${p("queuePosition")}`,
-        body: `<p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Your queue position for ${p("when")} is now <b>#${p("queuePosition")}</b>. We'll notify you the moment a bay frees up.</p>`,
+        body: `<p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Your queue position for ${p("when")} is now <b>#${p("queuePosition")}</b>. We'll notify you the moment a charging gun frees up.</p>`,
       };
     case "turn_soon":
       return {
         subject: `⏱ ${mins("turnMinutes", 10)} to your turn`,
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">You're <b>#${p("queuePosition")}</b> in the queue and your turn is expected around <b>${p("estimatedTurn")}</b>.</p>
-          <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Please get your EV ready to move into the bay — we'll alert you the moment it frees up.</p>`,
+          <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Please get your EV ready to move into your charging gun — we'll alert you the moment it frees up.</p>`,
       };
     default:
       return { subject: title, body: `<p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">${message}</p>` };

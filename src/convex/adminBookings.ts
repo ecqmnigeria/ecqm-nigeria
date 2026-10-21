@@ -213,6 +213,7 @@ export const adminMarkCharged = mutation({
       message: `Your EV is fully charged! Please move your vehicle from ${gunLabel(station)} within ${GRACE_PERIOD_MINUTES} minutes.`,
       payload: {
         station: gunLabel(station),
+        location: station.location ?? "",
         graceMinutes: GRACE_PERIOD_MINUTES,
       },
     });
@@ -314,6 +315,7 @@ export const adminForceStart = mutation({
       message: `Your charging session has started${booking.slotStartTime !== undefined ? ` (scheduled ${fmtTime(booking.slotStartTime)} UTC)` : ""}. Please plug in your EV.`,
       payload: {
         station: station ? gunLabel(station) : "",
+        location: station?.location ?? "",
         chargeMinutes: String(settingsRow?.slotDurationMinutes ?? 45),
         graceMinutes: String(GRACE_PERIOD_MINUTES),
       },

@@ -170,6 +170,10 @@ export const create = mutation({
       status = "confirmed";
     }
 
+    const stationDoc = assignedStation
+      ? stations.find((s) => s._id === assignedStation)
+      : undefined;
+
     const bookingId = await ctx.db.insert("bookings", {
       userId,
       stationId: isQueued ? undefined : assignedStation,
@@ -203,13 +207,8 @@ export const create = mutation({
         : {
             when: dateKey,
             chargeMinutes: String(settings.slotDurationMinutes),
-            station: assignedStation
-              ? gunLabel(
-                  stations.find((s) => s._id === assignedStation) ?? {
-                    name: "the charging gun",
-                  },
-                )
-              : "the charging gun",
+            station: stationDoc ? gunLabel(stationDoc) : "the charging gun",
+            location: stationDoc?.location ?? "",
           },
     });
 
@@ -304,8 +303,9 @@ export const markCharged = mutation({
       title: "Your EV is fully charged!",
       message: `Your EV is fully charged! Please move your vehicle from ${gunLabel(station)} within ${GRACE_PERIOD_MINUTES} minutes.`,
       payload: {
-        station: gunLabel(station),
-        graceMinutes: String(GRACE_PERIOD_MINUTES),
+      station: gunLabel(station),
+      location: station.location ?? "",
+      graceMinutes: String(GRACE_PERIOD_MINUTES),
       },
     });
 

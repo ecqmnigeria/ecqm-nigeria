@@ -83,9 +83,9 @@ export const sweep = internalMutation({
           bookingId: b._id,
           type: "almost_done",
           title: "10 minutes left",
-          message: `Your charging session has 10 minutes remaining. Please get ready to move your EV when the full-charge alert arrives.`,
-          payload: {
+          message: `Your charging session has 10 minutes remaining. Please get ready to move your EV when the full-charge alert arrives.`,          payload: {
             station: station ? gunLabel(station) : "",
+            location: station?.location ?? "",
             endTime: fmtTime(slotEnd),
           },
         });
@@ -115,7 +115,8 @@ export const sweep = internalMutation({
           title: "Fully charged — move your EV",
           message: `Your EV is fully charged! Please move your vehicle from ${station ? gunLabel(station) : "the gun"} within ${GRACE_PERIOD_MINUTES} minutes.`,
           payload: {
-            station: station?.name ?? "",
+            station: station ? gunLabel(station) : "",
+            location: station?.location ?? "",
             graceMinutes: GRACE_PERIOD_MINUTES,
             // Fully-charged time ("Fully charged at" row in the email) and
             // the session duration ("Session length") so neither renders as
@@ -243,6 +244,7 @@ export const sweep = internalMutation({
             message: `${user?.name ?? user?.email ?? "A driver"} has not moved their EV from ${station ? gunLabel(station) : "the gun"} more than ${GRACE_PERIOD_MINUTES * 2} minutes after full charge.`,
             payload: {
               station: station ? gunLabel(station) : "",
+            location: station?.location ?? "",
             userName: user?.name ?? "",
               userEmail: user?.email ?? "",
               vehicleReg: user?.vehicleReg ?? "",
@@ -266,6 +268,7 @@ export const sweep = internalMutation({
           message: `Your EV finished charging ${GRACE_PERIOD_MINUTES} minutes ago and is still in ${station ? gunLabel(station) : "the gun"}. Please move it now — if it's not moved within another ${GRACE_PERIOD_MINUTES} minutes, the operator is alerted and the bay is reassigned.`,
           payload: {
             station: station ? gunLabel(station) : "",
+            location: station?.location ?? "",
             graceMinutes: GRACE_PERIOD_MINUTES,
           },
         });

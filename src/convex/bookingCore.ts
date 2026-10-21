@@ -251,7 +251,11 @@ export async function promoteNextInQueue(
     type: "your_turn",
     title: "It's your turn to charge!",
     message: `A charging gun is ready at ${gunLabel(freeBay)}. Move your EV, plug in, then confirm "I've started charging" in ECQM.`,
-    payload: { station: gunLabel(freeBay), chargeMinutes: settings.slotDurationMinutes },
+    payload: {
+      station: gunLabel(freeBay),
+      location: freeBay.location ?? "",
+      chargeMinutes: settings.slotDurationMinutes,
+    },
   });
 
   // Update remaining queue positions and notify each user of their new spot.
