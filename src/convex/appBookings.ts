@@ -60,7 +60,8 @@ export const myBookings = query({
           chargingStartedAt: b.chargingStartedAt ?? null,
           completedAt: b.completedAt ?? null,
           graceDeadline: b.graceDeadline ?? null,
-          stationName: station?.name ?? null,
+          stationName: station ? gunLabel(station) : null,
+          stationLocation: station?.location ?? null,
           createdAt: b.createdAt,
         };
       }),
@@ -105,7 +106,8 @@ export const myToday = query({
       completedAt: active.completedAt ?? null,
       graceDeadline: active.graceDeadline ?? null,
       releasedAt: active.releasedAt ?? null,
-      stationName: station?.name ?? null,
+      stationName: station ? gunLabel(station) : null,
+      stationLocation: station?.location ?? null,
     };
   },
 });

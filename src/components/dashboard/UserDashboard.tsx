@@ -62,6 +62,7 @@ type MyToday = {
   graceDeadline: number | null;
   releasedAt: number | null;
   stationName: string | null;
+  stationLocation: string | null;
 } | null;
 
 type DaySummary = {
@@ -89,6 +90,7 @@ type BookingRow = {
   slotStartTime: number | null;
   slotEndTime: number | null;
   stationName: string | null;
+  stationLocation: string | null;
 };
 
 const statusTone: Record<string, string> = {
@@ -302,6 +304,9 @@ function ChargePanel() {
           value={`${settings?.slotDurationMinutes ?? 45} min`}
         />
       </div>
+
+      {/* Where to plug in: all stations with locations + live gun availability */}
+      <StationLocations />
 
       {/* My session card */}
       <Card className="border-primary/25 bg-gradient-to-br from-card to-card/40">
@@ -547,6 +552,9 @@ function SessionCard({
               <span className="flex items-center gap-1 text-sm text-muted-foreground">
                 <MapPin className="size-3.5" />
                 {myToday.stationName}
+                {myToday.stationLocation && (
+                  <span className="text-xs">· {myToday.stationLocation}</span>
+                )}
               </span>
             )}
           </div>
@@ -575,6 +583,9 @@ function SessionCard({
               <span className="flex items-center gap-1 text-sm text-muted-foreground">
                 <MapPin className="size-3.5" />
                 {myToday.stationName}
+                {myToday.stationLocation && (
+                  <span className="text-xs">· {myToday.stationLocation}</span>
+                )}
               </span>
             )}
           </div>
@@ -601,6 +612,9 @@ function SessionCard({
               <span className="flex items-center gap-1 text-sm text-muted-foreground">
                 <MapPin className="size-3.5" />
                 {myToday.stationName}
+                {myToday.stationLocation && (
+                  <span className="text-xs">· {myToday.stationLocation}</span>
+                )}
               </span>
             )}
           </div>
@@ -653,7 +667,10 @@ function HistoryPanel() {
                         : ""}
                   </span>
                   {b.stationName && (
-                    <span className="text-muted-foreground">· {b.stationName}</span>
+                    <span className="text-muted-foreground">
+                      · {b.stationName}
+                      {b.stationLocation ? ` · ${b.stationLocation}` : ""}
+                    </span>
                   )}
                 </div>
               </div>
@@ -925,6 +942,93 @@ function StatCard({
           <p className="text-xl font-bold leading-tight">{value}</p>
           <p className="truncate text-xs text-muted-foreground">{label}</p>
         </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * "Station locations" — every station with its physical location and how
+ * many of its 2 guns are free right now, so a driver always knows where to
+ * plug in without asking the operator.
+ */
+function StationLocations() {
+  const stations = useQuery(api.walkIns.stations, {}) as
+    | {
+        _id: string;
+        label: string;
+        stationName: string;
+        gun: string | null;
+        location: string | null;
+        status: string;
+      }[]
+    | undefined;
+
+  const grouped = useMemo(() => {
+    if (!stations) return undefined;
+    const map = new Map<
+      string,
+      { name: string; location: string | null; free: number; total: number }
+    >();
+    const order: string[] = [];
+    for (const s of stations) {
+      const key = `${s.stationName}#${s.location ?? ""}`;
+      if (!map.has(key)) {
+        order.push(key);
+        map.set(key, {
+          name: s.stationName,
+          location: s.location,
+          free: 0,
+          total: 0,
+        });
+      }
+      const g = map.get(key)!;
+      g.total += 1;
+      if (s.status === "available") g.free += 1;
+    }
+    return order.map((k) => map.get(k)!);
+  }, [stations]);
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <MapPin className="size-4 text-primary" />
+          Station locations
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {grouped === undefined ? (
+          <Skeleton className="h-24 w-full" />
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {grouped.map((g) => (
+              <div key={g.name} className="rounded-lg border border-border/60 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-semibold">{g.name}</p>
+                  <Badge
+                    variant="outline"
+                    className={
+                      g.free > 0
+                        ? "border-primary/50 text-primary"
+                        : "text-muted-foreground"
+                    }
+                  >
+                    {g.free > 0 ? `${g.free}/${g.total} free` : "busy"}
+                  </Badge>
+                </div>
+                <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
+                  <MapPin className="size-3.5" />
+                  {g.location ?? "Location not set"}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="mt-3 text-xs text-muted-foreground">
+          Plugging in without a booking? Scan the QR code at the gun and use
+          the check-in page so your session is tracked.
+        </p>
       </CardContent>
     </Card>
   );

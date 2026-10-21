@@ -91,6 +91,7 @@ type DayBooking = {
   slotStartTime: number | null;
   slotEndTime: number | null;
   stationName: string | null;
+  stationLocation?: string | null;
   graceDeadline?: number | null;
   releasedAt?: number | null;
   overdue?: boolean;
@@ -508,6 +509,7 @@ function LiveOps({
                           ? `queue #${b.queuePosition}`
                           : `${fmtTime(b.slotStartTime)} → ${fmtTime(b.slotEndTime)}`}
                         {b.stationName ? ` · ${b.stationName}` : ""}
+                        {b.stationLocation ? ` · ${b.stationLocation}` : ""}
                       </span>
                     </div>
                     <div className="mt-2 flex flex-wrap gap-2">

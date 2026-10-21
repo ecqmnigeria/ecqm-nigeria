@@ -35,7 +35,8 @@ export const dayBookings = query({
             completedAt: b.completedAt ?? null,
             graceDeadline: b.graceDeadline ?? null,
             releasedAt: b.releasedAt ?? null,
-            stationName: station?.name ?? null,
+            stationName: station ? gunLabel(station) : null,
+            stationLocation: station?.location ?? null,
             bookingDate: b.bookingDate,
           };
         }),
