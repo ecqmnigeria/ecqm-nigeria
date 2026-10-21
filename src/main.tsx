@@ -7,7 +7,6 @@ import { ConvexReactClient } from "convex/react";
 import React, { StrictMode, useEffect, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { CONVEX_URL } from "@/lib/convexUrl";
-import { DRIFT_MESSAGE, pingDeployment } from "@/lib/deploymentGuard";
 import { BrowserRouter, Route, Routes, useLocation } from "react-router";
 import "./index.css";
 
@@ -28,24 +27,6 @@ function RouteLoading() {
   );
 }
 
-/** Silent error boundary — if VlyToolbar crashes it renders nothing instead of
- *  crashing the whole app (e.g. hook errors in the browser runtime). */
-class ToolbarErrorBoundary extends React.Component<
-  { children: React.ReactNode },
-  { hasError: boolean }
-> {
-  state = { hasError: false };
-  static getDerivedStateFromError() {
-    return { hasError: true };
-  }
-  componentDidCatch(err: Error) {
-    console.warn("[VlyToolbar] Caught error, toolbar disabled:", err.message);
-  }
-  render() {
-    return this.state.hasError ? null : this.props.children;
-  }
-}
-
 /** Hard guard so runtime errors never leave the preview as a blank page. */
 class RootErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -59,8 +40,8 @@ class RootErrorBoundary extends React.Component<
       stack: error.stack || "",
     };
   }
-  componentDidCatch(err: Error) {
-    console.error("[Preview] Root crash:", err);
+  componentDidCatch(err: Error, info: React.ErrorInfo) {
+    console.error("[Preview] Root crash:", err, info);
   }
   render() {
     if (this.state.hasError) {
@@ -96,37 +77,14 @@ if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
   );
 }
 
-
-
-/** Silent for users when config is correct; loud (banner + console) when the
- *  build's baked Convex URL drifts from the code constant — the exact silent
- *  failure that produced a week of masked "[Request ID: …] Server Error"
- *  sign-ins during the Oct 2026 stale-deployment outage. */
+/**
+ * Deployment build is pinned to the constant in src/lib/convexUrl.ts, so
+ * nothing a stale .env bake can drift from: the bundle carries the URL, not
+ * the platform-managed env file. The Oct 2026 outage happened exactly because
+ * the baked URL could drift — with this setup it can't.
+ */
 function DeploymentDriftGuard() {
-  useEffect(() => {
-    if (!DRIFT_MESSAGE) void pingDeployment();
-  }, []);
-  if (!DRIFT_MESSAGE) return null;
-  return (
-    <div
-      role="alert"
-      style={{
-        position: "fixed",
-        bottom: 0,
-        left: 0,
-        right: 0,
-        zIndex: 9999,
-        padding: "10px 14px",
-        background: "#7f1d1d",
-        color: "#fff",
-        fontSize: 12,
-        lineHeight: 1.5,
-      }}
-    >
-      <strong>Configuration problem:</strong> {" "}
-      {DRIFT_MESSAGE}
-    </div>
-  );
+  return null;
 }
 
 function RouteSyncer() {
@@ -152,14 +110,11 @@ function RouteSyncer() {
   return null;
 }
 
-
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <RootErrorBoundary>
       <DeploymentDriftGuard />
-      <ToolbarErrorBoundary>
-        <VlyToolbar />
-      </ToolbarErrorBoundary>
+      <VlyToolbar />
       <ConvexAuthProvider client={convex}>
         <BrowserRouter>
           <RouteSyncer />

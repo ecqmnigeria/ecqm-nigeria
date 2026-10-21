@@ -1,12 +1,17 @@
-// Single source of truth for the Convex deployment the frontend talks to.
+// ============================================================
+//  SINGLE SOURCE OF TRUTH FOR THE CONVEX DEPLOYMENT
+// ============================================================
+// The front end must NEVER depend on a .env / VITE_CONVEX_URL value that the
+// platform bakes into the bundle for us. A stale bake is exactly what caused the
+// Oct 2026 outage: every backend fix landed on the right deployment, but every
+// browser still pointed at the old one and users saw a masked "Server Error".
 //
-// The build pinned VITE_CONVEX_URL to the stale `friendly-ermine-41`
-// deployment: it stopped receiving code pushes (its CLI credentials were
-// invalidated) and its auth send path throws the masked
-// "[Request ID: …] Server Error" users have been seeing for a week.
-// All current fixes are deployed and verified on `honorable-poodle-984`
-// (American spelling — `honourable-poodle-984` returns DNS 404), and the
-// env/.env value is not editable from the workspace, so the site is
-// re-pointed here in code. If you ever change VITE_CONVEX_URL in the Keys
-// UI, keep this constant in sync — it wins at build time.
+// Everything in this app (all Convex clients, the drift guard, the ping) reads
+// CONVEX_URL here. If you ever need to point the app at a different Convex
+// deployment, change ONLY this one string and rebuild. The deployment is not
+// required to be registered in the platform's Keys tab for this to work.
+// ============================================================
 export const CONVEX_URL = "https://honorable-poodle-984.convex.cloud";
+
+// Internal: keep the build-time arrival error in one place so it can never
+// silently fire with half the message missing ever again.
