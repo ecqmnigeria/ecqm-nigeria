@@ -7,6 +7,15 @@ import { defineConfig } from "vite";
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), vlyPlugin(), tailwindcss()],
+  define: {
+    // Pin the client-facing Convex URL to the deployment this app is
+    // actually served from. The platform's Keys/API keys UI provides
+    // VITE_CONVEX_URL at build time; the fallback below is only used when
+    // the key is absent so no stale value slips in.
+    "import.meta.env.VITE_CONVEX_URL": JSON.stringify(
+      process.env.VITE_CONVEX_URL ?? "https://honorable-poodle-984.convex.cloud"
+    )
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
