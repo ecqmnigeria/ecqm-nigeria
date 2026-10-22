@@ -12,6 +12,7 @@ import {
   isValidDateKey,
   isWeekday,
   gunLabel,
+  fmtTime,
 } from "./util";
 import { ensureSettings, getSettingsOrDefault } from "./helpers";
 
@@ -318,4 +319,196 @@ export function validateSlotWindow(
     throw new Error("Slot start must align with the configured slot grid.");
   }
   return { startTs, endTs: startTs + duration };
+}
+
+/**
+ * Shared driver-facing booking path: creates a user's booking for a date,
+ * either as a direct slot (a specific gun is claimed) or as a FIFO queue
+ * entry when every window/bay is taken. Used by appBookings.bookSlot,
+ * .joinQueue and .bookAtStation.
+ *
+ * `desiredStationId` lets the driver choose the exact charging gun: the bay
+ * is used as-is when it is usable and not already claimed for that day, and
+ * the mutation throws otherwise (the picker only offers bookable guns, so
+ * this only fires on a race) — a booking never lands on a different gun
+ * than the one the driver picked.
+ */
+export async function createBooking(
+  ctx: MutationCtx,
+  args: {
+    userId: Id<"users">;
+    dateKey: string;
+    slotStart?: number;
+    desiredStationId?: Id<"chargingStations">;
+  },
+): Promise<{
+  bookingId: Id<"bookings">;
+  isQueued: boolean;
+  queuePosition: number | null;
+}> {
+  const { userId, dateKey, slotStart, desiredStationId } = args;
+  validateBookingDate(dateKey);
+
+  const settings = await ensureSettings(ctx);
+  const now = Date.now();
+
+  const stations = await ctx.db.query("chargingStations").collect();
+  const capacity = usableStationCount(stations);
+  if (capacity === 0) {
+    throw new Error(
+      "All charging guns are under maintenance. Bookings are paused.",
+    );
+  }
+
+  // Duplicate protection: one active booking per user per day.
+  const existing = await ctx.db
+    .query("bookings")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+  const activeForDay = existing.filter(
+    (b) =>
+      b.bookingDate === dateKey &&
+      ["pending", "confirmed", "charging"].includes(b.status),
+  );
+  if (activeForDay.length > 0) {
+    throw new Error(
+      "You already have an active booking for this day. Cancel it first to rebook.",
+    );
+  }
+
+  let slotStartTime: number | undefined;
+  let slotEndTime: number | undefined;
+  let assignedStation: Id<"chargingStations"> | undefined;
+  let status: "confirmed" | "pending" = "confirmed";
+  let isQueued = false;
+  let queuePosition: number | undefined;
+
+  if (slotStart !== undefined) {
+    // Direct slot booking path.
+    const window = validateSlotWindow(settings, dateKey, slotStart);
+    slotStartTime = window.startTs;
+    slotEndTime = window.endTs;
+    if (window.startTs <= now) {
+      throw new Error("That slot has already started.");
+    }
+
+    const dayBookings = await ctx.db
+      .query("bookings")
+      .withIndex("by_date", (q) => q.eq("bookingDate", dateKey))
+      .collect();
+    const conflicting = dayBookings.filter(
+      (b) =>
+        b.slotStartTime !== undefined &&
+        ["pending", "confirmed", "charging"].includes(b.status) &&
+        overlaps(window.startTs, window.endTs, b.slotStartTime, b.slotEndTime ?? 0),
+    );
+    // A bay is only free if NO live booking still claims it (see the matching
+    // block in bookings.ts create: window overlap alone lets a single bay be
+    // handed to multiple drivers once sessions extend past their stored
+    // windows — those ghost bookings never enter the queue).
+    const busyBayIds = new Set<Id<"chargingStations">>();
+    for (const b of dayBookings) {
+      if (
+        b.stationId &&
+        b.releasedAt === undefined &&
+        ["pending", "confirmed", "charging", "completed"].includes(b.status)
+      ) {
+        busyBayIds.add(b.stationId);
+      }
+    }
+    if (conflicting.length >= capacity) {
+      // Every place in the window is taken — the driver holds a general spot;
+      // queue promotion assigns the bay later (chosen gun is not reserved).
+      isQueued = true;
+      status = "confirmed";
+    } else if (desiredStationId) {
+      // The driver picked a specific gun: book exactly that gun, never a
+      // different one.
+      const desired = stations.find((s) => s._id === desiredStationId);
+      if (!desired) {
+        throw new Error("That charging gun doesn't exist.");
+      }
+      if (desired.status === "maintenance") {
+        throw new Error(
+          "That charging gun is under maintenance — pick another gun.",
+        );
+      }
+      if (busyBayIds.has(desired._id) || desired.status === "occupied") {
+        throw new Error(
+          `${gunLabel(desired)} was just taken — pick another free gun.`,
+        );
+      }
+      assignedStation = desired._id;
+    } else {
+      // Auto-assign the first usable bay not already claimed today.
+      const freeBay = stations
+        .filter((s) => s.status !== "maintenance" && !busyBayIds.has(s._id))
+        .sort((a, b) => a.orderIndex - b.orderIndex)[0];
+      assignedStation = freeBay?._id;
+      if (!assignedStation) {
+        isQueued = true;
+      }
+    }
+  } else {
+    // Join-queue path.
+    isQueued = true;
+  }
+
+  if (isQueued) {
+    // Renumber first so this position calculus runs against a clean 1..N
+    // sequence — a departed member must never inflate the next position.
+    await renumberQueue(ctx, dateKey);
+    const queue = await getQueue(ctx, dateKey);
+    if (queue.length >= settings.maxQueueSize) {
+      throw new Error(
+        `The queue for this day is full (${settings.maxQueueSize} max). Try another day.`,
+      );
+    }
+    queuePosition = queue.length + 1;
+    status = "confirmed";
+  }
+
+  const stationDoc = assignedStation
+    ? stations.find((s) => s._id === assignedStation)
+    : undefined;
+
+  const bookingId = await ctx.db.insert("bookings", {
+    userId,
+    stationId: isQueued ? undefined : assignedStation,
+    bookingDate: dateKey,
+    slotStartTime: isQueued ? undefined : slotStartTime,
+    slotEndTime: isQueued ? undefined : slotEndTime,
+    status,
+    queuePosition: isQueued ? queuePosition : undefined,
+    isQueued,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  const startLabel = slotStartTime
+    ? `${dateKey}, ${fmtTime(slotStartTime)}`
+    : dateKey;
+  await notifyUser(ctx, {
+    userId,
+    bookingId,
+    type: "booking_confirmed",
+    title: isQueued ? "Added to queue" : "Booking confirmed",
+    message: isQueued
+      ? `You're #${queuePosition} in the queue for ${dateKey}. We'll notify you when it's your turn.`
+      : `Your charging slot on ${startLabel} is confirmed.`,
+    payload: isQueued
+      ? {
+          queuePosition: String(queuePosition ?? 1),
+          when: dateKey,
+          chargeMinutes: String(settings.slotDurationMinutes),
+        }
+      : {
+          when: dateKey,
+          chargeMinutes: String(settings.slotDurationMinutes),
+          station: stationDoc ? gunLabel(stationDoc) : "the charging gun",
+          location: stationDoc?.location ?? "",
+        },
+  });
+
+  return { bookingId, isQueued, queuePosition: queuePosition ?? null };
 }

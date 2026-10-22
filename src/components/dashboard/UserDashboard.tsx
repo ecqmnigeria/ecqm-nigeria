@@ -22,6 +22,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -91,6 +92,17 @@ type BookingRow = {
   slotEndTime: number | null;
   stationName: string | null;
   stationLocation: string | null;
+};
+
+/** One charging gun as offered by the booking-screen picker. */
+type PickerGun = {
+  _id: string;
+  label: string;
+  stationName: string;
+  gun: string | null;
+  location: string | null;
+  status: string;
+  bookable: boolean;
 };
 
 const statusTone: Record<string, string> = {
@@ -172,14 +184,19 @@ function ChargePanel() {
   const myToday = useQuery(api.appBookings.myToday) as MyToday | undefined;
   const summary = useQuery(api.appBookings.daySummary) as DaySummary | undefined;
   const queue = useQuery(api.appBookings.queue, { date: dateKey }) as QueueRow[] | undefined;
+  const gunPicker = useQuery(api.appBookings.stations, { date: dateKey }) as
+    | PickerGun[]
+    | undefined;
   const mySubs = useQuery(api.notifications.mySubscriptions);
 
   const bookSlot = useMutation(api.appBookings.bookSlot);
+  const bookAtStation = useMutation(api.appBookings.bookAtStation);
   const joinQueue = useMutation(api.appBookings.joinQueue);
   const cancelMine = useMutation(api.appBookings.cancelMine);
   const startCharging = useMutation(api.appBookings.startCharging);
   const confirmMoved = useMutation(api.appBookings.confirmMoved);
 
+  const [selectedGun, setSelectedGun] = useState<string | null>(null);
   const [pendingSlot, setPendingSlot] = useState<number | null>(null);
 
   // Past-slot handling: a window whose start time has already passed is no
@@ -211,11 +228,29 @@ function ChargePanel() {
   const handleBook = async (slotStart: number) => {
     setPendingSlot(slotStart);
     try {
-      const r = await bookSlot({ date: dateKey, slotStart });
+      const chosen = selectedGun
+        ? gunPicker?.find((g) => g._id === selectedGun)
+        : undefined;
+      if (chosen && !chosen.bookable) {
+        toast.error(`${chosen.label} was just taken — pick another free gun.`);
+        setPendingSlot(null);
+        return;
+      }
+      const r = selectedGun
+        ? await bookAtStation({
+            date: dateKey,
+            slotStart,
+            stationId: selectedGun as Id<"chargingStations">,
+          })
+        : await bookSlot({ date: dateKey, slotStart });
       if (r.isQueued) {
         toast.success(`Window full — you're #${r.queuePosition} in the queue.`);
       } else {
-        toast.success("Slot booked! We'll tell you when to plug in.");
+        toast.success(
+          chosen
+            ? `Slot booked at ${chosen.label}! We'll tell you when to plug in.`
+            : "Slot booked! We'll tell you when to plug in.",
+        );
       }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Booking failed.");
@@ -405,6 +440,15 @@ function ChargePanel() {
             </div>
           ) : (
             <>
+              {gunPicker === undefined ? (
+                <Skeleton className="mb-4 h-16 w-full" />
+              ) : (
+                <GunPicker
+                  picker={gunPicker}
+                  selected={selectedGun}
+                  onSelect={setSelectedGun}
+                />
+              )}
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
                 {gridSlots.map((s) => {
                   const disabled =
@@ -1031,5 +1075,134 @@ function StationLocations() {
         </p>
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * "Choose your charging gun" — groups every bookable gun by its physical
+ * station and location so the driver can book the exact bay they want. A gun
+ * is selectable only when the server marks it bookable for the chosen day
+ * (not under maintenance, not already claimed by a live booking). Leaving it
+ * unselected keeps the previous behaviour: the system assigns any free gun.
+ */
+function GunPicker({
+  picker,
+  selected,
+  onSelect,
+}: {
+  picker: PickerGun[];
+  selected: string | null;
+  onSelect: (gunId: string | null) => void;
+}) {
+  const groups = useMemo(() => {
+    const map = new Map<
+      string,
+      { name: string; location: string | null; guns: PickerGun[] }
+    >();
+    for (const g of picker) {
+      const key = `${g.stationName}#${g.location ?? ""}`;
+      if (!map.has(key)) {
+        map.set(key, { name: g.stationName, location: g.location, guns: [] });
+      }
+      map.get(key)!.guns.push(g);
+    }
+    return Array.from(map.values());
+  }, [picker]);
+
+  const chosen = selected
+    ? picker.find((g) => g._id === selected) ?? null
+    : null;
+
+  return (
+    <div className="mb-4 rounded-lg border border-border/60 bg-muted/20 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">Choose your charging gun</p>
+          <p className="text-xs text-muted-foreground">
+            {chosen ? (
+              <span>
+                Booking on{" "}
+                <span className="font-semibold text-primary">{chosen.label}</span>
+                {chosen.location ? ` · ${chosen.location}` : ""} — or{" "}
+              </span>
+            ) : (
+              "Optional — book the exact gun you'll plug into, or "
+            )}
+            let the system assign any free one.
+          </p>
+        </div>
+        {chosen && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 shrink-0 text-xs"
+            onClick={() => onSelect(null)}
+          >
+            Any free gun
+          </Button>
+        )}
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {groups.map((st) => {
+          const key = `${st.name}#${st.location ?? ""}`;
+          const free = st.guns.filter((g) => g.bookable).length;
+          return (
+            <div
+              key={key}
+              className="rounded-lg border border-border/60 bg-background/40 p-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-semibold">{st.name}</p>
+                <Badge
+                  variant="outline"
+                  className={
+                    free > 0
+                      ? "border-primary/50 text-primary"
+                      : "text-muted-foreground"
+                  }
+                >
+                  {free > 0 ? `${free}/${st.guns.length} free` : "busy"}
+                </Badge>
+              </div>
+              <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                <MapPin className="size-3" />
+                {st.location ?? "Location not set"}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {st.guns.map((g) => (
+                  <button
+                    key={g._id}
+                    type="button"
+                    disabled={!g.bookable}
+                    title={
+                      g.bookable
+                        ? `Book ${g.label}`
+                        : g.status === "maintenance"
+                          ? "Under maintenance"
+                          : "Already booked for this day"
+                    }
+                    onClick={() => onSelect(g._id === selected ? null : g._id)}
+                    className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-all ${
+                      !g.bookable
+                        ? "cursor-not-allowed border-border/40 bg-muted/30 text-muted-foreground opacity-60"
+                        : g._id === selected
+                          ? "border-primary bg-primary/15 text-primary"
+                          : "border-border/60 bg-background hover:border-primary hover:bg-primary/10"
+                    }`}
+                  >
+                    {g.gun ? `Gun ${g.gun}` : g.label}
+                    {!g.bookable
+                      ? g.status === "maintenance"
+                        ? " · maintenance"
+                        : " · booked"
+                      : ""}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }

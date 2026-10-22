@@ -1,121 +1,409 @@
 import { v } from "convex/values";
+import { Id } from "./_generated/dataModel";
 import { query, mutation } from "./_generated/server";
 import { requireUserId } from "./helpers";
-import { bookSlot } from "./appBookings";
-import { todayKey } from "./util";
+import { fmtTime, gunLabel, todayKey } from "./util";
+import {
+  buildSlots,
+  createBooking,
+  getQueue,
+  notifyUser,
+  promoteNextInQueue,
+  releaseStation,
+  renumberQueue,
+  type SlotInfo,
+} from "./bookingCore";
 
-/** A station/gun row the booking screen passes through for a direct booking. */
-export type BookAtStationArgs = {
-  date: string;
-  slotStart: number;
-  stationId: string;
-};
+/**
+ * Driver-facing booking module: every query and mutation the user dashboard
+ * and the booking screen call (api.appBookings.*). Shared booking logic lives
+ * in bookingCore.createBooking; lifecycle helpers (queue, release, promotion)
+ * live in bookingCore as well.
+ */
 
-/** Args accepted when the driver has already chosen a station + gun. */
+/* ---------------- Queries ---------------- */
 
-export const stations = query({
+/** Live slot grid for a date with each window's free-gun count. */
+export const allSlots = query({
+  args: { date: v.string() },
+  handler: async (ctx, args): Promise<SlotInfo[]> => {
+    const { date } = args;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [];
+    return await buildSlots(ctx, date);
+  },
+});
+
+/** The signed-in driver's active booking for today (null when none). */
+export const myToday = query({
   args: {},
-  /** 
-   * Full list of stations with their guns, physical locations, and live
-   * free-gun counts. The booking screen shows one selector per station so a
-   * driver can pick the exact charging gun before choosing a slot window.
-   */
+  handler: async (ctx) => {
+    const userId = await requireUserId(ctx);
+    const today = todayKey();
+    const mine = (
+      await ctx.db
+        .query("bookings")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .collect()
+    )
+      .filter(
+        (b) =>
+          b.bookingDate === today &&
+          (["pending", "confirmed", "charging"].includes(b.status) ||
+            (b.status === "completed" && b.releasedAt === undefined)),
+      )
+      .sort((a, b) => b.createdAt - a.createdAt);
+    const b = mine[0];
+    if (!b) return null;
+
+    const station = b.stationId ? await ctx.db.get(b.stationId) : null;
+    return {
+      _id: b._id,
+      status: b.status,
+      bookingDate: b.bookingDate,
+      isQueued: b.isQueued,
+      queuePosition: b.queuePosition ?? null,
+      slotStartTime: b.slotStartTime ?? null,
+      slotEndTime: b.slotEndTime ?? null,
+      chargingStartedAt: b.chargingStartedAt ?? null,
+      completedAt: b.completedAt ?? null,
+      graceDeadline: b.graceDeadline ?? null,
+      releasedAt: b.releasedAt ?? null,
+      stationName: station ? gunLabel(station) : null,
+      stationLocation: station?.location ?? null,
+    };
+  },
+});
+
+/** Today's capacity summary for the stat strip and the admin slot monitor. */
+export const daySummary = query({
+  args: {},
   handler: async (ctx) => {
     await requireUserId(ctx);
-    // The picker lives in its own module so the client-side UI and this
-    // resolver stay in sync without any schema change.
-    const { stations: picker } = await import("./stationPicker");
-    return picker;
+    const today = todayKey();
+    const slots = await buildSlots(ctx, today);
+    const now = Date.now();
+    const remaining = slots.filter((s) => s.endTs > now);
+    const slotsTotal = remaining.reduce((n, s) => n + s.capacity, 0);
+    const slotsRemaining = remaining.reduce(
+      (n, s) =>
+        n + (s.status === "available" ? Math.max(0, s.capacity - s.booked) : 0),
+      0,
+    );
+    const fullWindows = remaining.filter((s) => s.status === "full").length;
+    const nextSlotStart =
+      remaining.find((s) => s.status === "available")?.startTs ?? null;
+    const queue = await getQueue(ctx, today);
+    return {
+      slotsRemaining,
+      slotsTotal,
+      fullWindows,
+      allFull: remaining.length > 0 && slotsRemaining === 0,
+      nextSlotStart,
+      queueLength: queue.length,
+    };
   },
 });
 
+/** Queue entries for a date, in position order, with driver names. */
+export const queue = query({
+  args: { date: v.string() },
+  handler: async (ctx, args) => {
+    await requireUserId(ctx);
+    const q = await getQueue(ctx, args.date);
+    return Promise.all(
+      q.map(async (b, i) => {
+        const user = await ctx.db.get(b.userId);
+        return {
+          position: i + 1,
+          bookingId: b._id,
+          name: user?.name ?? user?.email ?? "Guest",
+          userId: b.userId,
+        };
+      }),
+    );
+  },
+});
+
+/** The driver's booking history, newest first. */
+export const myBookings = query({
+  args: { limit: v.number() },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    const rows = (
+      await ctx.db
+        .query("bookings")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .collect()
+    ).sort((a, b) => b.createdAt - a.createdAt);
+    const limited = rows.slice(0, args.limit);
+    return Promise.all(
+      limited.map(async (b) => {
+        const station = b.stationId ? await ctx.db.get(b.stationId) : null;
+        return {
+          _id: b._id,
+          bookingDate: b.bookingDate,
+          status: b.status,
+          isQueued: b.isQueued,
+          queuePosition: b.queuePosition ?? null,
+          slotStartTime: b.slotStartTime ?? null,
+          slotEndTime: b.slotEndTime ?? null,
+          stationName: station ? gunLabel(station) : null,
+          stationLocation: station?.location ?? null,
+        };
+      }),
+    );
+  },
+});
+
+/**
+ * Charging-gun picker for the booking screen: every gun with its physical
+ * station and location, plus whether it can still be booked for the chosen
+ * day. A gun is bookable when it isn't in maintenance and no live booking
+ * claims it that day — the same day-claim rule the booking path itself uses.
+ * The UI groups these rows by station and lets the driver select the exact
+ * gun before picking a slot window.
+ */
+export const stations = query({
+  args: { date: v.string() },
+  handler: async (ctx, args) => {
+    await requireUserId(ctx);
+    const dateKey = args.date;
+    const all = (await ctx.db.query("chargingStations").collect()).sort(
+      (a, b) => a.orderIndex - b.orderIndex,
+    );
+    const claimed = new Set<Id<"chargingStations">>();
+    if (todayKey() <= dateKey) {
+      const dayBookings = await ctx.db
+        .query("bookings")
+        .withIndex("by_date", (q) => q.eq("bookingDate", dateKey))
+        .collect();
+      for (const b of dayBookings) {
+        if (
+          b.stationId &&
+          b.releasedAt === undefined &&
+          ["pending", "confirmed", "charging", "completed"].includes(b.status)
+        ) {
+          claimed.add(b.stationId);
+        }
+      }
+    }
+    return all.map((s) => ({
+      _id: s._id,
+      label: gunLabel(s),
+      stationName: s.name,
+      gun: s.gun ?? null,
+      location: s.location ?? null,
+      status: s.status,
+      bookable: s.status !== "maintenance" && !claimed.has(s._id),
+    }));
+  },
+});
+
+/* ---------------- Mutations ---------------- */
+
+/** Book a slot window — the system assigns a free charging gun. */
+export const bookSlot = mutation({
+  args: { date: v.string(), slotStart: v.number() },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    return await createBooking(ctx, {
+      userId,
+      dateKey: args.date,
+      slotStart: args.slotStart,
+    });
+  },
+});
+
+/** Hold a FIFO place in today's queue (no slot window). */
+export const joinQueue = mutation({
+  args: { date: v.string() },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    return await createBooking(ctx, { userId, dateKey: args.date });
+  },
+});
+
+/** Book a slot on the exact charging gun the driver picked. */
 export const bookAtStation = mutation({
   args: {
     date: v.string(),
     slotStart: v.number(),
     stationId: v.id("chargingStations"),
   },
-  /** 
-   * Record the station/gun a driver chose before booking a slot.
-   *
-   * 1. Delegates to the existing booking logic (queue placement, overlap,
-   *    bay claims) unchanged.
-   * 2. If the booking resolves as direct, stamps stationId so the session,
-   *    lifecycle emails and bay release all reflect the exact gun.
-   *
-   * Queued bookings keep the general spot; their bay assignment is handled
-   * by the normal queue promotion path.
-   */
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
-    const dateKey = args.date;
-
-    // Delegate to the existing booking logic unchanged.
-    const r = await ctx.runMutation(bookSlot, {
-      date: dateKey,
+    return await createBooking(ctx, {
+      userId,
+      dateKey: args.date,
       slotStart: args.slotStart,
+      desiredStationId: args.stationId,
     });
-
-    // A queued spot holds no bay — hand it the chosen gun so when it is
-    // promoted it lands at the selected bay.
-    if (r.isQueued) {
-      return { ...r, stationId: args.stationId };
-    }
-
-    // Direct booking: attach the chosen gun to the booking.
-    const date = dateKey ?? todayKey();
-    const bk = await ctx.db
-      .query("bookings")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .filter((b) => b.bookingDate === date && b.status === "confirmed")
-      .filter((b) => !b.isQueued)
-      .order("desc")
-      .first();
-    if (bk) {
-      await ctx.db.patch(bk._id, { stationId: args.stationId });
-    }
-    return { ...r, stationId: args.stationId };
   },
 });
 
-/** Args accepted when the driver has already chosen a station + gun. */
-export const bookAtStation = mutation({
-  args: {
-    date: v.string(),
-    slotStart: v.number(),
-    stationId: v.id("chargingStations"),
-  },
-  handler: async (ctx, args) => {
+/** Cancel the driver's active booking today (frees the bay / re-queues). */
+export const cancelMine = mutation({
+  args: {},
+  handler: async (ctx) => {
     const userId = await requireUserId(ctx);
-    const dateKey = args.date;
+    const today = todayKey();
+    const booking = (
+      await ctx.db
+        .query("bookings")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .collect()
+    )
+      .filter(
+        (b) =>
+          b.bookingDate === today &&
+          ["pending", "confirmed", "charging"].includes(b.status),
+      )
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
+    if (!booking) {
+      throw new Error("You have no booking to cancel today.");
+    }
 
-    // Delegate to the existing booking logic.
-    const r = await ctx.runMutation(bookSlot, {
-      date: dateKey,
-      slotStart: args.slotStart,
+    const now = Date.now();
+    const wasCharging = booking.status === "charging";
+    const wasQueued = booking.isQueued;
+
+    await ctx.db.patch(booking._id, {
+      status: "cancelled",
+      isQueued: false,
+      queuePosition: undefined,
+      updatedAt: now,
+    });
+    // Compact the queue so positions behind the leaver walk up immediately.
+    await renumberQueue(ctx, booking.bookingDate);
+    // Free the gun the booking held (station + booking bookkeeping).
+    if (wasCharging || (!wasQueued && booking.stationId)) {
+      await releaseStation(ctx, booking, now);
+    }
+
+    await notifyUser(ctx, {
+      userId: booking.userId,
+      bookingId: booking._id,
+      type: "cancelled",
+      title: "Booking cancelled",
+      message: `Your booking for ${booking.bookingDate} has been cancelled.`,
+      payload: { when: booking.bookingDate },
     });
 
-    // The driver picked a specific gun, so attach it to the booking now that
-    // the slot is confirmed. If the existing booking came back as queued the
-    // driver already holds a general spot — still hand the bay once it
-    // becomes free, which the queue promotion path already covers.
-    if (r.isQueued) {
-      return { ...r, stationId: args.stationId };
+    // Free bay → promote next in queue.
+    if (wasCharging) {
+      await promoteNextInQueue(ctx, booking.bookingDate, now);
     }
 
-    // A direct booking: record which gun was picked so the session, lifecycle
-    // emails and bay release all carry the real stationId.
-    const date = dateKey ?? todayKey();
-    const bk = await ctx.db
-      .query("bookings")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .filter((b) => b.bookingDate === date && b.status === "confirmed")
-      .filter((b) => !b.isQueued)
-      .order("desc")
-      .first();
-    if (bk) {
-      await ctx.db.patch(bk._id, { stationId: args.stationId });
+    return { ok: true };
+  },
+});
+
+/** The driver confirms "I've started charging" on their turn. */
+export const startCharging = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await requireUserId(ctx);
+    const today = todayKey();
+    const booking = (
+      await ctx.db
+        .query("bookings")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .collect()
+    )
+      .filter(
+        (b) =>
+          b.bookingDate === today &&
+          !b.isQueued &&
+          ["pending", "confirmed"].includes(b.status),
+      )
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
+    if (!booking) {
+      throw new Error("You don't have a confirmed slot to start today.");
     }
-    return { ...r, stationId: args.stationId };
+    if (booking.isQueued) {
+      throw new Error("It's not your turn yet — you're still in the queue.");
+    }
+    if (booking.status !== "confirmed") {
+      throw new Error("That session already started.");
+    }
+
+    const now = Date.now();
+    await ctx.db.patch(booking._id, {
+      status: "charging",
+      chargingStartedAt: now,
+      readyNotifiedAt: undefined,
+      updatedAt: now,
+    });
+    const station = booking.stationId ? await ctx.db.get(booking.stationId) : null;
+    if (station) {
+      await ctx.db.patch(station._id, {
+        status: "occupied",
+        currentBookingId: booking._id,
+      });
+    }
+
+    const settingsRow = await ctx.db.query("businessSettings").first();
+    const slotEndTime =
+      booking.slotEndTime ??
+      now + (settingsRow?.slotDurationMinutes ?? 45) * 60_000;
+    await notifyUser(ctx, {
+      userId,
+      bookingId: booking._id,
+      type: "charging_started",
+      title: "Session started",
+      message: `Your charging session at ${station ? gunLabel(station) : "the charging gun"} has started. Ends around ${fmtTime(slotEndTime)} — we'll alert you when your EV is fully charged.`,
+      payload: {
+        station: station ? gunLabel(station) : "",
+        location: station?.location ?? "",
+        endTime: fmtTime(slotEndTime),
+        chargeMinutes: String(settingsRow?.slotDurationMinutes ?? 45),
+      },
+    });
+
+    return { ok: true, slotEndTime };
+  },
+});
+
+/** The driver confirms the EV is off the gun after "fully charged". */
+export const confirmMoved = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await requireUserId(ctx);
+    const today = todayKey();
+    const booking = (
+      await ctx.db
+        .query("bookings")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .collect()
+    )
+      .filter(
+        (b) =>
+          b.bookingDate === today &&
+          b.status === "completed" &&
+          b.releasedAt === undefined,
+      )
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
+    if (!booking) {
+      throw new Error("Nothing to confirm — your session is fully settled.");
+    }
+
+    const now = Date.now();
+    await ctx.db.patch(booking._id, {
+      releasedAt: now,
+      updatedAt: now,
+    });
+    if (booking.stationId) {
+      const station = await ctx.db.get(booking.stationId);
+      if (station && station.currentBookingId === booking._id) {
+        // The EV is physically gone — hand the bay back and promote.
+        await ctx.db.patch(station._id, {
+          status: "available",
+          currentBookingId: undefined,
+        });
+      }
+    }
+    await promoteNextInQueue(ctx, booking.bookingDate, now);
+
+    return { ok: true };
   },
 });
