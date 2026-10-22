@@ -114,7 +114,12 @@ export async function notifyUser(
   });
 }
 
-/** Queue entries for a date, in position order. */
+/**
+ * Global queue for a date, in position order — the waitlist behind
+ * auto-assignment ("any free gun"). Drivers who queued for a SPECIFIC gun
+ * belong to that gun's independent list and are excluded here; see
+ * getGunQueue.
+ */
 export async function getQueue(
   ctx: QueryCtx | MutationCtx,
   dateKey: string,
@@ -124,8 +129,60 @@ export async function getQueue(
     .withIndex("by_date", (q) => q.eq("bookingDate", dateKey))
     .collect();
   return rows
-    .filter((b) => b.isQueued && b.status === "confirmed")
+    .filter((b) => b.isQueued && b.status === "confirmed" && b.stationId === undefined)
     .sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
+}
+
+/**
+ * A specific gun's independent waiting list (drivers who booked this exact
+ * gun while it had live claims for the day). Order is FIFO within the gun —
+ * positions never mix with the global queue or with other guns.
+ */
+export async function getGunQueue(
+  ctx: QueryCtx | MutationCtx,
+  dateKey: string,
+  stationId: Id<"chargingStations">,
+): Promise<BookingDoc[]> {
+  const rows = await ctx.db
+    .query("bookings")
+    .withIndex("by_date", (q) => q.eq("bookingDate", dateKey))
+    .collect();
+  return rows
+    .filter((b) => b.isQueued && b.status === "confirmed" && b.stationId === stationId)
+    .sort(
+      (a, b) =>
+        (a.queuePosition ?? Number.MAX_SAFE_INTEGER) -
+        (b.queuePosition ?? Number.MAX_SAFE_INTEGER) ||
+        a.createdAt - b.createdAt,
+    );
+}
+
+/** Every gun waitlist for a date, keyed by station id. */
+async function allGunQueues(
+  ctx: QueryCtx | MutationCtx,
+  dateKey: string,
+): Promise<Map<Id<"chargingStations">, BookingDoc[]>> {
+  const rows = (
+    await ctx.db
+      .query("bookings")
+      .withIndex("by_date", (q) => q.eq("bookingDate", dateKey))
+      .collect()
+  ).filter((b) => b.isQueued && b.status === "confirmed" && b.stationId !== undefined);
+  const map = new Map<Id<"chargingStations">, BookingDoc[]>();
+  for (const b of rows) {
+    const sid = b.stationId!;
+    if (!map.has(sid)) map.set(sid, []);
+    map.get(sid)!.push(b);
+  }
+  for (const list of map.values()) {
+    list.sort(
+      (a, b) =>
+        (a.queuePosition ?? Number.MAX_SAFE_INTEGER) -
+        (b.queuePosition ?? Number.MAX_SAFE_INTEGER) ||
+        a.createdAt - b.createdAt,
+    );
+  }
+  return map;
 }
 
 /**
@@ -161,12 +218,17 @@ export async function getWaitingDrivers(
   return [...fifo, ...slotHolders];
 }
 
-/** Free an occupied bay (station + booking bookkeeping). */
+/**
+ * Free an occupied bay (station + booking bookkeeping), then hand it to the
+ * head of that bay's own waitlist if one exists. Returns true when a
+ * gun-queued driver was promoted into the freed bay.
+ */
 export async function releaseStation(
   ctx: MutationCtx,
   booking: BookingDoc,
   now: number,
-) {
+): Promise<boolean> {
+  let promoted = false;
   if (booking.stationId) {
     const station = await ctx.db.get(booking.stationId);
     if (station && station.currentBookingId === booking._id) {
@@ -174,36 +236,140 @@ export async function releaseStation(
         status: "available",
         currentBookingId: undefined,
       });
+      promoted = await promoteNextAtStation(
+        ctx,
+        station._id,
+        booking.bookingDate,
+        now,
+      );
     }
   }
   await ctx.db.patch(booking._id, {
     releasedAt: now,
     updatedAt: now,
   });
+  return promoted;
 }
 
 /**
- * Re-number the day's queue 1..N after membership changes (a member left via
- * cancel / no-show / sweep expiry, a member was promoted out, an admin
- * reordered, etc.). Every entry's stored queuePosition is rewritten to its
- * walk-order index. This is the single source of truth for positions: the
- * admin panel displays the same computed order, so without this step a
- * departure leaves stale stored numbers behind (user saw "#2" in their
- * confirmation email while the admin panel showed "#1") and every later
- * reader — position computation, queue_update payloads, turn-soon — keeps
- * using the stale number.
+ * Re-number every waitlist for a date after membership changes (a member
+ * left via cancel / no-show / sweep expiry, a member was promoted out, an
+ * admin reordered, etc.). The global list and each gun's list are compacted
+ * independently: entries rewrite queuePosition to their walk-order index
+ * WITHIN their own queue, so a gun's line and the global line never share a
+ * number sequence.
  *
  * No emails here: the caller decides which members need to be told they
  * moved up (a queue_update per member can be spammy on batch changes).
  */
 export async function renumberQueue(ctx: MutationCtx, dateKey: string): Promise<void> {
-  const queue = await getQueue(ctx, dateKey);
+  const rows = (
+    await ctx.db
+      .query("bookings")
+      .withIndex("by_date", (q) => q.eq("bookingDate", dateKey))
+      .collect()
+  ).filter((b) => b.isQueued && b.status === "confirmed");
   const now = Date.now();
-  for (let i = 0; i < queue.length; i++) {
-    const pos = i + 1;
-    if (queue[i].queuePosition === pos) continue;
-    await ctx.db.patch(queue[i]._id, { queuePosition: pos, updatedAt: now });
+  // Group by session (stationId undefined = global pool, each gun id = that
+  // gun's list) and compact each group 1..N in isolation.
+  const groups = new Map<string, BookingDoc[]>();
+  for (const b of rows) {
+    const key = b.stationId ?? "global";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(b);
   }
+  for (const list of groups.values()) {
+    list.sort(
+      (a, b) =>
+        (a.queuePosition ?? Number.MAX_SAFE_INTEGER) -
+        (b.queuePosition ?? Number.MAX_SAFE_INTEGER) ||
+        a.createdAt - b.createdAt,
+    );
+    for (let i = 0; i < list.length; i++) {
+      const pos = i + 1;
+      if (list[i].queuePosition === pos) continue;
+      await ctx.db.patch(list[i]._id, { queuePosition: pos, updatedAt: now });
+    }
+  }
+}
+
+/**
+ * Promote the head of a specific gun's waitlist into that gun. That bay
+ * serves ITS OWN queue first — a driver who booked this exact gun gets it
+ * the moment it frees (session end / cancel / admin clear); only when the
+ * gun's list is empty does the freed bay fall through to the global queue
+ * (handled by the callers' existing promoteNextInQueue calls).
+ * Returns true if a driver was promoted.
+ */
+export async function promoteNextAtStation(
+  ctx: MutationCtx,
+  stationId: Id<"chargingStations">,
+  dateKey: string,
+  now = Date.now(),
+): Promise<boolean> {
+  const bay = await ctx.db.get(stationId);
+  if (!bay || bay.status === "maintenance") return false;
+
+  const queue = await getGunQueue(ctx, dateKey, stationId);
+  const next = queue[0];
+  if (!next) return false;
+
+  const settings = await ensureSettings(ctx);
+  const sessionMs = settings.slotDurationMinutes * 60_000;
+  const startTs = next.slotStartTime ?? now;
+  const endTs = Math.max(next.slotEndTime ?? now, now + sessionMs);
+
+  await ctx.db.patch(next._id, {
+    stationId,
+    status: "confirmed", // until driver confirms "I've started charging"
+    isQueued: false,
+    queuePosition: undefined,
+    slotStartTime: startTs,
+    slotEndTime: endTs,
+    turnAt: now,
+    notifiedTurn: true,
+    updatedAt: now,
+  });
+  if (bay.status === "available") {
+    await ctx.db.patch(bay._id, {
+      status: "occupied",
+      currentBookingId: next._id,
+    });
+  }
+
+  await notifyUser(ctx, {
+    userId: next.userId,
+    bookingId: next._id,
+    type: "your_turn",
+    title: "It's your turn to charge!",
+    message: `The charging gun you booked — ${gunLabel(bay)} — is now free. Move your EV, plug in, then confirm "I've started charging" in ECQM.`,
+    payload: {
+      station: gunLabel(bay),
+      location: bay.location ?? "",
+      chargeMinutes: settings.slotDurationMinutes,
+    },
+  });
+
+  // Remaining drivers on this gun's list walk up one place — tell each.
+  const remaining = queue.slice(1);
+  for (let i = 0; i < remaining.length; i++) {
+    const b = remaining[i];
+    await ctx.db.patch(b._id, { queuePosition: i + 1, updatedAt: now });
+    await notifyUser(ctx, {
+      userId: b.userId,
+      bookingId: b._id,
+      type: "queue_update",
+      title: "Queue update",
+      message: `Your queue position for ${gunLabel(bay)} is now #${i + 1} for ${dateKey}.`,
+      payload: {
+        when: dateKey,
+        queuePosition: String(i + 1),
+        station: gunLabel(bay),
+        location: bay.location ?? "",
+      },
+    });
+  }
+  return true;
 }
 
 /**
@@ -274,6 +440,20 @@ export async function promoteNextInQueue(
     });
   }
   return true;
+}
+
+/**
+ * Human strings for notification payloads that must NEVER render blank or as
+ * an em-dash in the branded emails: every caller passes a station it already
+ * holds, or falls back to sensible copy.
+ */
+export function gunText(station: { name: string; gun?: string } | null): string {
+  return station ? gunLabel(station) : "an open charging gun";
+}
+export function locationText(
+  station: { location?: string } | null | undefined,
+): string {
+  return station?.location ?? "the station premises";
 }
 
 export function validateBookingDate(dateKey: string): string {
@@ -379,6 +559,9 @@ export async function createBooking(
   let slotStartTime: number | undefined;
   let slotEndTime: number | undefined;
   let assignedStation: Id<"chargingStations"> | undefined;
+  // A gun-queued booking carries its chosen gun so it lines up on that gun's
+  // own waitlist (global-queue entries keep no station).
+  let queuedStation: Id<"chargingStations"> | undefined;
   let status: "confirmed" | "pending" = "confirmed";
   let isQueued = false;
   let queuePosition: number | undefined;
@@ -390,40 +573,17 @@ export async function createBooking(
     slotEndTime = window.endTs;
     if (window.startTs <= now) {
       throw new Error("That slot has already started.");
-    }
-
-    const dayBookings = await ctx.db
+    }      const dayBookings = await ctx.db
       .query("bookings")
       .withIndex("by_date", (q) => q.eq("bookingDate", dateKey))
       .collect();
-    const conflicting = dayBookings.filter(
-      (b) =>
-        b.slotStartTime !== undefined &&
-        ["pending", "confirmed", "charging"].includes(b.status) &&
-        overlaps(window.startTs, window.endTs, b.slotStartTime, b.slotEndTime ?? 0),
-    );
-    // A bay is only free if NO live booking still claims it (see the matching
-    // block in bookings.ts create: window overlap alone lets a single bay be
-    // handed to multiple drivers once sessions extend past their stored
-    // windows — those ghost bookings never enter the queue).
-    const busyBayIds = new Set<Id<"chargingStations">>();
-    for (const b of dayBookings) {
-      if (
-        b.stationId &&
-        b.releasedAt === undefined &&
-        ["pending", "confirmed", "charging", "completed"].includes(b.status)
-      ) {
-        busyBayIds.add(b.stationId);
-      }
-    }
-    if (conflicting.length >= capacity) {
-      // Every place in the window is taken — the driver holds a general spot;
-      // queue promotion assigns the bay later (chosen gun is not reserved).
-      isQueued = true;
-      status = "confirmed";
-    } else if (desiredStationId) {
-      // The driver picked a specific gun: book exactly that gun, never a
-      // different one.
+
+    if (desiredStationId) {
+      // The driver picked a specific gun: the booking always lands on that
+      // gun — free guns book directly; a gun with ANY live claim today (even
+      // for a different time slot) puts the driver at the back of that gun's
+      // own independent waitlist, promoted FIFO when the gun frees. This path
+      // is gun-local and bypasses the fleet-wide window capacity check.
       const desired = stations.find((s) => s._id === desiredStationId);
       if (!desired) {
         throw new Error("That charging gun doesn't exist.");
@@ -433,20 +593,63 @@ export async function createBooking(
           "That charging gun is under maintenance — pick another gun.",
         );
       }
-      if (busyBayIds.has(desired._id) || desired.status === "occupied") {
-        throw new Error(
-          `${gunLabel(desired)} was just taken — pick another free gun.`,
-        );
-      }
-      assignedStation = desired._id;
-    } else {
-      // Auto-assign the first usable bay not already claimed today.
-      const freeBay = stations
-        .filter((s) => s.status !== "maintenance" && !busyBayIds.has(s._id))
-        .sort((a, b) => a.orderIndex - b.orderIndex)[0];
-      assignedStation = freeBay?._id;
-      if (!assignedStation) {
+      const dayClaims = dayBookings.filter(
+        (b) =>
+          b.stationId === desired._id &&
+          b.releasedAt === undefined &&
+          ["pending", "confirmed", "charging", "completed"].includes(b.status),
+      );
+      if (dayClaims.length === 0) {
+        assignedStation = desired._id;
+      } else {
+        // Cap applies PER GUN: each gun's waitlist is capped independently
+        // by the same maxQueueSize setting.
+        const gunQueue = await getGunQueue(ctx, dateKey, desired._id);
+        if (gunQueue.length >= settings.maxQueueSize) {
+          throw new Error(
+            `The waitlist for ${gunLabel(desired)} is full for this day (${settings.maxQueueSize} max). Pick another gun or another day.`,
+          );
+        }
         isQueued = true;
+        status = "confirmed";
+        queuePosition = gunQueue.length + 1;
+        queuedStation = desired._id;
+      }
+    } else {
+      const conflicting = dayBookings.filter(
+        (b) =>
+          b.slotStartTime !== undefined &&
+          ["pending", "confirmed", "charging"].includes(b.status) &&
+          overlaps(window.startTs, window.endTs, b.slotStartTime, b.slotEndTime ?? 0),
+      );
+      // A bay is only free if NO live booking still claims it (see the matching
+      // block in bookings.ts create: window overlap alone lets a single bay be
+      // handed to multiple drivers once sessions extend past their stored
+      // windows — those ghost bookings never enter the queue).
+      const busyBayIds = new Set<Id<"chargingStations">>();
+      for (const b of dayBookings) {
+        if (
+          b.stationId &&
+          b.releasedAt === undefined &&
+          ["pending", "confirmed", "charging", "completed"].includes(b.status)
+        ) {
+          busyBayIds.add(b.stationId);
+        }
+      }
+      if (conflicting.length >= capacity) {
+        // Every place in the window is taken — the driver holds a general spot;
+        // queue promotion assigns the bay later.
+        isQueued = true;
+        status = "confirmed";
+      } else {
+        // Auto-assign the first usable bay not already claimed today.
+        const freeBay = stations
+          .filter((s) => s.status !== "maintenance" && !busyBayIds.has(s._id))
+          .sort((a, b) => a.orderIndex - b.orderIndex)[0];
+        assignedStation = freeBay?._id;
+        if (!assignedStation) {
+          isQueued = true;
+        }
       }
     }
   } else {
@@ -454,7 +657,9 @@ export async function createBooking(
     isQueued = true;
   }
 
-  if (isQueued) {
+  if (isQueued && !queuedStation) {
+    // Global queue cap + position. Gun-queued bookings set their own
+    // position inside their gun's list above (capped per gun there).
     // Renumber first so this position calculus runs against a clean 1..N
     // sequence — a departed member must never inflate the next position.
     await renumberQueue(ctx, dateKey);
@@ -474,7 +679,7 @@ export async function createBooking(
 
   const bookingId = await ctx.db.insert("bookings", {
     userId,
-    stationId: isQueued ? undefined : assignedStation,
+    stationId: isQueued ? queuedStation : assignedStation,
     bookingDate: dateKey,
     slotStartTime: isQueued ? undefined : slotStartTime,
     slotEndTime: isQueued ? undefined : slotEndTime,
@@ -488,26 +693,39 @@ export async function createBooking(
   const startLabel = slotStartTime
     ? `${dateKey}, ${fmtTime(slotStartTime)}`
     : dateKey;
+  const queuedGunDoc = queuedStation
+    ? stations.find((s) => s._id === queuedStation)
+    : undefined;
   await notifyUser(ctx, {
     userId,
     bookingId,
     type: "booking_confirmed",
-    title: isQueued ? "Added to queue" : "Booking confirmed",
-    message: isQueued
-      ? `You're #${queuePosition} in the queue for ${dateKey}. We'll notify you when it's your turn.`
-      : `Your charging slot on ${startLabel} is confirmed.`,
-    payload: isQueued
+    title: queuedGunDoc ? "Hold a place at your gun" : isQueued ? "Added to queue" : "Booking confirmed",
+    message: queuedGunDoc
+      ? `${gunLabel(queuedGunDoc)} has sessions booked already — you're #${queuePosition} in its queue for ${dateKey}. We'll notify you the moment the gun frees up.`
+      : isQueued
+        ? `You're #${queuePosition} in the queue for ${dateKey}. We'll notify you when it's your turn.`
+        : `Your charging slot on ${startLabel} is confirmed.`,
+    payload: queuedGunDoc
       ? {
+          when: dateKey,
+          chargeMinutes: String(settings.slotDurationMinutes),
+          station: gunLabel(queuedGunDoc),
+          location: queuedGunDoc.location ?? "the station premises",
           queuePosition: String(queuePosition ?? 1),
-          when: dateKey,
-          chargeMinutes: String(settings.slotDurationMinutes),
         }
-      : {
-          when: dateKey,
-          chargeMinutes: String(settings.slotDurationMinutes),
-          station: stationDoc ? gunLabel(stationDoc) : "the charging gun",
-          location: stationDoc?.location ?? "",
-        },
+      : isQueued
+        ? {
+            queuePosition: String(queuePosition ?? 1),
+            when: dateKey,
+            chargeMinutes: String(settings.slotDurationMinutes),
+          }
+        : {
+            when: dateKey,
+            chargeMinutes: String(settings.slotDurationMinutes),
+            station: stationDoc ? gunLabel(stationDoc) : "the charging gun",
+            location: locationText(stationDoc),
+          },
   });
 
   return { bookingId, isQueued, queuePosition: queuePosition ?? null };

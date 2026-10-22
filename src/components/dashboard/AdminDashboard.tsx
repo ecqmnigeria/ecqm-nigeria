@@ -432,6 +432,7 @@ function LiveOps({
                     bookingId: string;
                     name: string;
                     email: string | null;
+                    gun: string | null;
                   }) => (
                   <li
                     key={q.bookingId}
@@ -442,6 +443,14 @@ function LiveOps({
                         {q.position}
                       </span>
                       <span className="min-w-0 truncate font-medium">{q.name}</span>
+                      {q.gun && (
+                        <Badge
+                          variant="outline"
+                          className="shrink-0 border-amber-500/40 text-[10px] text-amber-500"
+                        >
+                          {q.gun}
+                        </Badge>
+                      )}
                       <span className="hidden truncate text-xs text-muted-foreground sm:inline">
                         {q.email ?? ""}
                       </span>

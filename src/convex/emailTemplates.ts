@@ -22,13 +22,45 @@ const DURATION_TOKENS = new Set([
 ]);
 
 /**
+ * Appropriate, human fallback per token — an email must NEVER render a
+ * value as a dash or blank. Every key a template can reference gets
+ * meaningful copy when the event payload doesn't carry it; anything else
+ * falls back to a still-readable "n/a"-style phrase. The producers of
+ * payloads (booking, queue, sweep, admin paths) fill these fields with real
+ * values in the normal case, so fallbacks only fire defensively.
+ */
+const TOKEN_FALLBACKS: Record<string, string> = {
+  // Booking/gun context
+  station: "an open charging gun",
+  gun: "an open charging gun",
+  location: "the station premises",
+  userName: "the driver",
+  userEmail: "not on file",
+  email: "your inbox",
+  vehicleReg: "not provided",
+  phone: "not provided",
+  // Timing
+  when: "your charging day",
+  endTime: "the end of your session",
+  completedAt: "your session's end time",
+  estimatedTurn: "shortly",
+  // Queue
+  queuePosition: "1",
+  // Durations (unit is appended by the interpolation below)
+  chargeMinutes: "45",
+  graceMinutes: "10",
+  turnMinutes: "10",
+};
+
+/**
  * Fill {{token}} placeholders in a saved (or inserted) template from the
  * event's payload. Duration tokens always render with their unit —
  * "45 minutes" — regardless of whether the caller passed a number or a
  * string, so templates never double the unit and never show a bare figure.
- * Tokens with no matching value render as a friendly em-dash rather than
- * leaking raw braces. Only applies when the template actually contains
- * placeholders — plain-text custom bodies pass through unchanged.
+ * Tokens with no matching value render their CONTEXTUAL fallback (see
+ * TOKEN_FALLBACKS) — never a dash, never blank. Only applies when the
+ * template actually contains placeholders — plain-text custom bodies pass
+ * through unchanged.
  */
 export function interpolateTemplate(
   text: string,
@@ -37,7 +69,9 @@ export function interpolateTemplate(
   if (!text.includes("{{")) return text;
   return text.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_m, key: string) => {
     const raw = extra[key];
-    if (raw === undefined || raw === null || raw === "") return "—";
+    if (raw === undefined || raw === null || raw === "") {
+      return TOKEN_FALLBACKS[key] ?? "Not available";
+    }
     const numeric =
       typeof raw === "number"
         ? raw
@@ -49,7 +83,7 @@ export function interpolateTemplate(
     }
     if (typeof raw === "string") return raw;
     if (typeof raw === "number" || typeof raw === "boolean") return String(raw);
-    return "—";
+    return TOKEN_FALLBACKS[key] ?? "Not available";
   });
 }
 

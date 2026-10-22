@@ -12,7 +12,16 @@ import {
   gunLabel,
 } from "./util";
 import { getSettingsOrDefault } from "./helpers";
-import { notifyUser, promoteNextInQueue, releaseStation, getQueue, renumberQueue } from "./bookingCore";
+import {
+  getQueue,
+  gunText,
+  locationText,
+  notifyUser,
+  promoteNextAtStation,
+  promoteNextInQueue,
+  renumberQueue,
+  releaseStation,
+} from "./bookingCore";
 
 /**
  * Escalation/reminder decisions older than this (sweep outage, days-old test
@@ -84,8 +93,8 @@ export const sweep = internalMutation({
           type: "almost_done",
           title: "10 minutes left",
           message: `Your charging session has 10 minutes remaining. Please get ready to move your EV when the full-charge alert arrives.`,          payload: {
-            station: station ? gunLabel(station) : "",
-            location: station?.location ?? "",
+            station: gunText(station),
+            location: locationText(station),
             endTime: fmtTime(slotEnd),
           },
         });
@@ -113,10 +122,10 @@ export const sweep = internalMutation({
           bookingId: b._id,
           type: "fully_charged",
           title: "Fully charged — move your EV",
-          message: `Your EV is fully charged! Please move your vehicle from ${station ? gunLabel(station) : "the gun"} within ${GRACE_PERIOD_MINUTES} minutes.`,
+          message: `Your EV is fully charged! Please move your vehicle from ${gunText(station)} within ${GRACE_PERIOD_MINUTES} minutes.`,
           payload: {
-            station: station ? gunLabel(station) : "",
-            location: station?.location ?? "",
+            station: gunText(station),
+            location: locationText(station),
             graceMinutes: GRACE_PERIOD_MINUTES,
             // Fully-charged time ("Fully charged at" row in the email) and
             // the session duration ("Session length") so neither renders as
@@ -158,6 +167,10 @@ export const sweep = internalMutation({
         status: "available",
         currentBookingId: undefined,
       });
+      // A freed bay serves its own gun waitlist first (drivers who booked
+      // this exact gun); the global queue only advances when that list is
+      // empty — the promote below still handles that case.
+      await promoteNextAtStation(ctx, station._id, b.bookingDate, now);
       actions.push(`no-show:${b._id}`);
       await notifyUser(ctx, {
         userId: b.userId,
@@ -241,16 +254,21 @@ export const sweep = internalMutation({
             bookingId: b._id,
             type: "admin_escalation",
             title: "Overstay escalation",
-            message: `${user?.name ?? user?.email ?? "A driver"} has not moved their EV from ${station ? gunLabel(station) : "the gun"} more than ${GRACE_PERIOD_MINUTES * 2} minutes after full charge.`,
+            message: `${user?.name ?? user?.email ?? "A driver"} has not moved their EV from ${gunText(station)} more than ${GRACE_PERIOD_MINUTES * 2} minutes after full charge.`,
             payload: {
-              station: station ? gunLabel(station) : "",
-            location: station?.location ?? "",
-            userName: user?.name ?? "",
-              userEmail: user?.email ?? "",
-              vehicleReg: user?.vehicleReg ?? "",
-              phone: user?.phone ?? "",
-              completedAt: b.completedAt ? fmtTime(b.completedAt) : "",
-              queuePosition: b.queuePosition ?? "—",
+              station: gunText(station),
+              location: locationText(station),
+              userName: user?.name ?? user?.email ?? "the driver",
+              userEmail: user?.email ?? "not on file",
+              vehicleReg: user?.vehicleReg ?? "not provided",
+              phone: user?.phone ?? "not provided",
+              completedAt: b.completedAt
+                ? fmtTime(b.completedAt)
+                : "on full charge",
+              queuePosition:
+                b.queuePosition !== undefined
+                  ? String(b.queuePosition)
+                  : "direct session (no queue)",
             },
           });
         }
@@ -265,10 +283,10 @@ export const sweep = internalMutation({
           bookingId: b._id,
           type: "driver_escalation",
           title: "Final reminder — move your vehicle now",
-          message: `Your EV finished charging ${GRACE_PERIOD_MINUTES} minutes ago and is still in ${station ? gunLabel(station) : "the gun"}. Please move it now — if it's not moved within another ${GRACE_PERIOD_MINUTES} minutes, the operator is alerted and the bay is reassigned.`,
+          message: `Your EV finished charging ${GRACE_PERIOD_MINUTES} minutes ago and is still in ${gunText(station)}. Please move it now — if it's not moved within another ${GRACE_PERIOD_MINUTES} minutes, the operator is alerted and the bay is reassigned.`,
           payload: {
-            station: station ? gunLabel(station) : "",
-            location: station?.location ?? "",
+            station: gunText(station),
+            location: locationText(station),
             graceMinutes: GRACE_PERIOD_MINUTES,
           },
         });
@@ -553,8 +571,15 @@ export const sweep = internalMutation({
       }
     }
 
-    // Sanity: if a bay is free and nobody is charging but the queue has
-    // entries (e.g. after a crash), promote.
+    // Sanity: if a bay is free and nobody is charging, promote — each free
+    // bay's own gun waitlist first (FIFO per gun), then the global pool for
+    // any bay still unclaimed (e.g. after a crash).
+    for (const s of stations) {
+      if (s.status !== "available") continue;
+      if (await promoteNextAtStation(ctx, s._id, today, now)) {
+        actions.push(`recovery-promote:${s._id}`);
+      }
+    }
     const freeBay = stations.find((s) => s.status === "available");
     if (freeBay) {
       const queue = await getQueue(ctx, today);

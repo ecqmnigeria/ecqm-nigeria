@@ -224,11 +224,15 @@ function detailRows(type: string): string {
       return `
       <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("Date", "when")}
+        ${row("Charging gun", "station")}
+        ${row("Location", "location")}
         ${row("Your position", "queuePosition")}
       </table>`;
     case "turn_soon":
       return `
       <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+        ${row("Charging gun", "station")}
+        ${row("Location", "location")}
         ${row("Queue position", "queuePosition")}
         ${row("Estimated turn", "estimatedTurn")}
       </table>`;
@@ -236,6 +240,8 @@ function detailRows(type: string): string {
       return `
       <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
         ${row("When", "when")}
+        ${row("Charging gun", "station")}
+        ${row("Location", "location")}
       </table>`;
     default:
       return "";

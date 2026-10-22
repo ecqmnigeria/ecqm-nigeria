@@ -80,6 +80,8 @@ type QueueRow = {
   bookingId: string;
   name: string;
   userId: string;
+  /** Label of the gun this driver is queued on — null = global waitlist. */
+  gun: string | null;
 };
 
 type BookingRow = {
@@ -102,7 +104,10 @@ type PickerGun = {
   gun: string | null;
   location: string | null;
   status: string;
+  /** Selectable at all (any gun not under maintenance). */
   bookable: boolean;
+  /** Drivers already holding a place on this gun's waitlist. */
+  waiters: number;
 };
 
 const statusTone: Record<string, string> = {
@@ -206,9 +211,17 @@ function ChargePanel() {
   const gridSlots = useMemo(() => {
     return (allSlots ?? [])
       .map((s) => ({ ...s, isPast: s.startTs <= now }))
-      .filter((s) => s.isPast || s.status === "available")
+      // With a specific gun chosen, fully-booked windows stay clickable: a
+      // busy gun queues the driver behind its existing sessions. Without a
+      // gun choice only genuinely available windows make sense.
+      .filter(
+        (s) =>
+          s.isPast ||
+          s.status === "available" ||
+          (s.status === "full" && selectedGun !== null),
+      )
       .sort((a, b) => a.startTs - b.startTs);
-  }, [allSlots, now]);
+  }, [allSlots, now, selectedGun]);
   const bookableCount = gridSlots.filter((s) => !s.isPast).length;
 
   // Station operates Monday–Friday only — skip weekends in the day picker.
@@ -231,11 +244,6 @@ function ChargePanel() {
       const chosen = selectedGun
         ? gunPicker?.find((g) => g._id === selectedGun)
         : undefined;
-      if (chosen && !chosen.bookable) {
-        toast.error(`${chosen.label} was just taken — pick another free gun.`);
-        setPendingSlot(null);
-        return;
-      }
       const r = selectedGun
         ? await bookAtStation({
             date: dateKey,
@@ -244,7 +252,11 @@ function ChargePanel() {
           })
         : await bookSlot({ date: dateKey, slotStart });
       if (r.isQueued) {
-        toast.success(`Window full — you're #${r.queuePosition} in the queue.`);
+        toast.success(
+          chosen
+            ? `${chosen.label} is busy — you're #${r.queuePosition} in its queue. We'll alert you the moment it frees up.`
+            : `Window full — you're #${r.queuePosition} in the queue.`,
+        );
       } else {
         toast.success(
           chosen
@@ -472,7 +484,9 @@ function ChargePanel() {
                           ? "Passed"
                           : s.capacity - s.booked > 0
                             ? `${s.capacity - s.booked} gun${s.capacity - s.booked > 1 ? "s" : ""} free`
-                            : "Available"}
+                            : selectedGun
+                              ? "Taken — queues behind"
+                              : "Available"}
                       </p>
                     </button>
                   );
@@ -515,31 +529,12 @@ function ChargePanel() {
             Queue · {fmtDateKey(dateKey)}
           </CardTitle>
         </CardHeader>
-        <CardContent>
-          {queue === undefined ? (
+        <CardContent>          {queue === undefined ? (
             <Skeleton className="h-10 w-full" />
           ) : queue.length === 0 ? (
             <p className="text-sm text-muted-foreground">Nobody waiting right now.</p>
           ) : (
-            <ol className="space-y-1.5">
-              {queue.map((q) => (
-                <li
-                  key={q.bookingId}
-                  className={`flex items-center gap-3 rounded-md border px-3 py-2 text-sm ${
-                    q.bookingId === myToday?._id
-                      ? "border-primary/50 bg-primary/10"
-                      : "border-border/50 bg-background/40"
-                  }`}
-                >
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary">
-                    {q.position}
-                  </span>
-                  <span className="truncate font-medium">
-                    {q.bookingId === myToday?._id ? "You" : q.name}
-                  </span>
-                </li>
-                ))}
-            </ol>
+            <QueueListing queue={queue} myBookingId={myToday?._id ?? null} />
           )}
         </CardContent>
       </Card>
@@ -572,13 +567,22 @@ function SessionCard({
     <div className="rounded-lg border border-border/70 bg-background/50 p-4">
       {inQueue && (
         <>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge className="border-primary/40 bg-primary/10 text-primary">In queue</Badge>
             <span className="text-sm text-muted-foreground">for {myToday.bookingDate}</span>
+            {myToday.stationName && (
+              <span className="flex items-center gap-1 text-sm text-muted-foreground">
+                <MapPin className="size-3.5" />
+                waiting on {myToday.stationName}
+                {myToday.stationLocation ? ` · ${myToday.stationLocation}` : ""}
+              </span>
+            )}
           </div>
           <p className="mt-3 text-3xl font-bold text-primary">#{myQueuePos ?? "?"}</p>
           <p className="text-sm text-muted-foreground">
-            We'll notify you in-app and by email the moment it's your turn.
+            {myToday.stationName
+              ? "The gun serves its own waitlist first — we'll notify you in-app and by email the moment it frees up."
+              : "We'll notify you in-app and by email the moment it's your turn."}
           </p>
           <Button size="sm" variant="outline" className="mt-4" onClick={onCancel}>
             Leave queue
@@ -1112,6 +1116,17 @@ function GunPicker({
   const chosen = selected
     ? picker.find((g) => g._id === selected) ?? null
     : null;
+  const chosenLabel =
+    chosen && (
+      <>
+        Booking on{" "}
+        <span className="font-semibold text-primary">{chosen.label}</span>
+        {chosen.location ? ` · ${chosen.location}` : ""}
+        {chosen.waiters > 0
+          ? ` — busy right now, you'd hold place #${chosen.waiters + 1} in its queue`
+          : " — free"}
+      </>
+    );
 
   return (
     <div className="mb-4 rounded-lg border border-border/60 bg-muted/20 p-3">
@@ -1121,14 +1136,11 @@ function GunPicker({
           <p className="text-xs text-muted-foreground">
             {chosen ? (
               <span>
-                Booking on{" "}
-                <span className="font-semibold text-primary">{chosen.label}</span>
-                {chosen.location ? ` · ${chosen.location}` : ""} — or{" "}
+                {chosenLabel} — or{" "}
               </span>
             ) : (
-              "Optional — book the exact gun you'll plug into, or "
+              "Optional — book the exact gun you'll plug into. Busy guns hold your place in their queue, or you can let the system assign any free one."
             )}
-            let the system assign any free one.
           </p>
         </div>
         {chosen && (
@@ -1145,7 +1157,7 @@ function GunPicker({
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {groups.map((st) => {
           const key = `${st.name}#${st.location ?? ""}`;
-          const free = st.guns.filter((g) => g.bookable).length;
+          const free = st.guns.filter((g) => g.status !== "maintenance" && g.waiters === 0).length;
           return (
             <div
               key={key}
@@ -1173,29 +1185,31 @@ function GunPicker({
                   <button
                     key={g._id}
                     type="button"
-                    disabled={!g.bookable}
+                    disabled={g.status === "maintenance"}
                     title={
-                      g.bookable
-                        ? `Book ${g.label}`
-                        : g.status === "maintenance"
-                          ? "Under maintenance"
-                          : "Already booked for this day"
+                      g.status === "maintenance"
+                        ? "Under maintenance"
+                        : g.waiters > 0
+                          ? `${g.waiters} driver${g.waiters > 1 ? "s" : ""} in the queue — you'd book behind them`
+                          : `Book ${g.label}`
                     }
                     onClick={() => onSelect(g._id === selected ? null : g._id)}
                     className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-all ${
-                      !g.bookable
+                      g.status === "maintenance"
                         ? "cursor-not-allowed border-border/40 bg-muted/30 text-muted-foreground opacity-60"
                         : g._id === selected
                           ? "border-primary bg-primary/15 text-primary"
-                          : "border-border/60 bg-background hover:border-primary hover:bg-primary/10"
+                          : g.waiters > 0
+                            ? "border-amber-500/50 bg-amber-500/5 text-amber-500 hover:border-amber-500 hover:bg-amber-500/10"
+                            : "border-border/60 bg-background hover:border-primary hover:bg-primary/10"
                     }`}
                   >
                     {g.gun ? `Gun ${g.gun}` : g.label}
-                    {!g.bookable
-                      ? g.status === "maintenance"
-                        ? " · maintenance"
-                        : " · booked"
-                      : ""}
+                    {g.status === "maintenance"
+                      ? " · maintenance"
+                      : g.waiters > 0
+                        ? ` · queue #${g.waiters + 1}`
+                        : ""}
                   </button>
                 ))}
               </div>
@@ -1203,6 +1217,74 @@ function GunPicker({
           );
         })}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Queue panel: one section per waitlist — the global "any free gun" pool
+ * first, then each gun's own independent line. Positions are per-queue,
+ * exactly as the booking engine (and every email) reports them.
+ */
+function QueueListing({
+  queue,
+  myBookingId,
+}: {
+  queue: QueueRow[];
+  myBookingId: string | null;
+}) {
+  const groups = useMemo(() => {
+    const global = queue.filter((q) => q.gun === null);
+    const byGun = new Map<string, QueueRow[]>();
+    for (const q of queue) {
+      if (q.gun === null) continue;
+      if (!byGun.has(q.gun)) byGun.set(q.gun, []);
+      byGun.get(q.gun)!.push(q);
+    }
+    return [
+      ...(global.length > 0
+        ? [{ label: "Any free gun", rows: global, location: null as string | null }]
+        : []),
+      ...Array.from(byGun.entries()).map(([gun, rows]) => ({
+        label: gun,
+        rows,
+        location: null as string | null,
+      })),
+    ];
+  }, [queue]);
+
+  const row = (q: QueueRow) => (
+    <li
+      key={q.bookingId}
+      className={`flex items-center gap-3 rounded-md border px-3 py-2 text-sm ${
+        q.bookingId === myBookingId
+          ? "border-primary/50 bg-primary/10"
+          : "border-border/50 bg-background/40"
+      }`}
+    >
+      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary">
+        {q.position}
+      </span>
+      <span className="truncate font-medium">
+        {q.bookingId === myBookingId ? "You" : q.name}
+      </span>
+    </li>
+  );
+
+  return (
+    <div className="space-y-4">
+      {groups.map((g) => (
+        <div key={g.label}>
+          <div className="mb-1.5 flex items-center gap-1.5">
+            <MapPin className="size-3.5 text-muted-foreground" />
+            <p className="text-xs font-semibold text-muted-foreground">{g.label}</p>
+            <Badge variant="outline" className="h-5 px-1.5 text-[10px] text-muted-foreground">
+              {g.rows.length}
+            </Badge>
+          </div>
+          <ol className="space-y-1.5">{g.rows.map(row)}</ol>
+        </div>
+      ))}
     </div>
   );
 }

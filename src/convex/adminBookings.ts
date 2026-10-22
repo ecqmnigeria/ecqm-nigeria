@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { query, mutation } from "./_generated/server";
 import { requireAdminId } from "./helpers";
 import { todayKey, fmtTime, gunLabel } from "./util";
-import { getQueue, getWaitingDrivers, notifyUser, promoteNextInQueue, releaseStation, renumberQueue } from "./bookingCore";
+import { getGunQueue, getQueue, getWaitingDrivers, notifyUser, promoteNextAtStation, promoteNextInQueue, releaseStation, renumberQueue } from "./bookingCore";
 import { GRACE_PERIOD_MINUTES } from "./util";
 
 /** All bookings for a day (admin), with user + station names. */
@@ -44,24 +44,56 @@ export const dayBookings = query({
   },
 });
 
-/** Queue with user details (admin): FIFO entries first, then slot holders. */
+/**
+ * Queue with user details (admin): the global waitlist first, then each
+ * gun's own waitlist (gun-queued drivers keep their per-gun position), then
+ * slot holders. Each queued row names the gun it waits for (null = any free
+ * gun) — positions shown are per-queue, matching every email and the user
+ * dashboard, never mixed across guns.
+ */
 export const queueDetail = query({
   args: { date: v.optional(v.string()) },
   handler: async (ctx, args) => {
     await requireAdminId(ctx);
     const dateKey = args.date ?? todayKey();
-    const waiting = await getWaitingDrivers(ctx, dateKey);
+    const globalQ = await getQueue(ctx, dateKey);
+    const stations = (await ctx.db.query("chargingStations").collect()).sort(
+      (a, b) => a.orderIndex - b.orderIndex,
+    );
+    const gunQueues: { station: (typeof stations)[number]; entries: typeof globalQ }[] = [];
+    for (const s of stations) {
+      const entries = await getGunQueue(ctx, dateKey, s._id);
+      if (entries.length > 0) {
+        gunQueues.push({ station: s, entries });
+      }
+    }
+    const slotHolders = await getWaitingDrivers(ctx, dateKey);
+    // Render order: global pool, then gun boards, then slot holders (deduped).
+    const listedIds = new Set([...globalQ, ...gunQueues.flatMap((g) => g.entries)].map((b) => b._id));
+    const extraSlotHolders = slotHolders.filter((b) => !listedIds.has(b._id));
+    const rows: {
+      b: typeof globalQ[number];
+      position: number;
+      gunLabel: string | null;
+    }[] = [
+      ...globalQ.map((b, i) => ({ b, position: i + 1, gunLabel: null })),
+      ...gunQueues.flatMap((g) =>
+        g.entries.map((b, i) => ({ b, position: i + 1, gunLabel: gunLabel(g.station) })),
+      ),
+      ...extraSlotHolders.map((b) => ({ b, position: 0, gunLabel: null })),
+    ];
     return await Promise.all(
-      waiting.map(async (b, i) => {
+      rows.map(async ({ b, position, gunLabel: gun }) => {
         const user = await ctx.db.get(b.userId);
         return {
-          position: i + 1,
+          position,
           bookingId: b._id,
           name: user?.name ?? user?.email ?? "Driver",
           email: user?.email ?? null,
           joinedAt: b.createdAt,
           isQueued: b.isQueued,
           slotStartTime: b.slotStartTime ?? null,
+          gun: gun ?? null,
         };
       }),
     );
@@ -163,6 +195,9 @@ export const adminCancel = mutation({
           status: "available",
           currentBookingId: undefined,
         });
+        // A freed bay serves its own waitlist first — hand it to the head
+        // driver who booked this exact gun before global promotion runs.
+        await promoteNextAtStation(ctx, station._id, booking.bookingDate, now);
       }
     }
     await notifyUser(ctx, {
@@ -213,7 +248,7 @@ export const adminMarkCharged = mutation({
       message: `Your EV is fully charged! Please move your vehicle from ${gunLabel(station)} within ${GRACE_PERIOD_MINUTES} minutes.`,
       payload: {
         station: gunLabel(station),
-        location: station.location ?? "",
+        location: station.location ?? "the station premises",
         graceMinutes: GRACE_PERIOD_MINUTES,
       },
     });
@@ -244,7 +279,11 @@ export const adminClearBay = mutation({
   },
 });
 
-/** Admin: nudge a queue position (move user to front). */
+/**
+ * Admin: nudge a queue position (move user to front). Works on the entry's
+ * OWN queue — the gun's waitlist for gun-queued drivers, the global pool for
+ * auto-assigned ones — so boosting one driver never jumps another gun's line.
+ */
 export const adminPrioritize = mutation({
   args: { bookingId: v.id("bookings") },
   handler: async (ctx, args) => {
@@ -253,9 +292,14 @@ export const adminPrioritize = mutation({
     if (!target || !target.isQueued) throw new Error("Not a queued booking.");
     const dateKey = target.bookingDate;
     const now = Date.now();
-    const q = await getQueue(ctx, dateKey);
+    const q = target.stationId
+      ? await getGunQueue(ctx, dateKey, target.stationId)
+      : await getQueue(ctx, dateKey);
     const targetPos = q.findIndex((b) => b._id === target._id);
     if (targetPos <= 0) return { ok: true };
+    const targetStation = target.stationId ? await ctx.db.get(target.stationId) : null;
+    const stationLabel = targetStation ? gunLabel(targetStation) : "an open charging gun";
+    const stationLocation = targetStation?.location ?? "the station premises";
     // Shift everyone ahead of target down by one.
     for (let i = targetPos - 1; i >= 0; i--) {
       await ctx.db.patch(q[i]._id, { queuePosition: i + 2, updatedAt: now });
@@ -269,7 +313,12 @@ export const adminPrioritize = mutation({
       type: "queue_update",
       title: "Queue priority updated",
       message: `You've been moved to the front of the queue for ${dateKey}.`,
-      payload: { when: dateKey, queuePosition: "1" },
+      payload: {
+        when: dateKey,
+        queuePosition: "1",
+        station: stationLabel,
+        location: stationLocation,
+      },
     });
     return { ok: true };
   },

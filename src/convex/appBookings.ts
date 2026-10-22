@@ -92,32 +92,73 @@ export const daySummary = query({
     const fullWindows = remaining.filter((s) => s.status === "full").length;
     const nextSlotStart =
       remaining.find((s) => s.status === "available")?.startTs ?? null;
-    const queue = await getQueue(ctx, today);
+    // "Drivers in queue" counts every waiter: the global pool plus everyone
+    // holding a place on a specific gun's independent waitlist.
+    const waiting = (
+      await ctx.db
+        .query("bookings")
+        .withIndex("by_date", (q) => q.eq("bookingDate", today))
+        .collect()
+    ).filter((b) => b.isQueued && b.status === "confirmed");
     return {
       slotsRemaining,
       slotsTotal,
       fullWindows,
       allFull: remaining.length > 0 && slotsRemaining === 0,
       nextSlotStart,
-      queueLength: queue.length,
+      queueLength: waiting.length,
     };
   },
 });
 
-/** Queue entries for a date, in position order, with driver names. */
+/**
+ * Waitlists for a date, in position order, with driver names. Entries carry
+ * `gun` (label of the specific charging gun they're waiting for) or null for
+ * the global pool behind auto-assignment, so the UI renders one list per
+ * gun plus the general waitlist. Positions are per-queue, exactly as the
+ * booking engine stores them.
+ */
 export const queue = query({
   args: { date: v.string() },
   handler: async (ctx, args) => {
     await requireUserId(ctx);
-    const q = await getQueue(ctx, args.date);
+    const dateKey = args.date;
+    const rows = (
+      await ctx.db
+        .query("bookings")
+        .withIndex("by_date", (q) => q.eq("bookingDate", dateKey))
+        .collect()
+    )
+      .filter((b) => b.isQueued && b.status === "confirmed")
+      .sort((a, b) => {
+        // Global pool first, then guns by station id; stored position breaks
+        // ties inside a queue.
+        if ((a.stationId === undefined) !== (b.stationId === undefined)) {
+          return a.stationId === undefined ? -1 : 1;
+        }
+        return (
+          (a.stationId ?? "").localeCompare(b.stationId ?? "") ||
+          (a.queuePosition ?? 0) - (b.queuePosition ?? 0)
+        );
+      });
+    // Positions are per-queue: walk each group, assigning 1..N within it.
+    const positions = new Map<string, number>();
+    const withPos = rows.map((b) => {
+      const key = b.stationId ?? "global";
+      const pos = (positions.get(key) ?? 0) + 1;
+      positions.set(key, pos);
+      return { b, pos };
+    });
     return Promise.all(
-      q.map(async (b, i) => {
+      withPos.map(async ({ b, pos }) => {
         const user = await ctx.db.get(b.userId);
+        const station = b.stationId ? await ctx.db.get(b.stationId) : null;
         return {
-          position: i + 1,
+          position: pos,
           bookingId: b._id,
           name: user?.name ?? user?.email ?? "Guest",
           userId: b.userId,
+          gun: station ? gunLabel(station) : null,
         };
       }),
     );
@@ -171,21 +212,23 @@ export const stations = query({
     const all = (await ctx.db.query("chargingStations").collect()).sort(
       (a, b) => a.orderIndex - b.orderIndex,
     );
-    const claimed = new Set<Id<"chargingStations">>();
-    if (todayKey() <= dateKey) {
-      const dayBookings = await ctx.db
+    // Every gun is selectable even when busy: booking a claimed gun puts the
+    // driver on that gun's own waitlist (position shown live below), so the
+    // picker needs each gun's current waitlist size.
+    const dayBookings = (
+      await ctx.db
         .query("bookings")
         .withIndex("by_date", (q) => q.eq("bookingDate", dateKey))
-        .collect();
-      for (const b of dayBookings) {
-        if (
-          b.stationId &&
-          b.releasedAt === undefined &&
-          ["pending", "confirmed", "charging", "completed"].includes(b.status)
-        ) {
-          claimed.add(b.stationId);
-        }
-      }
+        .collect()
+    ).filter(
+      (b) =>
+        b.isQueued &&
+        b.status === "confirmed" &&
+        b.stationId !== undefined,
+    );
+    const waiters = new Map<Id<"chargingStations">, number>();
+    for (const b of dayBookings) {
+      waiters.set(b.stationId!, (waiters.get(b.stationId!) ?? 0) + 1);
     }
     return all.map((s) => ({
       _id: s._id,
@@ -194,7 +237,8 @@ export const stations = query({
       gun: s.gun ?? null,
       location: s.location ?? null,
       status: s.status,
-      bookable: s.status !== "maintenance" && !claimed.has(s._id),
+      bookable: s.status !== "maintenance",
+      waiters: waiters.get(s._id) ?? 0,
     }));
   },
 });
