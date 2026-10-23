@@ -1,4 +1,4 @@
-/* MTN ECQM service worker — Web Push notification handler. */
+/* ECQM service worker — Web Push notification handler. */
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -16,7 +16,7 @@ self.addEventListener("fetch", () => {
 });
 
 self.addEventListener("push", (event) => {
-  let data = { title: "MTN EV Charging", body: "" };
+  let data = { title: "ECQM EV Charging", body: "" };
   try {
     if (event.data) {
       const parsed = event.data.json();
