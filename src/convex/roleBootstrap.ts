@@ -11,7 +11,7 @@ import { ROLES } from "./schema";
  * ensureBootstrap below handles the DB re-seed on next dashboard load.
  */
 export const STATION_DEFS = [
-  { name: "Riyom", location: "GOP/ECQM Plaza" },
+  { name: "Riyom", location: "GOP/MTN Plaza" },
   { name: "Gurara", location: "Car park, 2nd Floor" },
   { name: "Mambilla", location: "Car park, 2nd Floor" },
   { name: "Dabengwa", location: "Car park, 3rd Floor" },

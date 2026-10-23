@@ -118,11 +118,11 @@ const schema = defineSchema(
     // One row per CHARGING GUN (each gun = one charging slot), e.g. the main
     // site has 6 stations × 2 guns (A/B) → 12 bookable charging points.
     // `name` is the physical station ("Riyom"), `gun` is "A" | "B",
-    // `location` is where drivers find it ("GOP/ECQM Plaza").
+    // `location` is where drivers find it ("GOP/MTN Plaza").
     chargingStations: defineTable({
       name: v.string(), // station name, e.g. "Riyom"
       gun: v.optional(v.string()), // "A" | "B" — one row per charging gun
-      location: v.optional(v.string()), // where to plug in, e.g. "GOP/ECQM Plaza"
+      location: v.optional(v.string()), // where to plug in, e.g. "GOP/MTN Plaza"
       status: stationStatusValidator,
       currentBookingId: v.optional(v.id("bookings")),
       orderIndex: v.number(),
