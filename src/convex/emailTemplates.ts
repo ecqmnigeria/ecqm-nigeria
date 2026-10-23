@@ -1,5 +1,5 @@
 /**
- * Built-in MTN ECQM email templates.
+ * Built-in ECQM ECQM email templates.
  *
  * Deliberately a standalone module with no Node-only imports: `notify.ts` runs
  * in the Node runtime (it needs `web-push` and `axios`) and is marked
@@ -8,8 +8,8 @@
  * for the admin template editor, so it imports from here instead.
  */
 
-const MTN_YELLOW = "#ffcc00";
-const MTN_INK = "#111111";
+const ECQM_YELLOW = "#ffcc00";
+const ECQM_INK = "#111111";
 
 /** Tokens that carry a duration value; interpolation appends the unit. */
 const DURATION_TOKENS = new Set([
@@ -87,7 +87,7 @@ export function interpolateTemplate(
   });
 }
 
-/** Branded email shell for all MTN ECQM notifications. */
+/** Branded email shell for all ECQM ECQM notifications. */
 export function emailShell(title: string, bodyHtml: string): string {
   return `<!doctype html>
 <html>
@@ -118,9 +118,9 @@ export function emailShell(title: string, bodyHtml: string): string {
       <tr><td align="center">
         <table class="ecqm-card" role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
           <tr>
-            <td style="background:${MTN_INK};padding:20px 28px;">
-              <span style="display:inline-block;width:34px;height:34px;line-height:34px;text-align:center;border-radius:8px;background:${MTN_YELLOW};color:#000000;font-size:15px;font-weight:800;">ECQM</span>
-              <span style="color:#ffffff;font-size:16px;font-weight:700;margin-left:8px;vertical-align:middle;">MTN EV Charging</span>
+            <td style="background:${ECQM_INK};padding:20px 28px;">
+              <span style="display:inline-block;width:34px;height:34px;line-height:34px;text-align:center;border-radius:8px;background:${ECQM_YELLOW};color:#000000;font-size:15px;font-weight:800;">ECQM</span>
+              <span style="color:#ffffff;font-size:16px;font-weight:700;margin-left:8px;vertical-align:middle;">ECQM EV Charging</span>
             </td>
           </tr>
           <tr>
@@ -131,7 +131,7 @@ export function emailShell(title: string, bodyHtml: string): string {
           </tr>
           <tr>
             <td class="ecqm-foot" style="padding:16px 28px;background:#f4f5f2;color:#6b7280;font-size:12px;">
-              You're receiving this because you have an MTN EV Charging (ECQM) account.
+              You're receiving this because you have an ECQM EV Charging (ECQM) account.
             </td>
           </tr>
         </table>
@@ -159,11 +159,11 @@ export function emailTemplate(type: string, title: string, message: string, extr
   switch (type) {
     case "welcome":
       return {
-        subject: `Welcome to MTN EV Charging, ${p("name") || "driver"}!`,
+        subject: `Welcome to ECQM EV Charging, ${p("name") || "driver"}!`,
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your account is ready. Charging now runs on <b>6 stations · 12 charging guns</b>:</p>
           <ul style="margin:0 0 12px;padding-left:20px;color:#374151;font-size:14px;line-height:1.8;">
-            <li><b>Riyom</b> — GOP/MTN Plaza (Guns A &amp; B)</li>
+            <li><b>Riyom</b> — GOP/ECQM Plaza (Guns A &amp; B)</li>
             <li><b>Gurara</b> &amp; <b>Mambilla</b> — Car park, 2nd Floor</li>
             <li><b>Dabengwa</b>, <b>Ikogosi</b> &amp; <b>Kajuru</b> — Car park, 3rd Floor</li>
           </ul>
@@ -189,7 +189,7 @@ export function emailTemplate(type: string, title: string, message: string, extr
             ${p("location") ? `<tr><td style="padding:6px 0;color:#6b7280;">Location</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("location")}</td></tr>` : ""}
             <tr><td style="padding:6px 0;color:#6b7280;">Queue position</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("queuePosition") || "—"}</td></tr>
           </table>
-          <p style="margin:14px 0 0;color:#6b7280;font-size:13px;">Once you're plugged in, open MTN EV Charging (ECQM) and confirm “I've started charging” to begin your session timer.</p>`,
+          <p style="margin:14px 0 0;color:#6b7280;font-size:13px;">Once you're plugged in, open ECQM EV Charging (ECQM) and confirm “I've started charging” to begin your session timer.</p>`,
       };
     case "your_turn":
       return {
@@ -220,7 +220,7 @@ export function emailTemplate(type: string, title: string, message: string, extr
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at ${p("station") || "the station"}${p("location") ? ` (${p("location")})` : ""} is <b>fully charged</b>.</p>
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your vehicle within ${mins("graceMinutes", 10)}.</b> After that the gun is reassigned to the next driver and the operator is notified.</p>
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Tap “I've moved my EV” in MTN EV Charging once done.</p>`,
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Tap “I've moved my EV” in ECQM EV Charging once done.</p>`,
       }
     case "admin_escalation":
       return {
@@ -241,7 +241,7 @@ export function emailTemplate(type: string, title: string, message: string, extr
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at <b>${p("station") || "the station"}${p("location") ? ` (${p("location")})` : ""}</b> finished charging and has now been in the gun for <b>${mins("graceMinutes", 10)}</b> past the move window.</p>
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>This is the final reminder.</b> If the vehicle is not moved now, the station operator is alerted and the gun is reassigned to the next driver.</p>
-          <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Open MTN EV Charging and tap “I've moved my EV” once the gun is clear.</p>`,
+          <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Open ECQM EV Charging and tap “I've moved my EV” once the gun is clear.</p>`,
       };
     case "cancelled":
       return {

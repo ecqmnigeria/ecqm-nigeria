@@ -78,12 +78,12 @@ export const getDbPushKeys = internalQuery({
 
 /**
  * Email template for a notification type, falling back to the built-in
- * MTN template when the admin has never saved one. Implemented as an
+ * template when the admin has never saved one. Implemented as an
  * internal query (read-only) so `dispatch` can call it via `runQuery`; the
  * handler reads `ctx.db` only, which `QueryCtx` provides.
  *
  * A saved custom template may use {{token}} placeholders (and may be an
- * MTN branded full-HTML document inserted from the admin editor); both the
+ * branded full-HTML document inserted from the admin editor); both the
  * subject and body are interpolated with the live event payload at send
  * time. A full HTML document (starting with <html or <!doctype) is returned
  * as `fullHtml` so notify.dispatch can send it without the shared shell.
@@ -145,8 +145,8 @@ export const loadEmailTemplate = internalQuery({
 });
 
 /**
- * Admin: the MTN branded template (subject + full HTML body) for one
- * notification type, for the "Insert MTN branded template" button in the
+ * Admin: the ECQM branded template (subject + full HTML body) for one
+ * notification type, for the "Insert ECQM branded template" button in the
  * admin template editor. Tokens are left un-interpolated so the saved
  * template renders live values at send time.
  */
@@ -335,7 +335,7 @@ export const adminSaveEmailTemplate = mutation({
   },
 });
 
-/** Admin: drop the saved template so the built-in MTN one is used again. */
+/** Admin: drop the saved template so the built-in ECQM one is used again. */
 export const adminDeleteEmailTemplate = mutation({
   args: { notificationType: v.string() },
   handler: async (ctx, args) => {

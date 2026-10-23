@@ -3,7 +3,7 @@ import { Id } from "./_generated/dataModel";
 import { query, mutation } from "./_generated/server";
 import { requireUserId, requireAdminId } from "./helpers";
 import { combineTs, fmtTime, gunLabel, isWeekday, todayKey } from "./util";
-import { notifyUser } from "./bookingCore";
+import { isOpenForBookings, notifyUser } from "./bookingCore";
 
 /** Station list for the walk-in page and the admin QR-code panel. */
 export const stations = query({
@@ -19,6 +19,9 @@ export const stations = query({
       gun: s.gun ?? null,
       location: s.location ?? null,
       status: s.status,
+      // Daily open/close marking by the admin — distinct from the physical
+      // status so the UI can say "closed by the operator" vs "in use".
+      adminOpen: s.adminOpen === true,
       _id: s._id,
     }));
   },
@@ -69,6 +72,7 @@ export const stationInfo = query({
       gun: station.gun ?? null,
       location: station.location ?? null,
       status: station.status,
+      adminOpen: station.adminOpen === true,
       occupant: occ,
       myActiveBooking: mine[0]
         ? { status: mine[0].status, stationId: mine[0].stationId ?? null }
@@ -109,6 +113,11 @@ export const checkIn = mutation({
     if (station.status === "maintenance") {
       throw new Error(
         "This gun is under maintenance — use another charging gun.",
+      );
+    }
+    if (!isOpenForBookings(station)) {
+      throw new Error(
+        "This gun is marked unavailable by the operator right now — use another open gun or join the queue.",
       );
     }
     if (station.currentBookingId !== undefined) {
@@ -184,6 +193,47 @@ export const checkIn = mutation({
     });
 
     return { ok: true, bookingId, slotEndTime };
+  },
+});
+
+/**
+ * Admin daily opening: after the physical check at start of business, mark a
+ * gun "Available" so users can book it; before opening (or on fault) mark it
+ * "Unavailable" so it stops being bookable. Distinct from setMaintenance
+ * (a physical condition) — this is the operator's bookability switch.
+ */
+export const setAvailability = mutation({
+  args: {
+    stationId: v.id("chargingStations"),
+    open: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
+    const station = await ctx.db.get(args.stationId);
+    if (!station) throw new Error("Charging gun not found.");
+    await ctx.db.patch(station._id, { adminOpen: args.open });
+    return { ok: true };
+  },
+});
+
+/**
+ * Mark every gun open or unbookable in one tap — start of business (check
+ * passed) and end of day (close everything) are batch operations.
+ */
+export const setAllAvailability = mutation({
+  args: { open: v.boolean() },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
+    const all = await ctx.db.query("chargingStations").collect();
+    let changed = 0;
+    for (const s of all) {
+      const open = s.adminOpen === true;
+      if (open !== args.open) {
+        await ctx.db.patch(s._id, { adminOpen: args.open });
+        changed++;
+      }
+    }
+    return { ok: true, changed };
   },
 });
 

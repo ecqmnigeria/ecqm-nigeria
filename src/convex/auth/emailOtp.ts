@@ -54,14 +54,14 @@ async function sendVerificationRequest(
   // limit and regular senders hit HTTP 429, which production masked as a
   // generic "Server Error").
 
-  const subject = `Your MTN EV Charging login code: ${token}`;
+  const subject = `Your ECQM EV Charging login code: ${token}`;
   const html = emailShell(
     "Your login code",
-    `<p style="margin:0 0 16px;color:#374151;font-size:14px;line-height:1.6;">Use this code to sign in to MTN EV Charging. It expires in 15 minutes.</p>
+    `<p style="margin:0 0 16px;color:#374151;font-size:14px;line-height:1.6;">Use this code to sign in to ECQM EV Charging. It expires in 15 minutes.</p>
            <div style="margin:0 0 16px;padding:16px;border-radius:10px;background:#ffcc00;color:#111111;font-size:30px;font-weight:800;letter-spacing:8px;text-align:center;">${token}</div>
            <p style="margin:0;color:#6b7280;font-size:13px;">If you didn't request this code, you can safely ignore this email.</p>`,
   );
-  const text = `Your MTN EV Charging login code: ${token} (expires in 15 minutes).`;
+  const text = `Your ECQM EV Charging login code: ${token} (expires in 15 minutes).`;
 
   const reportSent = async (channel: string) => {
     console.log(
@@ -122,7 +122,7 @@ async function sendVerificationRequest(
         },
         body: JSON.stringify({
           sender: {
-            name: process.env.EVENT_FROM_NAME || "MTN EV Charging",
+            name: process.env.EVENT_FROM_NAME || "ECQM EV Charging",
             email: brevoSender,
           },
           to: [{ email }],
@@ -159,7 +159,7 @@ async function sendVerificationRequest(
 
   // Channel 3 — branded gateway email (same From as every other ECQM
   // notification: EVENT_FROM_NAME <EVENT_FROM>, e.g.
-  // "MTN Nigeria ECQM <ev.charge.mtnnigeria@gmail.com>"). This endpoint
+  // "ECQM Nigeria ECQM <ev.charge.ecqmnigeria@gmail.com>"). This endpoint
   // HONOURS the sender we pass, so it runs BEFORE the platform OTP mailer:
   // that mailer stamps the gateway's own project sender (the unbranded
   // "empty-meals-remain"-style name) and ignores anything we brand.
@@ -167,7 +167,7 @@ async function sendVerificationRequest(
   // endpoint may still have budget.
   let platformRateLimited = false;
   try {
-    const sender = `${process.env.EVENT_FROM_NAME ?? "MTN EV Charging"} <${process.env.EVENT_FROM ?? "noreply@mtnnigeriaevqueuemanager.freebuff.app"}>`;
+    const sender = `${process.env.EVENT_FROM_NAME ?? "ECQM EV Charging"} <${process.env.EVENT_FROM ?? "noreply@ecqmevqueuemanager.freebuff.app"}>`;
     const res = await fetch(`${gatewayBaseUrl()}/v1/email/send`, {
       method: "POST",
       headers: {
@@ -220,7 +220,7 @@ async function sendVerificationRequest(
       {
         to: email,
         otp: token,
-        appName: process.env.VLY_APP_NAME || "MTN EV Charging (ECQM)",
+        appName: process.env.VLY_APP_NAME || "ECQM EV Charging (ECQM)",
       },
       {
         headers: {

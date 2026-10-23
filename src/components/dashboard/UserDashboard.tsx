@@ -104,8 +104,10 @@ type PickerGun = {
   gun: string | null;
   location: string | null;
   status: string;
-  /** Selectable at all (any gun not under maintenance). */
+  /** Selectable at all (open for bookings, not under maintenance). */
   bookable: boolean;
+  /** A live booking already claims this gun for the chosen day. */
+  claimed: boolean;
   /** Drivers already holding a place on this gun's waitlist. */
   waiters: number;
 };
@@ -355,57 +357,6 @@ function ChargePanel() {
       {/* Where to plug in: all stations with locations + live gun availability */}
       <StationLocations />
 
-      {/* My session card */}
-      <Card className="border-primary/25 bg-gradient-to-br from-card to-card/40">
-        <CardHeader className="pb-3">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <BatteryCharging className="size-5 text-primary" />
-                My session today
-              </CardTitle>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {settings
-                  ? `Station open ${fmtHm12(settings.openingTime)}–${fmtHm12(settings.closingTime)} (UTC)`
-                  : "Loading…"}
-              </p>
-            </div>
-            <Button
-              variant={mySubs && mySubs.length > 0 ? "outline" : "secondary"}
-              size="sm"
-              className="gap-2"
-              onClick={handleEnablePush}
-              disabled={mySubs !== undefined && mySubs.length > 0}
-            >
-              <BellRing className="size-4" />
-              {mySubs && mySubs.length > 0 ? "Notifications on" : "Enable notifications"}
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {myToday === undefined ? (
-            <Skeleton className="h-24 w-full" />
-          ) : myToday === null ? (
-            <div className="flex items-center gap-3 rounded-lg border border-dashed border-border p-4">
-              <CalendarClock className="size-5 text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">
-                You have no booking today. Pick a slot below — every driver gets{" "}
-                {settings?.slotDurationMinutes ?? 45} minutes.
-              </p>
-            </div>
-          ) : (
-            <SessionCard
-              myToday={myToday}
-              myQueuePos={myQueuePos}
-              now={now}
-              onStart={handleStart}
-              onMoved={handleMoved}
-              onCancel={handleCancel}
-            />
-          )}
-        </CardContent>
-      </Card>
-
       {/* Day picker */}
       <div className="flex flex-wrap gap-2">
         {next7Days.map((d, i) => (
@@ -517,6 +468,57 @@ function ChargePanel() {
             <p className="mt-3 text-xs text-muted-foreground">
               You already have a booking today — cancel it above to rebook.
             </p>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* My session card (after the slot picker, before the queue) */}
+      <Card className="border-primary/25 bg-gradient-to-br from-card to-card/40">
+        <CardHeader className="pb-3">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-lg">
+                <BatteryCharging className="size-5 text-primary" />
+                My session today
+              </CardTitle>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {settings
+                  ? `Station open ${fmtHm12(settings.openingTime)}–${fmtHm12(settings.closingTime)} (UTC)`
+                  : "Loading…"}
+              </p>
+            </div>
+            <Button
+              variant={mySubs && mySubs.length > 0 ? "outline" : "secondary"}
+              size="sm"
+              className="gap-2"
+              onClick={handleEnablePush}
+              disabled={mySubs !== undefined && mySubs.length > 0}
+            >
+              <BellRing className="size-4" />
+              {mySubs && mySubs.length > 0 ? "Notifications on" : "Enable notifications"}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {myToday === undefined ? (
+            <Skeleton className="h-24 w-full" />
+          ) : myToday === null ? (
+            <div className="flex items-center gap-3 rounded-lg border border-dashed border-border p-4">
+              <CalendarClock className="size-5 text-muted-foreground" />
+              <p className="text-sm text-muted-foreground">
+                You have no booking today. Pick a slot above — every driver gets{" "}
+                {settings?.slotDurationMinutes ?? 45} minutes.
+              </p>
+            </div>
+          ) : (
+            <SessionCard
+              myToday={myToday}
+              myQueuePos={myQueuePos}
+              now={now}
+              onStart={handleStart}
+              onMoved={handleMoved}
+              onCancel={handleCancel}
+            />
           )}
         </CardContent>
       </Card>
@@ -771,7 +773,7 @@ function ProfileForm({
     try {
       await saveProfile({ name, phone, vehicleReg });
       toast.success(
-        required ? "Profile saved — welcome to MTN EV Charging!" : "Profile updated.",
+        required ? "Profile saved — welcome to ECQM EV Charging!" : "Profile updated.",
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Save failed.");
@@ -834,7 +836,7 @@ function ProfileForm({
                   Forgot password / new sign-in code
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  MTN ECQM uses passwordless sign-in — there's no password to reset. If you're
+                  ECQM uses passwordless sign-in — there's no password to reset. If you're
                   locked out or want to sign in on a new device, we'll email you a fresh
                   6-digit code (valid for 15 minutes).
                 </p>
@@ -898,7 +900,7 @@ function NotificationPrefsCard() {
           Notification preferences
         </CardTitle>
         <p className="text-sm text-muted-foreground">
-          Choose how MTN ECQM reaches you — your settings are independent of everyone else's
+          Choose how ECQM reaches you — your settings are independent of everyone else's
           and of the station-wide defaults.
         </p>
       </CardHeader>
@@ -1009,6 +1011,7 @@ function StationLocations() {
         gun: string | null;
         location: string | null;
         status: string;
+        adminOpen: boolean;
       }[]
     | undefined;
 
@@ -1016,7 +1019,13 @@ function StationLocations() {
     if (!stations) return undefined;
     const map = new Map<
       string,
-      { name: string; location: string | null; free: number; total: number }
+      {
+        name: string;
+        location: string | null;
+        free: number;
+        total: number;
+        unavailable: boolean;
+      }
     >();
     const order: string[] = [];
     for (const s of stations) {
@@ -1028,11 +1037,15 @@ function StationLocations() {
           location: s.location,
           free: 0,
           total: 0,
+          unavailable: false,
         });
       }
       const g = map.get(key)!;
       g.total += 1;
-      if (s.status === "available") g.free += 1;
+      if (s.adminOpen === false && s.status !== "maintenance") {
+        g.unavailable = true;
+      }
+      if (s.status === "available" && s.adminOpen !== false) g.free += 1;
     }
     return order.map((k) => map.get(k)!);
   }, [stations]);
@@ -1059,10 +1072,16 @@ function StationLocations() {
                     className={
                       g.free > 0
                         ? "border-primary/50 text-primary"
-                        : "text-muted-foreground"
+                        : g.unavailable
+                          ? "border-amber-500/50 text-amber-400"
+                          : "text-muted-foreground"
                     }
                   >
-                    {g.free > 0 ? `${g.free}/${g.total} free` : "busy"}
+                    {g.free > 0
+                      ? `${g.free}/${g.total} free`
+                      : g.unavailable
+                        ? "Unavailable"
+                        : "busy"}
                   </Badge>
                 </div>
                 <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -1116,17 +1135,22 @@ function GunPicker({
   const chosen = selected
     ? picker.find((g) => g._id === selected) ?? null
     : null;
-  const chosenLabel =
-    chosen && (
-      <>
-        Booking on{" "}
-        <span className="font-semibold text-primary">{chosen.label}</span>
-        {chosen.location ? ` · ${chosen.location}` : ""}
-        {chosen.waiters > 0
-          ? ` — busy right now, you'd hold place #${chosen.waiters + 1} in its queue`
-          : " — free"}
-      </>
-    );
+  const chosenBusy = chosen ? chosen.claimed || chosen.waiters > 0 : false;
+
+  // Immediate feedback the moment a gun is picked (before any slot choice):
+  // free vs booked, and exactly which queue place a busy gun would give.
+  const tellAvailable = (g: PickerGun) => {
+    if (!g.bookable) return;
+    if (g.claimed || g.waiters > 0) {
+      toast.warning(
+        `${g.label} is busy right now — choosing it puts you #${g.waiters + 1} in this gun's own queue. We'll alert you the moment it frees up.`,
+      );
+    } else {
+      toast.success(
+        `${g.label} is free right now — book a slot and you can plug in immediately.`,
+      );
+    }
+  };
 
   return (
     <div className="mb-4 rounded-lg border border-border/60 bg-muted/20 p-3">
@@ -1136,7 +1160,9 @@ function GunPicker({
           <p className="text-xs text-muted-foreground">
             {chosen ? (
               <span>
-                {chosenLabel} — or{" "}
+                Booking on{" "}
+                <span className="font-semibold text-primary">{chosen.label}</span>
+                {chosen.location ? ` · ${chosen.location}` : ""} — or{" "}
               </span>
             ) : (
               "Optional — book the exact gun you'll plug into. Busy guns hold your place in their queue, or you can let the system assign any free one."
@@ -1154,6 +1180,29 @@ function GunPicker({
           </Button>
         )}
       </div>
+      {chosen && (
+        <div
+          className={`mt-2 rounded-md border p-3 text-sm ${
+            chosen.claimed || chosen.waiters > 0
+              ? "border-amber-500/40 bg-amber-500/10"
+              : "border-primary/40 bg-primary/10"
+          }`}
+        >
+          <p
+            className={`font-medium ${
+              chosenBusy ? "text-amber-400" : "text-primary"
+            }`}
+          >
+            {chosenBusy ? "Currently booked" : "Free right now"} —{" "}
+            {chosen.label}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {chosenBusy
+              ? `Someone is charging (or booked) on this gun today. If you still want it, you'll hold place #${chosen.waiters + 1} in this gun's own queue — full slot windows stay clickable and you're notified the moment it frees up.`
+              : `Nobody is on this gun for the selected day. Pick a slot window below and you can plug in immediately when your slot starts${chosen.location ? ` at ${chosen.location}` : ""}.`}
+          </p>
+        </div>
+      )}
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {groups.map((st) => {
           const key = `${st.name}#${st.location ?? ""}`;
@@ -1179,37 +1228,45 @@ function GunPicker({
               <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
                 <MapPin className="size-3" />
                 {st.location ?? "Location not set"}
-              </p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              </p>              <div className="mt-2 flex flex-wrap gap-1.5">
                 {st.guns.map((g) => (
                   <button
                     key={g._id}
                     type="button"
-                    disabled={g.status === "maintenance"}
+                    disabled={!g.bookable}
                     title={
                       g.status === "maintenance"
                         ? "Under maintenance"
-                        : g.waiters > 0
-                          ? `${g.waiters} driver${g.waiters > 1 ? "s" : ""} in the queue — you'd book behind them`
-                          : `Book ${g.label}`
+                        : !g.bookable
+                          ? "Marked unavailable by the operator right now"
+                          : g.waiters > 0 || g.claimed
+                            ? `Busy — you'd be #${g.waiters + 1} in this gun's queue if you book it`
+                            : `Free — plug in immediately once your slot starts`
                     }
-                    onClick={() => onSelect(g._id === selected ? null : g._id)}
+                    onClick={() => {
+                      tellAvailable(g);
+                      onSelect(g._id === selected ? null : g._id);
+                    }}
                     className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-all ${
                       g.status === "maintenance"
                         ? "cursor-not-allowed border-border/40 bg-muted/30 text-muted-foreground opacity-60"
-                        : g._id === selected
-                          ? "border-primary bg-primary/15 text-primary"
-                          : g.waiters > 0
-                            ? "border-amber-500/50 bg-amber-500/5 text-amber-500 hover:border-amber-500 hover:bg-amber-500/10"
-                            : "border-border/60 bg-background hover:border-primary hover:bg-primary/10"
-                    }`}
+                        : !g.bookable
+                          ? "cursor-not-allowed border-border/40 bg-muted/30 text-muted-foreground line-through opacity-60"
+                          : g._id === selected
+                            ? "border-primary bg-primary/15 text-primary"
+                            : g.waiters > 0 || g.claimed
+                              ? "border-amber-500/50 bg-amber-500/5 text-amber-500 hover:border-amber-500 hover:bg-amber-500/10"
+                              : "border-border/60 bg-background hover:border-primary hover:bg-primary/10"
+                      }`}
                   >
                     {g.gun ? `Gun ${g.gun}` : g.label}
                     {g.status === "maintenance"
                       ? " · maintenance"
-                      : g.waiters > 0
-                        ? ` · queue #${g.waiters + 1}`
-                        : ""}
+                      : !g.bookable
+                        ? " · unavailable"
+                        : g.waiters > 0
+                          ? ` · queue #${g.waiters + 1}`
+                          : ""}
                   </button>
                 ))}
               </div>

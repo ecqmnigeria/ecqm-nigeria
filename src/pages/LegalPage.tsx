@@ -15,9 +15,9 @@ const CONTENT: Record<
       <>
         <Section title="1. Who we are">
           <p>
-            The MTN Nigeria EV Charging Queue Manager ("ECQM", "the Service") is
-            operated by MTN Nigeria Communications Plc ("MTN Nigeria", "we",
-            "us") to manage bookings for electric-vehicle charging bays at MTN
+            The ECQM Nigeria EV Charging Queue Manager ("ECQM", "the Service") is
+            operated by ECQM Nigeria Communications Plc ("ECQM Nigeria", "we",
+            "us") to manage bookings for electric-vehicle charging bays at ECQM
             facilities. You can reach the programme team at{" "}
             <a href="mailto:facilities@mtn.com">facilities@mtn.com</a>.
           </p>
@@ -81,7 +81,7 @@ const CONTENT: Record<
         <Section title="5. Sharing & processors">
           Your data is stored on our managed application infrastructure
           (database and hosting providers) and email notifications are delivered
-          through MTN's automation tooling. Service providers process data only
+          through ECQM's automation tooling. Service providers process data only
           on our instructions and under confidentiality obligations. Data may be
           disclosed where required by law or to protect the safety of people and
           property.
@@ -94,7 +94,7 @@ const CONTENT: Record<
         <Section title="7. Security">
           We use passwordless email one-time codes, encrypted transport (HTTPS),
           signed webhook payloads and access controls restricted to authorised
-          MTN staff. No system is perfectly secure, but we design the Service to
+          ECQM staff. No system is perfectly secure, but we design the Service to
           minimise the personal data we hold.
         </Section>
         <Section title="8. Your rights">
@@ -106,7 +106,7 @@ const CONTENT: Record<
           Protection Commission or your local supervisory authority.
         </Section>
         <Section title="9. Children">
-          The Service is intended for MTN staff and authorised adult drivers. We
+          The Service is intended for ECQM staff and authorised adult drivers. We
           do not knowingly collect data from children.
         </Section>
         <Section title="10. Changes">
@@ -122,9 +122,9 @@ const CONTENT: Record<
     body: (
       <>
         <Section title="1. Agreement">
-          These Terms govern your use of the MTN Nigeria EV Charging Queue
+          These Terms govern your use of the ECQM Nigeria EV Charging Queue
           Manager ("ECQM"). By creating an account or booking a slot you accept
-          these Terms. The Service is provided by MTN Nigeria Communications
+          these Terms. The Service is provided by ECQM Nigeria Communications
           Plc for authorised drivers of electric vehicles.
         </Section>
         <Section title="2. Accounts">
@@ -175,7 +175,7 @@ const CONTENT: Record<
         </Section>
         <Section title="7. Liability">
           The Service is provided "as is". To the maximum extent permitted by
-          law, MTN Nigeria is not liable for indirect or consequential loss
+          law, ECQM Nigeria is not liable for indirect or consequential loss
           arising from your use of the Service, including missed appointments
           caused by network outages. Nothing in these Terms limits liability
           that cannot be limited under Nigerian law.
@@ -199,7 +199,7 @@ const CONTENT: Record<
   },
   help: {
     title: "Help Center",
-    updated: "MTN Nigeria EV Charging Queue Manager",
+    updated: "ECQM Nigeria EV Charging Queue Manager",
     body: (
       <>
         <Section title="Getting started">
@@ -294,7 +294,7 @@ export default function LegalPage({ kind }: { kind: LegalKind }) {
               <BatteryCharging className="size-4 text-black" />
             </span>
             <span className="text-sm font-semibold text-white">
-              MTN EV Charging
+              ECQM EV Charging
             </span>
           </span>
         </div>
@@ -323,7 +323,7 @@ export default function LegalPage({ kind }: { kind: LegalKind }) {
 
       <footer className="border-t border-border/60 py-6">
         <div className="mx-auto w-full max-w-4xl px-4 text-center text-xs text-muted-foreground sm:px-6">
-          © 2026 MTN Nigeria Communications Plc · EV Charging Queue Manager
+          © 2026 ECQM Nigeria Communications Plc · EV Charging Queue Manager
         </div>
       </footer>
     </motion.div>

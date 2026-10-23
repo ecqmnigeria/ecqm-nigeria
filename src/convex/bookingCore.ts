@@ -19,9 +19,25 @@ import { ensureSettings, getSettingsOrDefault } from "./helpers";
 export type BookingDoc = Doc<"bookings">;
 export type StationDoc = Doc<"chargingStations">;
 
-/** Count bays that can accept EVs (not in maintenance). */
+/** Count bays that can accept EVs (open for bookings and not in maintenance). */
 export function usableStationCount(stations: StationDoc[]): number {
-  return stations.filter((s) => s.status !== "maintenance").length;
+  return stations.filter((s) => isOpenForBookings(s)).length;
+}
+
+/**
+ * Whether a charging gun can take NEW bookings right now. Three layers:
+ *  - logic status (occupied guns still bookable — the driver queues behind),
+ *  - maintenance is never bookable,
+ *  - the admin's daily "available" marking must be on: before each business
+ *    day the operator physically verifies the guns and marks them available;
+ *    the sweep clears the marking at close of business, so overnight the
+ *    fleet is unbookable by default until re-marked.
+ */
+export function isOpenForBookings(s: {
+  status: string;
+  adminOpen?: boolean;
+}): boolean {
+  return s.status !== "maintenance" && s.adminOpen === true;
 }
 
 export interface SlotInfo {
@@ -38,7 +54,7 @@ export async function buildSlots(
   ctx: QueryCtx | MutationCtx,
   dateKey: string,
 ): Promise<SlotInfo[]> {
-  // The station only operates Monday–Friday (MTN ECQM schedule).
+  // The station only operates Monday–Friday (ECQM schedule).
   if (!isWeekday(dateKey)) return [];
   const settings = await getSettingsOrDefault(ctx);
   const stations = await ctx.db.query("chargingStations").collect();
@@ -536,7 +552,7 @@ export async function createBooking(
   const capacity = usableStationCount(stations);
   if (capacity === 0) {
     throw new Error(
-      "All charging guns are under maintenance. Bookings are paused.",
+      "No charging guns are open for booking right now (all marked unavailable or under maintenance).",
     );
   }
 
@@ -593,6 +609,11 @@ export async function createBooking(
           "That charging gun is under maintenance — pick another gun.",
         );
       }
+      if (!isOpenForBookings(desired)) {
+        throw new Error(
+          "That charging gun is marked unavailable by the operator right now — pick another gun or wait for it to open.",
+        );
+      }
       const dayClaims = dayBookings.filter(
         (b) =>
           b.stationId === desired._id &&
@@ -642,9 +663,14 @@ export async function createBooking(
         isQueued = true;
         status = "confirmed";
       } else {
-        // Auto-assign the first usable bay not already claimed today.
+        // Auto-assign the first usable bay not already claimed today. Only
+        // guns the admin marked available take auto-assignments.
         const freeBay = stations
-          .filter((s) => s.status !== "maintenance" && !busyBayIds.has(s._id))
+          .filter(
+            (s) =>
+              isOpenForBookings(s) &&
+              !busyBayIds.has(s._id),
+          )
           .sort((a, b) => a.orderIndex - b.orderIndex)[0];
         assignedStation = freeBay?._id;
         if (!assignedStation) {

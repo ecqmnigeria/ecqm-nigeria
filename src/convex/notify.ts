@@ -111,7 +111,7 @@ async function sendEmail(
     // Branded sender: the human-facing name recipients see next to the
     // envelope address. EVENT_FROM_NAME defaults to the app name; EVENT_FROM
     // is your verified sending domain (kept as the raw envelope address).
-    const sender = `${process.env.EVENT_FROM_NAME ?? "MTN EV Charging"} <${process.env.EVENT_FROM ?? "noreply@mtnnigeriaevqueuemanager.freebuff.app"}>`;
+    const sender = `${process.env.EVENT_FROM_NAME ?? "ECQM EV Charging"} <${process.env.EVENT_FROM ?? "noreply@ecqmevqueuemanager.freebuff.app"}>`;
     const result = await vly.email.send({ to, subject, html, text, from: sender });
     // The gateway reports sent/queued/failed. Accepted-and-in-flight
     // (sent/queued) counts as sent from our side; only a provider rejection
@@ -140,7 +140,7 @@ async function sendEmail(
 
 /**
  * Email template for one notification type: the admin-editable DB row when a
- * row exists (falls back to the built-in MTN template), plus the snake_case
+ * row exists (falls back to the built-in ECQM template), plus the snake_case
  * fields the template's {{ $json.* }} placeholders need.
  *
  * Implemented as an internal query so that `dispatch` (an action, whose ctx
@@ -251,7 +251,7 @@ export const dispatch = internalAction({
       // (prod URL, no trailing slash).
       app_url: process.env.APP_URL ?? null,
       message: args.message,
-      // snake_case aliases matching the MTN email templates:
+      // snake_case aliases matching the ECQM email templates:
       grace_minutes: extra.graceMinutes,
       charge_minutes: extra.chargeMinutes,
       queue_position: extra.queuePosition,
@@ -323,7 +323,7 @@ export const dispatch = internalAction({
         });
         // loadEmailTemplate returns either the built-in template wrapped in
         // the shared branded shell, or a full-HTML custom document (e.g. an
-        // MTN branded template inserted in the admin editor) already fully
+        // ECQM branded template inserted in the admin editor) already fully
         // assembled — send whichever as-is, never double-wrap.
         const html = tpl.fullHtml ? tpl.body : emailShell(tpl.subject, tpl.body);
         const email = await sendEmail(args.email, tpl.subject, html, args.message);

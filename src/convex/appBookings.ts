@@ -214,21 +214,32 @@ export const stations = query({
     );
     // Every gun is selectable even when busy: booking a claimed gun puts the
     // driver on that gun's own waitlist (position shown live below), so the
-    // picker needs each gun's current waitlist size.
-    const dayBookings = (
+    // picker needs each gun's current waitlist size — plus whether ANY live
+    // claim (a direct slot or an active session) sits on the gun for the
+    // chosen day, which is what "free vs booked" means in the picker.
+    const dayQueued = (
       await ctx.db
         .query("bookings")
         .withIndex("by_date", (q) => q.eq("bookingDate", dateKey))
         .collect()
-    ).filter(
-      (b) =>
-        b.isQueued &&
-        b.status === "confirmed" &&
-        b.stationId !== undefined,
     );
     const waiters = new Map<Id<"chargingStations">, number>();
-    for (const b of dayBookings) {
-      waiters.set(b.stationId!, (waiters.get(b.stationId!) ?? 0) + 1);
+    const claimed = new Set<Id<"chargingStations">>();
+    for (const b of dayQueued) {
+      if (b.stationId === undefined) continue;
+      if (
+        b.isQueued &&
+        b.status === "confirmed"
+      ) {
+        waiters.set(b.stationId!, (waiters.get(b.stationId!) ?? 0) + 1);
+      }
+      if (
+        b.stationId &&
+        b.releasedAt === undefined &&
+        ["pending", "confirmed", "charging", "completed"].includes(b.status)
+      ) {
+        claimed.add(b.stationId);
+      }
     }
     return all.map((s) => ({
       _id: s._id,
@@ -237,7 +248,9 @@ export const stations = query({
       gun: s.gun ?? null,
       location: s.location ?? null,
       status: s.status,
-      bookable: s.status !== "maintenance",
+      // Only guns the admin marked Available for today are bookable.
+      bookable: s.status !== "maintenance" && s.adminOpen === true,
+      claimed: claimed.has(s._id),
       waiters: waiters.get(s._id) ?? 0,
     }));
   },

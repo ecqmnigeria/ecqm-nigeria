@@ -61,7 +61,7 @@ export const saveProfile = mutation({
       await notifyUser(ctx, {
         userId,
         type: "welcome",
-        title: "Welcome to MTN EV Charging",
+        title: "Welcome to ECQM EV Charging",
         message: `Welcome aboard, ${name}! Your charging account is ready.`,
         payload: {
           name,

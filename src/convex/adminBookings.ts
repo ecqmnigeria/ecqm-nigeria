@@ -134,6 +134,7 @@ export const overview = query({
           gun: s.gun ?? null,
           location: s.location ?? null,
           status: s.status,
+          adminOpen: s.adminOpen === true,
           booking: booking
             ? {
                 _id: booking._id,

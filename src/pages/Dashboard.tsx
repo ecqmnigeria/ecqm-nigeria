@@ -84,7 +84,7 @@ export default function Dashboard() {
 
   return (
     <DashboardShell
-      title={isAdmin ? "MTN ECQM · Station control" : "MTN ECQM · Charge booking"}
+      title={isAdmin ? "ECQM · Station control" : "ECQM · Charge booking"}
       subtitle={
         isAdmin
           ? displayName

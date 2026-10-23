@@ -142,9 +142,15 @@ export const create = mutation({
         isQueued = true;
         status = "confirmed";
       } else {
-        // Assign the first usable bay not already claimed today.
+        // Assign the first usable bay not already claimed today — only guns
+        // the admin marked available take auto-assignments.
         const freeBay = stations
-          .filter((s) => s.status !== "maintenance" && !busyBayIds.has(s._id))
+          .filter(
+            (s) =>
+              s.status !== "maintenance" &&
+              s.adminOpen === true &&
+              !busyBayIds.has(s._id),
+          )
           .sort((a, b) => a.orderIndex - b.orderIndex)[0];
         assignedStation = freeBay?._id;
         if (!assignedStation) {

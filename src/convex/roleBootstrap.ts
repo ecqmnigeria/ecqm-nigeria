@@ -11,7 +11,7 @@ import { ROLES } from "./schema";
  * ensureBootstrap below handles the DB re-seed on next dashboard load.
  */
 export const STATION_DEFS = [
-  { name: "Riyom", location: "GOP/MTN Plaza" },
+  { name: "Riyom", location: "GOP/ECQM Plaza" },
   { name: "Gurara", location: "Car park, 2nd Floor" },
   { name: "Mambilla", location: "Car park, 2nd Floor" },
   { name: "Dabengwa", location: "Car park, 3rd Floor" },
@@ -107,6 +107,17 @@ export const claimFirstAdmin = mutation({
         row.currentBookingId === undefined
       ) {
         await ctx.db.delete(row._id);
+      }
+    }
+
+    // Keep existing rows' labels in sync with the defined layout (e.g. a
+    // location rename) — matching rows are never re-seeded, so without this
+    // pass an updated display name/location would never reach the DB.
+    for (const row of existing) {
+      if (row.gun === undefined) continue;
+      const target = desired.find((d) => d.name === row.name && d.gun === row.gun);
+      if (target && row.location !== target.location) {
+        await ctx.db.patch(row._id, { location: target.location });
       }
     }
 

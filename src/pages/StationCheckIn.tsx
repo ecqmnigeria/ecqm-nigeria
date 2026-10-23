@@ -86,19 +86,31 @@ export default function StationCheckIn() {
               <Badge
                 variant="outline"
                 className={
-                  info.status === "available"
+                  info.status === "available" && info.adminOpen
                     ? "border-primary/50 text-primary"
                     : info.status === "occupied"
                       ? "border-amber-500/50 text-amber-400"
-                      : "border-destructive/40 text-destructive"
+                      : info.status === "maintenance"
+                        ? "border-destructive/40 text-destructive"
+                        : "border-amber-500/50 text-amber-400"
                 }
               >
                 {info.status === "available"
-                  ? "Free"
+                  ? info.adminOpen
+                    ? "Free"
+                    : "Unavailable"
                   : info.status === "occupied"
                     ? "In use"
                     : "Maintenance"}
               </Badge>
+
+              {info.status === "available" && !info.adminOpen && (
+                <p className="flex items-start gap-2 text-sm">
+                  <TriangleAlert className="mt-0.5 size-4 text-amber-400" />
+                  The operator has marked this gun unavailable right now — use
+                  another open gun below or join the queue on your dashboard.
+                </p>
+              )}
 
               {info.status === "maintenance" && (
                 <p className="flex items-start gap-2 text-sm">
@@ -129,7 +141,7 @@ export default function StationCheckIn() {
                 </p>
               )}
 
-              {info.status === "available" && !info.myActiveBooking && (
+              {info.status === "available" && info.adminOpen && !info.myActiveBooking && (
                 <div className="space-y-3">
                   <ol className="list-inside list-decimal text-sm text-muted-foreground">
                     <li>Plug your EV into this gun.</li>

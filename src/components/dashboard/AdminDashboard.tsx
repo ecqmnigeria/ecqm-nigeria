@@ -60,7 +60,7 @@ import {
 } from "@/components/ui/table";
 import { dateKeyOffset, fmtCountdown, fmtDateKey, fmtTime, useNow } from "./useDayKey";
 import { InstallBanner } from "@/components/pwa/InstallBanner";
-import { QRCodeSVG } from "qrcode.react";
+import { QRCodeCanvas } from "qrcode.react";
 
 type StationView = {
   _id: string;
@@ -68,6 +68,8 @@ type StationView = {
   gun: string | null;
   location: string | null;
   status: string;
+  /** Daily open/close marking by the operator — gates user bookings. */
+  adminOpen: boolean;
   booking: {
     _id: string;
     userName: string;
@@ -250,6 +252,8 @@ function LiveOps({
   // Live slot-capacity monitor: how many bookable slot places are used and
   // left for today, computed from the same grid drivers see.
   const capacity = useQuery(api.appBookings.daySummary);
+  const setAvailability = useMutation(api.walkIns.setAvailability);
+  const setAllAvailability = useMutation(api.walkIns.setAllAvailability);
   const advanceQueue = useMutation(api.bookings.advanceQueue);
   const markCharged = useMutation(api.adminBookings.adminMarkCharged);
   const forceStart = useMutation(api.adminBookings.adminForceStart);
@@ -298,10 +302,46 @@ function LiveOps({
 
       {/* Bays */}
       <Card>
-        <CardHeader className="pb-3">
+        <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
           <CardTitle className="text-base">Charging guns</CardTitle>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                run(
+                  () => setAllAvailability({ open: true }),
+                  "All guns marked available — open for bookings.",
+                )
+              }
+            >
+              Mark all available
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-amber-500"
+              onClick={() =>
+                run(
+                  () => setAllAvailability({ open: false }),
+                  "All guns marked unavailable — nothing is bookable until reopened.",
+                )
+              }
+            >
+              Mark all unavailable
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
+          <p className="mb-3 text-sm text-muted-foreground">
+            Before start of business each day, physically confirm the guns and
+            mark the working ones <span className="font-medium text-foreground">Available</span> —
+            only guns marked Available can be booked by users. At close of
+            business the system automatically marks every gun
+            <span className="font-medium text-foreground"> Unavailable</span> again until you
+            reopen them the next day. Guns with a live session still finish
+            their lifecycle normally.
+          </p>
           {overview === undefined ? (
             <Skeleton className="h-24 w-full" />
           ) : (
@@ -331,12 +371,48 @@ function LiveOps({
                           ? "border-primary/50 text-primary"
                           : s.status === "maintenance"
                             ? "border-destructive/40 text-destructive"
-                            : "text-muted-foreground"
+                            : !s.adminOpen
+                              ? "border-amber-500/50 text-amber-500"
+                              : "text-muted-foreground"
                       }
                     >
                       {s.status}
                     </Badge>
                   </div>
+                  {s.status !== "maintenance" && (
+                    <div className="mt-3 flex items-center justify-between gap-2 rounded-md border border-border/50 bg-background/60 px-2.5 py-1.5">
+                      <span className="text-xs text-muted-foreground">
+                        Open for bookings
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <Badge
+                          variant="outline"
+                          className={
+                            s.adminOpen
+                              ? "border-primary/50 text-primary"
+                              : "border-amber-500/50 text-amber-500"
+                          }
+                        >
+                          {s.adminOpen ? "Available" : "Unavailable"}
+                        </Badge>
+                        <Switch
+                          checked={s.adminOpen}
+                          onCheckedChange={(v) =>
+                            run(
+                              () =>
+                                setAvailability({
+                                  stationId: s._id as Id<"chargingStations">,
+                                  open: v,
+                                }),
+                              v
+                                ? `${s.name} marked available.`
+                                : `${s.name} marked unavailable — users can no longer book it.`,
+                            )
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
                   {s.booking ? (
                     <div className="mt-2 text-sm">
                       <p className="font-medium">{s.booking.userName}</p>
@@ -1244,7 +1320,7 @@ function NotificationTemplatePanel() {
   const deleteTemplate = useMutation(api.notifications.adminDeleteEmailTemplate);
   const saved = useQuery(api.notifications.listEmailTemplates);
   const [type, setType] = useState<string>(DEFAULT_TEMPLATE_TYPE);
-  // MTN branded template (subject + full HTML body, with {{token}}
+  // ECQM branded template (subject + full HTML body, with {{token}}
   // placeholders) for the selected type. Computed client-side from the
   // shared template module — always available, no query needed.
   const branded = useMemo(
@@ -1332,7 +1408,7 @@ function NotificationTemplatePanel() {
         </CardTitle>
         <p className="text-sm text-muted-foreground">
           Override the subject and body the app sends for any notification type. Your
-          values replace the built-in MTN template for that type only, until you
+          values replace the built-in ECQM template for that type only, until you
           delete them. Emails are sent by the built-in template whenever the matching
           n8n workflow does not handle the event.
         </p>
@@ -1368,12 +1444,12 @@ function NotificationTemplatePanel() {
           <Switch checked={custom} onCheckedChange={onChangeCustom} />
         </div>
 
-        {/* MTN branded template insert — always visible so it's discoverable,
+        {/* ECQM branded template insert — always visible so it's discoverable,
             even before the custom-template editor is switched on. */}
         <div className="rounded-lg border border-border/60 bg-muted/30 p-3">
-          <p className="text-sm font-medium">MTN branded template</p>
+          <p className="text-sm font-medium">ECQM branded template</p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Fills the editor with the modern MTN-branded HTML email (yellow hero,
+            Fills the editor with the modern ECQM-branded HTML email (yellow hero,
             black header, detail table, CTA button) for the selected notification
             type, with live {' {{token}} '}placeholders filled at send time. Then
             flip "Use custom template" on and save to make it the active template
@@ -1388,11 +1464,11 @@ function NotificationTemplatePanel() {
               setSubject(branded.subject);
               setBody(branded.body);
               toast.success(
-                `MTN branded template for ${type.replace(/_/g, " ")} inserted — review and save.`,
+                `ECQM branded template for ${type.replace(/_/g, " ")} inserted — review and save.`,
               );
             }}
           >
-            Insert MTN branded template
+            Insert ECQM branded template
           </Button>
         </div>
 
@@ -1782,6 +1858,16 @@ function SlotsMonitor({
   );
 }
 
+/** The exact https URL a printed QR code carries — always show it so the
+ * printed code can be verified (and typed manually) if a camera balks. */
+function qrUrl(origin: string, stationId: string): string {
+  try {
+    return new URL(`/station/${stationId}`, origin || window.location.origin).toString();
+  } catch {
+    return `/station/${stationId}`;
+  }
+}
+
 /**
  * Printable QR codes for every charging gun. Stick each code at its gun:
  * scanning it opens the walk-in check-in page for that exact gun, which is
@@ -1818,6 +1904,8 @@ function StationQrPanel({
         <p className="text-sm text-muted-foreground">
           Print and stick one code at each gun. A driver scanning it while
           plugging in claims that gun as their session — no admin required.
+          Each code encodes a full https:// link (shown under it) — print in
+          black on white; the code already carries its own quiet border.
         </p>
         <Button size="sm" onClick={() => setShowQr((v) => !v)}>
           {showQr ? "Hide" : "Show printable QR codes"}
@@ -1829,13 +1917,23 @@ function StationQrPanel({
                 key={st._id}
                 className="rounded-lg border border-border/60 p-3 text-center print:border-black"
               >
-                <QRCodeSVG
-                  value={`${origin}/station/${st._id}`}
-                  size={112}
+                {/* Canvas, not SVG: renders as a pixel bitmap with a built-in
+                    quiet zone, which phone cameras read far more reliably —
+                    the SVG default had zero quiet border and scans landed in
+                    the camera's dead zone. */}
+                <QRCodeCanvas
+                  value={qrUrl(origin, st._id)}
+                  size={168}
+                  marginSize={3}
+                  fgColor="#000000"
+                  bgColor="#ffffff"
                   className="mx-auto"
                 />
                 <p className="mt-2 font-semibold">{st.label}</p>
                 <p className="text-xs text-muted-foreground">{st.location}</p>
+                <p className="mt-1 break-all text-[10px] text-muted-foreground">
+                  {qrUrl(origin, st._id)}
+                </p>
               </div>
             ))}
           </div>

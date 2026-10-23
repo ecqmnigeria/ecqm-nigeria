@@ -23,7 +23,7 @@ const SPECS: Spec[] = [
     file: "01-welcome.html",
     name: "ECQM 01 · Welcome",
     path: "welcome",
-    subject: `Welcome to MTN EV Charging, {{ $json.user_name || "driver" }}!`,
+    subject: `Welcome to ECQM EV Charging, {{ $json.user_name || "driver" }}!`,
   },
   {
     file: "07-booking-confirmed.html",
@@ -84,7 +84,7 @@ const SPECS: Spec[] = [
     file: "11-login-code.html",
     name: "ECQM 11 · Login Code",
     path: "login-code",
-    subject: `Your MTN EV Charging login code: {{ $json.otp }}`,
+    subject: `Your ECQM EV Charging login code: {{ $json.otp }}`,
   },
   {
     file: "12-turn-soon.html",
@@ -100,7 +100,7 @@ const slugOf = (s: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "");
 
-const VERIFY_SECRET_CODE = `// Verify the webhook secret sent by MTN ECQM.
+const VERIFY_SECRET_CODE = `// Verify the webhook secret sent by ECQM.
 // 1) Set N8N_WEBHOOK_SECRET in the app's Keys tab.
 // 2) Paste the SAME value below.
 // Leave '' to skip verification.
@@ -121,7 +121,7 @@ function workflowFor(spec: Spec) {
   const html = readFileSync(join(import.meta.dir, "templates", spec.file), "utf8");
 
   const recipient = spec.adminRecipient
-    ? `={{ $json.admin_email || "facilities@mtn.com" }}`
+    ? `={{ $json.admin_email || "facilities@ecqm.com" }}`
     : `={{ $json.user_email }}`;
 
   const nodes = [
@@ -153,7 +153,7 @@ function workflowFor(spec: Spec) {
         subject: spec.subject,
         emailType: "html",
         message: html,
-        options: { senderName: "MTN EV Charging" },
+        options: { senderName: "ECQM EV Charging" },
       },
       id: `mail-00000000-0000-4000-8000-${slugOf(spec.path).padEnd(12, "0").slice(0, 12)}`,
       name: "Send Gmail",
@@ -161,7 +161,7 @@ function workflowFor(spec: Spec) {
       typeVersion: 2.1,
       position: [440, 0],
       credentials: {
-        gmailOAuth2: { id: "REPLACE_WITH_YOUR_GMAIL_CREDENTIAL_ID", name: "Gmail account (MTN)" },
+        gmailOAuth2: { id: "REPLACE_WITH_YOUR_GMAIL_CREDENTIAL_ID", name: "Gmail account (ECQM)" },
       },
     },
   ];

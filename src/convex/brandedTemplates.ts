@@ -1,9 +1,9 @@
 /**
- * MTN-branded email templates (ECQM) — one full HTML document per
+ * ECQM-branded email templates (ECQM) — one full HTML document per
  * notification type, with {{token}} placeholders filled at send time.
  *
  * Used two ways:
- *  - The admin template panel ("Insert MTN branded template") copies a
+ *  - The admin template panel ("Insert ECQM branded template") copies a
  *    template's HTML into the editor, so the admin can tweak and save it as
  *    the per-type custom template.
  *  - The {{token}} syntax is the same one `interpolateTemplate` fills at
@@ -23,7 +23,7 @@ export const APP_URL_FALLBACK = "https://mtnnigeriaevqueuemanager.freebuff.app";
 export function brandedSubject(type: string): string {
   switch (type) {
     case "welcome":
-      return "Welcome to MTN EV Charging";
+      return "Welcome to ECQM EV Charging";
     case "booking_confirmed":
       return "Booking confirmed · {{when}}";
     case "your_turn":
@@ -59,7 +59,7 @@ interface BrandCopy {
 
 const BRAND: Record<string, BrandCopy> = {
   welcome: {
-    eyebrow: "MTN Nigeria EV Charging System",
+    eyebrow: "ECQM Nigeria EV Charging System",
     heroIcon: "🎉",
     heroTitle: "Welcome Aboard!",
     heroSubtitle: "Your account is ready to go",
@@ -136,7 +136,7 @@ const BRAND: Record<string, BrandCopy> = {
     heroBg: "#FFCC00",
   },
   default: {
-    eyebrow: "MTN Nigeria EV Charging System",
+    eyebrow: "ECQM Nigeria EV Charging System",
     heroIcon: "⚡",
     heroTitle: "{{title}}",
     heroSubtitle: "",
@@ -258,7 +258,7 @@ function bodyCopy(type: string): string {
         <b>6 stations · 12 charging guns</b> — you can charge at any of them:
       </p>
       <div style="margin:0 0 26px;background:#fafafa;border:1px solid #eeeeee;border-radius:12px;padding:16px 22px;">
-        <p style="margin:0 0 6px;font-size:14px;color:#1a1a1a;"><b>Riyom</b> — GOP/MTN Plaza (Guns A &amp; B)</p>
+        <p style="margin:0 0 6px;font-size:14px;color:#1a1a1a;"><b>Riyom</b> — GOP/ECQM Plaza (Guns A &amp; B)</p>
         <p style="margin:0 0 6px;font-size:14px;color:#1a1a1a;"><b>Gurara</b> &amp; <b>Mambilla</b> — Car park, 2nd Floor</p>
         <p style="margin:0;font-size:14px;color:#1a1a1a;"><b>Dabengwa</b>, <b>Ikogosi</b> &amp; <b>Kajuru</b> — Car park, 3rd Floor</p>
       </div>
@@ -271,7 +271,7 @@ function bodyCopy(type: string): string {
     case "booking_confirmed":
       return `
       <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
-        Once you're plugged in, open MTN EV Charging and confirm
+        Once you're plugged in, open ECQM EV Charging and confirm
         <b>"I've started charging"</b> to begin your session timer.
       </p>`;
     case "your_turn":
@@ -359,7 +359,7 @@ function ctaFor(type: string): { label: string; path: string } | null {
     case "admin_escalation":
       return { label: "Open Station Control", path: "/dashboard?tab=live" };
     default:
-      return { label: "Open MTN EV Charging", path: "/dashboard" };
+      return { label: "Open ECQM EV Charging", path: "/dashboard" };
   }
 }
 
@@ -448,7 +448,7 @@ export function brandedTemplate(
 </style>
 </head>
 <body class="ecqm-page" style="margin:0;padding:0;background:#f2f3f0;">
-<div class="ecqm-wrap" style="padding:32px 16px;font-family:'MTN Brighter Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+<div class="ecqm-wrap" style="padding:32px 16px;font-family:'MTNBrighterSans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
   <div class="ecqm-card" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e8e8e6;">
 
     <!-- Header -->
@@ -458,7 +458,7 @@ export function brandedTemplate(
           <td style="padding-bottom:6px;">
             <svg width="52" height="52" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="display:block;">
               <circle cx="50" cy="50" r="48" fill="#FFCC00"/>
-              <text x="50" y="60" font-family="Arial,sans-serif" font-size="22" font-weight="700" fill="#000000" text-anchor="middle">MTN</text>
+              <text x="50" y="60" font-family="Arial,sans-serif" font-size="22" font-weight="700" fill="#000000" text-anchor="middle">ECQM</text>
             </svg>
           </td>
         </tr>
@@ -492,12 +492,12 @@ ${ctaBlock}
     <!-- Footer -->
     <div class="ecqm-footer" style="background:#fafafa;padding:30px 40px 32px;text-align:center;border-top:1px solid #eeeeee;">
       <p style="margin:0 0 4px;font-size:14px;color:#5f6368;">Thanks,</p>
-      <p style="margin:0 0 18px;font-size:14px;font-weight:700;color:#000000;">MTN Nigeria EV Charging Team</p>
+      <p style="margin:0 0 18px;font-size:14px;font-weight:700;color:#000000;">ECQM Nigeria EV Charging Team</p>
       <p style="margin:0 0 14px;font-size:12px;color:#8a8f98;">
         <a href="${appUrl}/help" style="color:#8a8f98;text-decoration:none;">Help Center</a> ·
         <a href="mailto:facilities@mtn.com" style="color:#8a8f98;text-decoration:none;">Contact Support</a>
       </p>
-      <p style="margin:0;font-size:11px;color:#b0b3b8;">© ${new Date().getFullYear()} MTN Nigeria. All rights reserved.</p>
+      <p style="margin:0;font-size:11px;color:#b0b3b8;">© ${new Date().getFullYear()} ECQM Nigeria. All rights reserved.</p>
     </div>
 
   </div>

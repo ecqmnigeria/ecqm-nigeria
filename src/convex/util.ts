@@ -57,7 +57,7 @@ export function isValidDateKey(s: string): boolean {
 }
 
 /**
- * The station operates Monday–Friday only (MTN ECQM). Saturday/Sunday
+ * The station operates Monday–Friday only (ECQM schedule). Saturday/Sunday
  * date keys produce an empty slot grid and are rejected on booking.
  */
 export function isWeekday(dateKey: string): boolean {

@@ -7,6 +7,8 @@ import {
   READY_WARNING_MINUTES,
   TURN_SOON_MINUTES,
   USER_TRASH_RETENTION_DAYS,
+  combineTs,
+  isWeekday,
   todayKey,
   fmtTime,
   gunLabel,
@@ -65,6 +67,21 @@ export const sweep = internalMutation({
 
     const settingsRow = await getSettingsOrDefault(ctx);
     const sessionMs = settingsRow.slotDurationMinutes * 60_000;
+
+    // Close of business: past the configured closing time (or on a weekend),
+    // every gun's daily "available" marking is cleared automatically. Until
+    // the admin re-marks guns available after the next morning's physical
+    // check, nothing is bookable — the fleet can't linger open overnight.
+    const closeTs = combineTs(today, settingsRow.closingTime);
+    if (now >= closeTs || !isWeekday(today)) {
+      const fleet = await ctx.db.query("chargingStations").collect();
+      for (const s of fleet) {
+        if (s.adminOpen === true) {
+          await ctx.db.patch(s._id, { adminOpen: false });
+          actions.push(`close-of-business:${s._id}`);
+        }
+      }
+    }
 
     for (const b of charging) {
       // Defensive: a session stored without an end time (e.g. force-started

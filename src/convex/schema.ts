@@ -118,14 +118,19 @@ const schema = defineSchema(
     // One row per CHARGING GUN (each gun = one charging slot), e.g. the main
     // site has 6 stations × 2 guns (A/B) → 12 bookable charging points.
     // `name` is the physical station ("Riyom"), `gun` is "A" | "B",
-    // `location` is where drivers find it ("GOP/MTN Plaza").
+    // `location` is where drivers find it ("GOP/ECQM Plaza").
     chargingStations: defineTable({
       name: v.string(), // station name, e.g. "Riyom"
       gun: v.optional(v.string()), // "A" | "B" — one row per charging gun
-      location: v.optional(v.string()), // where to plug in, e.g. "GOP/MTN Plaza"
+      location: v.optional(v.string()), // where to plug in, e.g. "GOP/ECQM Plaza"
       status: stationStatusValidator,
       currentBookingId: v.optional(v.id("bookings")),
       orderIndex: v.number(),
+
+      // Daily open/close switch driven by the admin ("Mark available" after
+      // the physical morning check). Reset by the sweep at close of business,
+      // so every gun is unbookable overnight until re-marked the next day.
+      adminOpen: v.optional(v.boolean()),
     }).index("by_status", ["status"]),
 
     bookings: defineTable({
@@ -200,7 +205,7 @@ const schema = defineSchema(
     }).index("by_user", ["userId"]),
 
     // Per-notification-type email templates. Admin-editable and persistent
-    // (like the n8n workflows), with the built-in MTN template as the
+    // (like the n8n workflows), with the built-in ECQM template as the
     // runtime fallback when the row is empty.
     emailTemplates: defineTable({
       notificationType: v.string(),

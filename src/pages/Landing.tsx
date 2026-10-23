@@ -11,7 +11,7 @@ const steps = [
   {
     icon: "📅",
     title: "Book Your Slot",
-    body: "Log in with your MTN credentials and select an available time slot that fits your schedule. Choose your preferred charging station and confirm your booking in seconds.",
+    body: "Log in with your ECQM credentials and select an available time slot that fits your schedule. Choose your preferred charging station and confirm your booking in seconds.",
   },
   {
     icon: "🔌",
@@ -46,9 +46,9 @@ const features = [
 function Logo() {
   return (
     <span className="inline-flex items-center gap-2.5">
-      <img src="/logo.svg" alt="MTN" className="size-8 rounded-lg" />
+      <img src="/logo.svg" alt="ECQM" className="size-8 rounded-lg" />
       <span className="font-bold tracking-tight">
-        <span className="text-foreground">MTN Nigeria</span>{" "}
+        <span className="text-foreground">ECQM Nigeria</span>{" "}
         <span className="text-primary">EV Charging</span>
       </span>
     </span>
@@ -115,7 +115,7 @@ export default function Landing() {
               className="mb-6 gap-2 border-primary/40 bg-primary/10 px-3 py-1 text-primary"
             >
               <span className="pulse-dot inline-block size-1.5 rounded-full bg-primary" />
-              MTN Nigeria EV Charging Queue Manager (ECQM)
+              ECQM — EV Charging Queue Manager
             </Badge>
           </motion.div>
 
@@ -135,7 +135,7 @@ export default function Landing() {
             transition={{ duration: 0.55, delay: 0.16 }}
             className="mt-6 max-w-2xl text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg"
           >
-            MTN's EV Charging Station Booking System ensures every employee gets fair,
+            ECQM's EV Charging Station Booking System ensures every employee gets fair,
             organized access to on-premises EV charging — no more guessing, no more waiting
             in the dark.
           </motion.p>
@@ -254,7 +254,7 @@ export default function Landing() {
       <section className="grid-bg border-t border-border/60 py-24">
         <div className="mx-auto w-full max-w-3xl px-4 text-center sm:px-6">
           <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-            Powering MTN's Electric Future,{" "}
+            Powering ECQM's Electric Future,{" "}
             <span className="text-primary text-glow">One Charge at a Time.</span>
           </h2>
           <Button asChild size="lg" className="glow-lime mt-8 gap-2 px-8 text-base font-semibold">
@@ -272,7 +272,7 @@ export default function Landing() {
           <div className="mx-auto grid max-w-3xl gap-4 sm:grid-cols-3">
             {[
               { label: "Email", value: "evcharging@mtn.com" },
-              { label: "Visit", value: "MTN Head Office" },
+              { label: "Visit", value: "ECQM Head Office" },
               { label: "Internal", value: "Ext: —" },
             ].map((c) => (
               <div
@@ -305,7 +305,7 @@ export default function Landing() {
               </Link>
             </div>
             <p>
-              © 2026 MTN Group. All rights reserved. | EV Charging Management System v1.0
+              © 2026 ECQM Group. All rights reserved. | EV Charging Management System v1.0
             </p>
         </div>
         </div>
