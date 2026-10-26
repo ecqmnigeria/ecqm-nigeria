@@ -5,6 +5,7 @@ import { requireAdminId } from "./helpers";
 import { todayKey, fmtTime, gunLabel } from "./util";
 import { getGunQueue, getQueue, getWaitingDrivers, notifyUser, promoteNextAtStation, promoteNextInQueue, releaseStation, renumberQueue } from "./bookingCore";
 import { GRACE_PERIOD_MINUTES } from "./util";
+import { chargeSessionEnergy } from "./wallet";
 
 /** All bookings for a day (admin), with user + station names. */
 export const dayBookings = query({
@@ -181,6 +182,25 @@ export const adminCancel = mutation({
     }
     const now = Date.now();
     const wasCharging = booking.status === "charging";
+    // A cancelled session still pays for the energy it delivered — the
+    // pay-per-kWh wallet must not be escapable by cancelling mid-charge.
+    if (wasCharging && booking.chargingStartedAt !== undefined) {
+      const gunStation = booking.stationId
+        ? await ctx.db.get(booking.stationId)
+        : null;
+      const settled = await chargeSessionEnergy(ctx, {
+        userId: booking.userId,
+        bookingId: booking._id,
+        gunLabel: gunStation ? gunLabel(gunStation) : "the charging gun",
+        startedAt: booking.chargingStartedAt,
+        endedAt: now,
+      });
+      await ctx.db.patch(booking._id, {
+        energyKwh: settled.kwh,
+        coinsCharged: settled.coins,
+        settledAt: now,
+      });
+    }
     await ctx.db.patch(booking._id, {
       status: "cancelled",
       isQueued: false,
@@ -227,6 +247,17 @@ export const adminMarkCharged = mutation({
     const booking = await ctx.db.get(station.currentBookingId);
     if (!booking) throw new Error("Active booking not found.");
     const now = Date.now();
+    // Bill the energy delivered before closing the session out.
+    const settled =
+      booking.status === "charging" && booking.chargingStartedAt !== undefined
+        ? await chargeSessionEnergy(ctx, {
+            userId: booking.userId,
+            bookingId: booking._id,
+            gunLabel: gunLabel(station),
+            startedAt: booking.chargingStartedAt,
+            endedAt: now,
+          })
+        : null;
     await ctx.db.patch(booking._id, {
       status: "completed",
       completedAt: now,
@@ -236,6 +267,13 @@ export const adminMarkCharged = mutation({
       // done) — closes the driver's move-EV card.
       releasedAt: now,
       updatedAt: now,
+      ...(settled
+        ? {
+            energyKwh: settled.kwh,
+            coinsCharged: settled.coins,
+            settledAt: now,
+          }
+        : {}),
     });
     await ctx.db.patch(station._id, {
       status: "available",

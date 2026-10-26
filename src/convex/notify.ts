@@ -111,7 +111,14 @@ async function sendEmail(
     // Branded sender: the human-facing name recipients see next to the
     // envelope address. EVENT_FROM_NAME defaults to the app name; EVENT_FROM
     // is your verified sending domain (kept as the raw envelope address).
-    const sender = `${process.env.EVENT_FROM_NAME ?? "ECQM EV Charging"} <${process.env.EVENT_FROM ?? "noreply@ecqmevqueuemanager.freebuff.app"}>`;
+    // Any legacy "MTN" naming left in the environment is scrubbed here so the
+    // sender always reads ECQM, whatever EVENT_FROM_NAME was set to.
+    const configuredName = (process.env.EVENT_FROM_NAME ?? "").trim();
+    const senderName =
+      configuredName && !/mtn/i.test(configuredName)
+        ? configuredName
+        : "ECQM EV Charging";
+    const sender = `${senderName} <${process.env.EVENT_FROM ?? "noreply@ecqmevqueuemanager.freebuff.app"}>`;
     const result = await vly.email.send({ to, subject, html, text, from: sender });
     // The gateway reports sent/queued/failed. Accepted-and-in-flight
     // (sent/queued) counts as sent from our side; only a provider rejection

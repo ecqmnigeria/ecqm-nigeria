@@ -1,13 +1,19 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { requireAdminId, requireUserId, getSettingsOrDefault, ensureSettings } from "./helpers";
+import { pricingFrom } from "./util";
 
-/** Get business settings (any signed-in user). */
+/**
+ * Get business settings (any signed-in user). Pricing fields are always
+ * concrete numbers: rows created before pay-as-you-go existed fall back to
+ * the documented defaults instead of `undefined`.
+ */
 export const get = query({
   args: {},
   handler: async (ctx) => {
     await requireUserId(ctx);
-    return await getSettingsOrDefault(ctx);
+    const s = await getSettingsOrDefault(ctx);
+    return { ...s, ...pricingFrom(s) };
   },
 });
 
@@ -22,6 +28,7 @@ export const getPublic = query({
       slotDurationMinutes: s.slotDurationMinutes,
       maxQueueSize: s.maxQueueSize,
       maxBookingDurationMinutes: s.maxBookingDurationMinutes,
+      ...pricingFrom(s),
     };
   },
 });
@@ -35,6 +42,11 @@ export const update = mutation({
     maxBookingDurationMinutes: v.optional(v.number()),
     emailNotifications: v.optional(v.boolean()),
     pushNotifications: v.optional(v.boolean()),
+    currency: v.optional(v.string()),
+    coinPrice: v.optional(v.number()),
+    coinsPerKwh: v.optional(v.number()),
+    chargerPowerKw: v.optional(v.number()),
+    overtimeCoinsPerMinute: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     await requireAdminId(ctx);
@@ -79,6 +91,40 @@ export const update = mutation({
     }
     if (args.pushNotifications !== undefined) {
       patch.pushNotifications = args.pushNotifications;
+    }
+    if (args.currency !== undefined) {
+      const currency = args.currency.trim().toUpperCase();
+      if (!/^[A-Z]{3}$/.test(currency)) {
+        throw new Error("Currency must be a 3-letter code, e.g. NGN.");
+      }
+      patch.currency = currency;
+    }
+    if (args.coinPrice !== undefined) {
+      if (args.coinPrice < 1 || args.coinPrice > 100_000) {
+        throw new Error("Coin price must be between 1 and 100,000.");
+      }
+      patch.coinPrice = Math.round(args.coinPrice);
+    }
+    if (args.coinsPerKwh !== undefined) {
+      if (args.coinsPerKwh <= 0 || args.coinsPerKwh > 1_000) {
+        throw new Error("Coins per kWh must be between 0 and 1,000.");
+      }
+      patch.coinsPerKwh = args.coinsPerKwh;
+    }
+    if (args.chargerPowerKw !== undefined) {
+      if (args.chargerPowerKw <= 0 || args.chargerPowerKw > 350) {
+        throw new Error("Charger power must be between 0 and 350 kW.");
+      }
+      patch.chargerPowerKw = args.chargerPowerKw;
+    }
+    if (args.overtimeCoinsPerMinute !== undefined) {
+      if (
+        args.overtimeCoinsPerMinute < 0 ||
+        args.overtimeCoinsPerMinute > 1_000
+      ) {
+        throw new Error("Overtime rate must be between 0 and 1,000 coins per minute.");
+      }
+      patch.overtimeCoinsPerMinute = Math.round(args.overtimeCoinsPerMinute);
     }
 
     const opening = (patch.openingTime as string | undefined) ?? s.openingTime;

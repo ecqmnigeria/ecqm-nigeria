@@ -162,6 +162,18 @@ const schema = defineSchema(
       moveReminderSentAt: v.optional(v.number()), // final move-EV reminder (+10 min post-completion)
       escalationSentAt: v.optional(v.number()), // admin escalation after grace
       turnSoonNotifiedAt: v.optional(v.number()), // "10 min to your turn" queue reminder sent
+
+      // Pay-as-you-go ledger for this session. `energyKwh` is the delivered
+      // energy derived from charger power × actual charging time, and
+      // `coinsCharged` what it cost. Overtime is charged per minute once the
+      // move-EV grace has lapsed, whether it came from coins or went to debt.
+      energyKwh: v.optional(v.number()),
+      coinsCharged: v.optional(v.number()),
+      overtimeMinutes: v.optional(v.number()),
+      overtimeCoins: v.optional(v.number()),
+      overtimeChargedThrough: v.optional(v.number()), // epoch ms already billed
+      debtNotifiedAt: v.optional(v.number()), // "wallet empty, now on debt" sent
+      settledAt: v.optional(v.number()),
     })
       .index("by_date", ["bookingDate"])
       .index("by_user", ["userId"])
@@ -177,8 +189,76 @@ const schema = defineSchema(
       maxBookingDurationMinutes: v.number(),
       emailNotifications: v.boolean(),
       pushNotifications: v.boolean(),
+      // Pay-as-you-go pricing. Coins are the in-app unit drivers buy with
+      // mobile money; a session costs coinsPerKwh per delivered kWh.
+      currency: v.optional(v.string()), // "NGN"
+      coinPrice: v.optional(v.number()), // price of 1 coin, in `currency`
+      coinsPerKwh: v.optional(v.number()),
+      chargerPowerKw: v.optional(v.number()), // used to estimate kWh from time
+      overtimeCoinsPerMinute: v.optional(v.number()),
       updatedAt: v.number(),
     }),
+
+    /** One wallet per driver. `debtCoins` is unpaid overtime/energy the driver
+     *  still owes — cleared automatically on the next top-up. */
+    walletAccounts: defineTable({
+      userId: v.id("users"),
+      coins: v.number(),
+      debtCoins: v.number(),
+      // Mobile-money number bound on the first successful top-up. One number
+      // can only ever fund one account, which is the practical duplicate-
+      // account guard for the pay-as-you-go wallet.
+      momoMsisdn: v.optional(v.string()),
+      createdAt: v.number(),
+      updatedAt: v.number(),
+    })
+      .index("by_user", ["userId"])
+      .index("by_msisdn", ["momoMsisdn"]),
+
+    /** Immutable wallet ledger: every coin movement with its running balance. */
+    walletTransactions: defineTable({
+      userId: v.id("users"),
+      kind: v.union(
+        v.literal("topup"),
+        v.literal("session"),
+        v.literal("overtime"),
+        v.literal("debt"),
+        v.literal("adjustment"),
+      ),
+      coins: v.number(), // signed change to the coin balance
+      debtCoins: v.number(), // signed change to the debt balance
+      balanceAfter: v.number(),
+      debtAfter: v.number(),
+      description: v.string(),
+      reference: v.optional(v.string()),
+      bookingId: v.optional(v.id("bookings")),
+      kwh: v.optional(v.number()),
+      minutes: v.optional(v.number()),
+      createdAt: v.number(),
+    })
+      .index("by_user_created", ["userId", "createdAt"])
+      .index("by_reference", ["reference"]),
+
+    /** A mobile-money collection attempt (MTN MoMo Request-to-Pay). */
+    paymentIntents: defineTable({
+      userId: v.id("users"),
+      reference: v.string(), // UUID sent to MoMo, and the idempotency key
+      amount: v.number(), // in `currency` (whole units)
+      coins: v.number(), // charge coins bought
+      msisdn: v.string(), // normalised payer number
+      status: v.union(
+        v.literal("pending"),
+        v.literal("paid"),
+        v.literal("failed"),
+      ),
+      provider: v.string(), // "mtn-momo"
+      providerTxn: v.optional(v.string()),
+      failureReason: v.optional(v.string()),
+      createdAt: v.number(),
+      settledAt: v.optional(v.number()),
+    })
+      .index("by_reference", ["reference"])
+      .index("by_user_created", ["userId", "createdAt"]),
 
     notificationLogs: defineTable({
       userId: v.id("users"),

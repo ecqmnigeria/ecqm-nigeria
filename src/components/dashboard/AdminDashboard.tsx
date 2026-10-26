@@ -14,6 +14,7 @@ import {
   Trash2,
   Undo2,
   Users,
+  Wallet,
   Zap,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -122,6 +123,12 @@ type Settings = {
   maxBookingDurationMinutes: number;
   emailNotifications: boolean;
   pushNotifications: boolean;
+  // Pay-as-you-go pricing for the driver wallet.
+  currency: string;
+  coinPrice: number;
+  coinsPerKwh: number;
+  chargerPowerKw: number;
+  overtimeCoinsPerMinute: number;
 };
 
 type AppUserRow = {
@@ -222,6 +229,7 @@ export function AdminDashboard({
                 stationList={stationList}
               />
             )}
+            <WalletAdminCard />
             <NotificationTemplatePanel />
             <PushDeliveryPanel />
           </div>
@@ -1155,6 +1163,11 @@ function SettingsPanel({
         maxBookingDurationMinutes: s.maxBookingDurationMinutes,
         emailNotifications: s.emailNotifications,
         pushNotifications: s.pushNotifications,
+        currency: s.currency,
+        coinPrice: s.coinPrice,
+        coinsPerKwh: s.coinsPerKwh,
+        chargerPowerKw: s.chargerPowerKw,
+        overtimeCoinsPerMinute: s.overtimeCoinsPerMinute,
       });
       toast.success("Settings saved.");
     } catch (e) {
@@ -1220,6 +1233,84 @@ function SettingsPanel({
             />
           </Field>
         </div>
+
+        <div className="space-y-3 rounded-lg border border-border/60 p-3">
+          <div>
+            <p className="text-sm font-medium">Pay-as-you-go charging</p>
+            <p className="text-xs text-muted-foreground">
+              Drivers buy charge coins with mobile money, spend them per kWh and pay
+              overtime if they don't move their EV when charging finishes. Changing the
+              session length above changes every driver's charge time — and the coins a
+              session needs.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Currency code">
+              <Input
+                value={s.currency}
+                onChange={(e) =>
+                  setS({ ...s, currency: e.target.value.toUpperCase() })
+                }
+                placeholder="NGN"
+              />
+            </Field>
+            <Field label="Price of 1 coin">
+              <Input
+                type="number"
+                min={1}
+                max={100000}
+                value={s.coinPrice}
+                onChange={(e) =>
+                  setS({ ...s, coinPrice: Number(e.target.value) })
+                }
+              />
+            </Field>
+            <Field label="Coins per kWh">
+              <Input
+                type="number"
+                min={0.5}
+                step={0.5}
+                value={s.coinsPerKwh}
+                onChange={(e) =>
+                  setS({ ...s, coinsPerKwh: Number(e.target.value) })
+                }
+              />
+            </Field>
+            <Field label="Charger power (kW)">
+              <Input
+                type="number"
+                min={0.5}
+                step={0.1}
+                value={s.chargerPowerKw}
+                onChange={(e) =>
+                  setS({ ...s, chargerPowerKw: Number(e.target.value) })
+                }
+              />
+            </Field>
+            <Field label="Overtime coins per minute">
+              <Input
+                type="number"
+                min={0}
+                value={s.overtimeCoinsPerMinute}
+                onChange={(e) =>
+                  setS({ ...s, overtimeCoinsPerMinute: Number(e.target.value) })
+                }
+              />
+            </Field>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Example: {s.slotDurationMinutes} min at {s.chargerPowerKw} kW ≈{" "}
+            {(
+              (s.chargerPowerKw * s.slotDurationMinutes) /
+              60
+            ).toFixed(1)}{" "}
+            kWh ≈{" "}
+            {Math.ceil(
+              (s.chargerPowerKw * s.slotDurationMinutes * s.coinsPerKwh) / 60,
+            )}{" "}
+            coins per session.
+          </p>
+        </div>
         <div className="flex items-center justify-between rounded-lg border border-border/60 p-3">
           <span className="text-sm">Email notifications</span>
           <Switch
@@ -1241,6 +1332,105 @@ function SettingsPanel({
         <div className="!mt-6">
           <StationQrPanel stationList={stationList} gunCount={currentBays} />
         </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * Operator-side wallet credit: cash at the desk, a mobile-money payment that
+ * settled outside the app, or a goodwill adjustment. Positive amounts clear
+ * existing debt first, exactly like a driver's own top-up.
+ */
+function WalletAdminCard() {
+  const [email, setEmail] = useState("");
+  const [coins, setCoins] = useState(20);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const credit = useMutation(api.wallet.adminCreditWallet);
+  const lookupEmail = email.trim();
+  const summary = useQuery(
+    api.wallet.adminWalletFor,
+    lookupEmail ? { email: lookupEmail } : "skip",
+  );
+
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const r = await credit({
+        email: lookupEmail,
+        coins,
+        ...(note.trim() ? { note: note.trim() } : {}),
+      });
+      toast.success(
+        `Wallet updated — ${r.coins} coins in the balance${
+          r.debtCoins > 0 ? `, ${r.debtCoins} still owed` : ""
+        }.`,
+      );
+      setNote("");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't update the wallet.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card className="max-w-2xl">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Wallet className="size-4 text-primary" />
+          Driver wallets
+        </CardTitle>
+        <p className="text-sm text-muted-foreground">
+          Credit a driver's charge coins after a cash payment, or fix a mobile-money
+          payment that settled outside the app. Enter a negative number to remove coins.
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Driver email">
+            <Input
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="driver@example.com"
+              type="email"
+            />
+          </Field>
+          <Field label="Coins (+ credit / − debit)">
+            <Input
+              type="number"
+              value={coins}
+              onChange={(e) => setCoins(Number(e.target.value))}
+            />
+          </Field>
+          <Field label="Note (optional)">
+            <Input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Cash payment at the desk"
+            />
+          </Field>
+        </div>
+        {lookupEmail && summary === null && (
+          <p className="text-xs text-destructive">
+            No driver found with that email address.
+          </p>
+        )}
+        {summary && (
+          <p className="text-xs text-muted-foreground">
+            {summary.name} · {summary.coins} coins in the wallet
+            {summary.debtCoins > 0 ? ` · ${summary.debtCoins} coins owed` : ""}
+            {summary.momoMasked ? ` · MoMo ${summary.momoMasked}` : ""}
+          </p>
+        )}
+        <Button
+          className="glow-lime-sm"
+          onClick={submit}
+          disabled={busy || !lookupEmail}
+        >
+          {busy ? "Updating…" : "Update wallet"}
+        </Button>
       </CardContent>
     </Card>
   );

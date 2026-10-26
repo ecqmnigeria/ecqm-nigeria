@@ -39,9 +39,75 @@ export const DEFAULT_SETTINGS = {
   maxBookingDurationMinutes: CHARGE_SESSION_MINUTES,
   emailNotifications: true,
   pushNotifications: true,
+  currency: "NGN",
+  /** Price of one charge coin, in `currency`. */
+  coinPrice: 50,
+  /** Coins billed per delivered kWh (pay-as-you-go). */
+  coinsPerKwh: 4,
+  /** Charger power used to turn session time into delivered kWh. */
+  chargerPowerKw: 7.4,
+  /** Coins billed for every minute the EV blocks the gun past its deadline. */
+  overtimeCoinsPerMinute: 2,
 } as const;
 
 export type BusinessSettingsDefaults = typeof DEFAULT_SETTINGS;
+
+/** Concrete pricing numbers, with defaults for pre-wallet settings rows. */
+export type Pricing = {
+  currency: string;
+  coinPrice: number;
+  coinsPerKwh: number;
+  chargerPowerKw: number;
+  overtimeCoinsPerMinute: number;
+};
+
+/**
+ * Pricing view of a settings row. Settings rows created before the wallet
+ * existed have no pricing columns, so every read goes through here and gets
+ * the documented defaults instead of `undefined`.
+ */
+export function pricingFrom(row: {
+  currency?: string;
+  coinPrice?: number;
+  coinsPerKwh?: number;
+  chargerPowerKw?: number;
+  overtimeCoinsPerMinute?: number;
+}): Pricing {
+  return {
+    currency: row.currency ?? DEFAULT_SETTINGS.currency,
+    coinPrice:
+      typeof row.coinPrice === "number" && row.coinPrice > 0
+        ? row.coinPrice
+        : DEFAULT_SETTINGS.coinPrice,
+    coinsPerKwh:
+      typeof row.coinsPerKwh === "number" && row.coinsPerKwh > 0
+        ? row.coinsPerKwh
+        : DEFAULT_SETTINGS.coinsPerKwh,
+    chargerPowerKw:
+      typeof row.chargerPowerKw === "number" && row.chargerPowerKw > 0
+        ? row.chargerPowerKw
+        : DEFAULT_SETTINGS.chargerPowerKw,
+    overtimeCoinsPerMinute:
+      typeof row.overtimeCoinsPerMinute === "number" &&
+      row.overtimeCoinsPerMinute >= 0
+        ? row.overtimeCoinsPerMinute
+        : DEFAULT_SETTINGS.overtimeCoinsPerMinute,
+  };
+}
+
+/** Coins an estimate for one full session, rounded up so a session is never free. */
+export function estimateSessionCoins(
+  pricing: Pricing,
+  sessionMinutes: number,
+): number {
+  const kwh = pricing.chargerPowerKw * (Math.max(1, sessionMinutes) / 60);
+  return Math.max(1, Math.ceil(kwh * pricing.coinsPerKwh));
+}
+
+/** Two-decimal round for kWh figures. */
+export function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
 
 /** "YYYY-MM-DD" for a timestamp, in station time (WAT). */
 export function dateKeyFromTs(ts: number): string {

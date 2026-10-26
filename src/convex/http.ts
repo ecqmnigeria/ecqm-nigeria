@@ -69,4 +69,57 @@ const opsStatusPreflight = httpAction(async () => new Response(null, { status: 2
 http.route({ path: "/api/ops/status", method: "GET", handler: opsStatusAction });
 http.route({ path: "/api/ops/status", method: "OPTIONS", handler: opsStatusPreflight });
 
+/**
+ * MTN MoMo payment callback: POST /api/momo/callback
+ *
+ * MoMo posts `{ referenceId, status, ... }` when a Request-to-Pay settles. The
+ * body is only used to learn WHICH attempt finished — the wallet is credited
+ * from MoMo's own status endpoint inside `payments.verifyTopUp`, so a forged
+ * or replayed callback can never create coins. Safe to point
+ * MOMO_CALLBACK_URL at this path; the driver's "I've paid — check" button
+ * covers deployments that can't receive callbacks.
+ */
+const momoCallback = httpAction(async (ctx, req) => {
+  const reply = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+      },
+    });
+
+  let reference = new URL(req.url).searchParams.get("reference") ?? "";
+  try {
+    const body = (await req.json()) as Record<string, unknown>;
+    const candidate =
+      body.referenceId ?? body.externalId ?? body.reference ?? null;
+    if (typeof candidate === "string" && candidate) reference = candidate;
+  } catch {
+    // Non-JSON callback: the query string is the only reference we have.
+  }
+  if (!reference) return reply({ ok: false, error: "missing reference" }, 400);
+  try {
+    const result = await ctx.runAction(internal.payments.verifyTopUp, {
+      reference,
+    });
+    return reply({ ok: true, ...result });
+  } catch (err) {
+    return reply(
+      { ok: false, error: err instanceof Error ? err.message : "verification failed" },
+      500,
+    );
+  }
+});
+
+const momoCallbackPing = httpAction(async () =>
+  new Response(JSON.stringify({ ok: true, service: "ECQM MoMo callback" }), {
+    status: 200,
+    headers: { "content-type": "application/json; charset=utf-8" },
+  }),
+);
+
+http.route({ path: "/api/momo/callback", method: "POST", handler: momoCallback });
+http.route({ path: "/api/momo/callback", method: "GET", handler: momoCallbackPing });
+
 export default http;

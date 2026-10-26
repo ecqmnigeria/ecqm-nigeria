@@ -58,8 +58,8 @@ export async function buildSlots(
   if (!isWeekday(dateKey)) return [];
   const settings = await getSettingsOrDefault(ctx);
   const stations = await ctx.db.query("chargingStations").collect();
+  // Capacity counts only guns the admin has marked available for today.
   const capacity = usableStationCount(stations);
-  const inMaintenance = stations.length - capacity > 0;
 
   const bookings = await ctx.db
     .query("bookings")
@@ -91,7 +91,9 @@ export async function buildSlots(
     ).length;
     let status: SlotInfo["status"] = "available";
     if (slot.endTs <= now) status = "past";
-    else if (capacity === 0 && inMaintenance) status = "maintenance";
+    // No open guns at all (operator hasn't marked any available, or they're
+    // all in maintenance) — the window is not bookable, not "0/0 free".
+    else if (capacity === 0) status = "maintenance";
     else if (booked >= capacity) status = "full";
     return { ...slot, booked, capacity, status };
   });
@@ -324,7 +326,9 @@ export async function promoteNextAtStation(
   now = Date.now(),
 ): Promise<boolean> {
   const bay = await ctx.db.get(stationId);
-  if (!bay || bay.status === "maintenance") return false;
+  // A gun the operator has closed (or put in maintenance) takes no new
+  // drivers, even when the bay is physically free.
+  if (!bay || !isOpenForBookings(bay)) return false;
 
   const queue = await getGunQueue(ctx, dateKey, stationId);
   const next = queue[0];
@@ -399,7 +403,7 @@ export async function promoteNextInQueue(
 ): Promise<boolean> {
   const stations = await ctx.db.query("chargingStations").collect();
   const freeBay = stations
-    .filter((s) => s.status === "available")
+    .filter((s) => s.status === "available" && isOpenForBookings(s))
     .sort((a, b) => a.orderIndex - b.orderIndex)[0];
   if (!freeBay) return false;
 

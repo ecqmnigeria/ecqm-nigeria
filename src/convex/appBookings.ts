@@ -1,8 +1,15 @@
 import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { query, mutation } from "./_generated/server";
-import { requireUserId } from "./helpers";
-import { fmtTime, gunLabel, todayKey } from "./util";
+import { ensureSettings, requireUserId } from "./helpers";
+import {
+  estimateSessionCoins,
+  fmtTime,
+  gunLabel,
+  pricingFrom,
+  todayKey,
+} from "./util";
+import { chargeSessionEnergy, getWallet } from "./wallet";
 import {
   buildSlots,
   createBooking,
@@ -70,6 +77,11 @@ export const myToday = query({
       releasedAt: b.releasedAt ?? null,
       stationName: station ? gunLabel(station) : null,
       stationLocation: station?.location ?? null,
+      // Pay-as-you-go figures for the session card.
+      energyKwh: b.energyKwh ?? null,
+      coinsCharged: b.coinsCharged ?? null,
+      overtimeMinutes: b.overtimeMinutes ?? null,
+      overtimeCoins: b.overtimeCoins ?? null,
     };
   },
 });
@@ -324,6 +336,25 @@ export const cancelMine = mutation({
     const wasCharging = booking.status === "charging";
     const wasQueued = booking.isQueued;
 
+    // Cancelling mid-charge still bills the energy already delivered.
+    if (wasCharging && booking.chargingStartedAt !== undefined) {
+      const gunStation = booking.stationId
+        ? await ctx.db.get(booking.stationId)
+        : null;
+      const settled = await chargeSessionEnergy(ctx, {
+        userId: booking.userId,
+        bookingId: booking._id,
+        gunLabel: gunStation ? gunLabel(gunStation) : "the charging gun",
+        startedAt: booking.chargingStartedAt,
+        endedAt: now,
+      });
+      await ctx.db.patch(booking._id, {
+        energyKwh: settled.kwh,
+        coinsCharged: settled.coins,
+        settledAt: now,
+      });
+    }
+
     await ctx.db.patch(booking._id, {
       status: "cancelled",
       isQueued: false,
@@ -384,10 +415,32 @@ export const startCharging = mutation({
       throw new Error("That session already started.");
     }
 
+    // Pay-as-you-go gate: a session needs the coins the admin's pricing says
+    // one full charge costs. Without them the driver tops up first, so nobody
+    // can start charging on an empty (or debt-only) wallet.
+    const settings = await ensureSettings(ctx);
+    const pricing = pricingFrom(settings);
+    const neededCoins = estimateSessionCoins(pricing, settings.slotDurationMinutes);
+    const wallet = await getWallet(ctx, userId);
+    const balance = wallet?.coins ?? 0;
+    if (balance < neededCoins) {
+      throw new Error(
+        `Top up your wallet first — a ${settings.slotDurationMinutes}-minute session needs ${neededCoins} charge coins and you have ${balance}. Buy coins in the wallet card, then tap "I've started charging" again.`,
+      );
+    }
+
     const now = Date.now();
+    // The session length is ALWAYS the admin's configured minutes, counted
+    // from the moment charging actually starts. Starting early never adds
+    // time, and starting late never shortens the driver's charge.
+    const slotEndTime = now + settings.slotDurationMinutes * 60_000;
     await ctx.db.patch(booking._id, {
       status: "charging",
       chargingStartedAt: now,
+      // The booked window becomes the real plug-in time so every countdown,
+      // notification and settlement uses the same clock.
+      slotStartTime: now,
+      slotEndTime,
       readyNotifiedAt: undefined,
       updatedAt: now,
     });
@@ -399,10 +452,6 @@ export const startCharging = mutation({
       });
     }
 
-    const settingsRow = await ctx.db.query("businessSettings").first();
-    const slotEndTime =
-      booking.slotEndTime ??
-      now + (settingsRow?.slotDurationMinutes ?? 45) * 60_000;
     await notifyUser(ctx, {
       userId,
       bookingId: booking._id,
@@ -413,7 +462,8 @@ export const startCharging = mutation({
         station: station ? gunLabel(station) : "",
         location: station?.location ?? "",
         endTime: fmtTime(slotEndTime),
-        chargeMinutes: String(settingsRow?.slotDurationMinutes ?? 45),
+        chargeMinutes: String(settings.slotDurationMinutes),
+        coinsCharged: String(neededCoins),
       },
     });
 

@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
-import { useConvex, useMutation, useQuery } from "convex/react";
+import { useEffect, useMemo, useState } from "react";
+import { useAction, useConvex, useMutation, useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
   BatteryCharging,
   Bell,
   BellOff,
@@ -11,6 +12,7 @@ import {
   Car,
   CheckCircle2,
   Clock,
+  Coins,
   KeyRound,
   ListOrdered,
   Loader2,
@@ -19,6 +21,7 @@ import {
   Phone,
   Save,
   User,
+  Wallet,
   Zap,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -64,6 +67,10 @@ type MyToday = {
   releasedAt: number | null;
   stationName: string | null;
   stationLocation: string | null;
+  energyKwh: number | null;
+  coinsCharged: number | null;
+  overtimeMinutes: number | null;
+  overtimeCoins: number | null;
 } | null;
 
 type DaySummary = {
@@ -111,6 +118,44 @@ type PickerGun = {
   /** Drivers already holding a place on this gun's waitlist. */
   waiters: number;
 };
+
+/** Wallet snapshot returned by api.wallet.myWallet. */
+type WalletInfo = {
+  coins: number;
+  debtCoins: number;
+  momoMsisdn: string | null;
+  momoMasked: string | null;
+  currency: string;
+  coinPrice: number;
+  coinsPerKwh: number;
+  chargerPowerKw: number;
+  overtimeCoinsPerMinute: number;
+  sessionMinutes: number;
+  sessionCoins: number;
+  paymentProviderReady: boolean;
+  transactions: {
+    _id: string;
+    kind: string;
+    coins: number;
+    debtCoins: number;
+    balanceAfter: number;
+    debtAfter: number;
+    description: string;
+    createdAt: number;
+  }[];
+};
+
+function money(amount: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat("en-NG", {
+      style: "currency",
+      currency,
+      maximumFractionDigits: 0,
+    }).format(amount);
+  } catch {
+    return `${currency} ${amount.toLocaleString()}`;
+  }
+}
 
 const statusTone: Record<string, string> = {
   confirmed: "border-primary/40 bg-primary/10 text-primary",
@@ -195,6 +240,7 @@ function ChargePanel() {
     | PickerGun[]
     | undefined;
   const mySubs = useQuery(api.notifications.mySubscriptions);
+  const wallet = useQuery(api.wallet.myWallet) as WalletInfo | undefined;
 
   const bookSlot = useMutation(api.appBookings.bookSlot);
   const bookAtStation = useMutation(api.appBookings.bookAtStation);
@@ -214,17 +260,25 @@ function ChargePanel() {
     return (allSlots ?? [])
       .map((s) => ({ ...s, isPast: s.startTs <= now }))
       // With a specific gun chosen, fully-booked windows stay clickable: a
-      // busy gun queues the driver behind its existing sessions. Without a
-      // gun choice only genuinely available windows make sense.
+      // busy gun queues the driver behind its existing sessions. Operator-
+      // closed windows are kept so they can be shown as unavailable rather
+      // than silently vanishing (or worse, reading as "free").
       .filter(
         (s) =>
           s.isPast ||
           s.status === "available" ||
+          s.status === "maintenance" ||
           (s.status === "full" && selectedGun !== null),
       )
       .sort((a, b) => a.startTs - b.startTs);
   }, [allSlots, now, selectedGun]);
-  const bookableCount = gridSlots.filter((s) => !s.isPast).length;
+  const bookableCount = gridSlots.filter(
+    (s) => !s.isPast && s.status !== "maintenance",
+  ).length;
+  // Every gun closed by the operator (before the morning check, after close of
+  // business, or all in maintenance) — no window can be booked at all.
+  const operatorClosed =
+    (allSlots ?? []).length > 0 && (allSlots ?? []).every((s) => s.capacity === 0);
 
   // Station operates Monday–Friday only — skip weekends in the day picker.
   const next7Days = useMemo(() => {
@@ -350,7 +404,7 @@ function ChargePanel() {
         <StatCard
           icon={<Clock className="size-4" />}
           label="Charge time per driver"
-          value={`${settings?.slotDurationMinutes ?? 45} min`}
+          value={settings ? `${settings.slotDurationMinutes} min` : "…"}
         />
       </div>
 
@@ -414,8 +468,11 @@ function ChargePanel() {
               )}
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
                 {gridSlots.map((s) => {
+                  const unavailable =
+                    s.status === "maintenance" || s.capacity === 0;
                   const disabled =
                     s.isPast ||
+                    unavailable ||
                     pendingSlot !== null ||
                     (myToday !== null && dayOffset === 0);
                   return (
@@ -433,11 +490,13 @@ function ChargePanel() {
                       <p className="mt-0.5 text-xs text-muted-foreground">
                         {s.isPast
                           ? "Passed"
-                          : s.capacity - s.booked > 0
-                            ? `${s.capacity - s.booked} gun${s.capacity - s.booked > 1 ? "s" : ""} free`
-                            : selectedGun
-                              ? "Taken — queues behind"
-                              : "Available"}
+                          : unavailable
+                            ? "Unavailable"
+                            : s.capacity - s.booked > 0
+                              ? `${s.capacity - s.booked} gun${s.capacity - s.booked > 1 ? "s" : ""} free`
+                              : selectedGun
+                                ? "Taken — queues behind"
+                                : "Available"}
                       </p>
                     </button>
                   );
@@ -445,21 +504,29 @@ function ChargePanel() {
               </div>
               {bookableCount === 0 && (
                 <div className="mt-3 rounded-lg border border-dashed border-border p-4">
-                  <p className="text-sm font-medium">No bookable windows left</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {dayOffset === 0
-                      ? "Every remaining window has already passed or is taken — join the queue and we'll alert you when a charging gun frees up."
-                      : "This day is fully booked. Join the queue to hold your place in line."}
+                  <p className="text-sm font-medium">
+                    {operatorClosed
+                      ? "No stations open for booking"
+                      : "No bookable windows left"}
                   </p>
-                  <Button
-                    className="glow-lime-sm mt-3 gap-2"
-                    size="sm"
-                    onClick={handleJoinQueue}
-                    disabled={myToday !== null && dayOffset === 0}
-                  >
-                    <ListOrdered className="size-4" />
-                    Join the queue
-                  </Button>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {operatorClosed
+                      ? "Every charging gun is marked unavailable by the operator right now. Guns open again once they have been physically checked and marked available at the start of business."
+                      : dayOffset === 0
+                        ? "Every remaining window has already passed or is taken — join the queue and we'll alert you when a charging gun frees up."
+                        : "This day is fully booked. Join the queue to hold your place in line."}
+                  </p>
+                  {!operatorClosed && (
+                    <Button
+                      className="glow-lime-sm mt-3 gap-2"
+                      size="sm"
+                      onClick={handleJoinQueue}
+                      disabled={myToday !== null && dayOffset === 0}
+                    >
+                      <ListOrdered className="size-4" />
+                      Join the queue
+                    </Button>
+                  )}
                 </div>
               )}
             </>
@@ -507,7 +574,10 @@ function ChargePanel() {
               <CalendarClock className="size-5 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">
                 You have no booking today. Pick a slot above — every driver gets{" "}
-                {settings?.slotDurationMinutes ?? 45} minutes.
+                {settings
+                  ? `${settings.slotDurationMinutes} minutes`
+                  : "the operator's configured session length"}
+                .
               </p>
             </div>
           ) : (
@@ -515,6 +585,8 @@ function ChargePanel() {
               myToday={myToday}
               myQueuePos={myQueuePos}
               now={now}
+              chargeMinutes={settings?.slotDurationMinutes ?? 0}
+              wallet={wallet}
               onStart={handleStart}
               onMoved={handleMoved}
               onCancel={handleCancel}
@@ -540,6 +612,9 @@ function ChargePanel() {
           )}
         </CardContent>
       </Card>
+
+      {/* Pay-as-you-go wallet: coins in, kWh out, overtime and debt. */}
+      <WalletCard wallet={wallet} />
     </div>
   );
 }
@@ -548,6 +623,8 @@ function SessionCard({
   myToday,
   myQueuePos,
   now,
+  chargeMinutes,
+  wallet,
   onStart,
   onMoved,
   onCancel,
@@ -555,6 +632,9 @@ function SessionCard({
   myToday: NonNullable<MyToday>;
   myQueuePos: number | null;
   now: number;
+  /** Admin-configured session length — always what the driver actually gets. */
+  chargeMinutes: number;
+  wallet: WalletInfo | undefined;
   onStart: () => void;
   onMoved: () => void;
   onCancel: () => void;
@@ -610,11 +690,18 @@ function SessionCard({
           </div>
           <p className="mt-3 text-sm text-muted-foreground">
             Your charging gun is ready. Plug in your EV, then confirm below to start your{" "}
-            {myToday.slotEndTime && myToday.slotStartTime
-              ? Math.round((myToday.slotEndTime - myToday.slotStartTime) / 60_000)
-              : 45}
-            -minute session timer.
+            {chargeMinutes > 0 ? `${chargeMinutes}-minute` : "charging"} session timer.
+            The clock starts when you tap the button — starting early never shortens or
+            lengthens the session.
           </p>
+          {wallet && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Balance {wallet.coins} coins · this session needs {wallet.sessionCoins}.
+              {wallet.coins < wallet.sessionCoins
+                ? " Top up in the wallet card below before you start."
+                : ""}
+            </p>
+          )}
           <Button size="lg" className="glow-lime mt-4 gap-2" onClick={onStart}>
             <LogIn className="size-5" />
             I've started charging
@@ -644,8 +731,26 @@ function SessionCard({
             <span className="ml-2 text-sm font-normal text-muted-foreground">remaining</span>
           </p>
           <p className="text-sm text-muted-foreground">
-            Ends {fmtTime(myToday.slotEndTime)} · we'll notify you at 10 minutes left.
+            {chargeMinutes > 0 ? `${chargeMinutes}-minute session · ` : ""}ends{" "}
+            {fmtTime(myToday.slotEndTime)} · we'll notify you at 10 minutes left.
           </p>
+          {wallet && myToday.chargingStartedAt !== null && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Used so far ≈{" "}
+              {(
+                (wallet.chargerPowerKw *
+                  (now - myToday.chargingStartedAt)) /
+                3_600_000
+              ).toFixed(2)}{" "}
+              kWh ≈{" "}
+              {Math.round(
+                wallet.coinsPerKwh *
+                  ((wallet.chargerPowerKw * (now - myToday.chargingStartedAt)) /
+                    3_600_000),
+              )}{" "}
+              coins · wallet {wallet.coins} coins
+            </p>
+          )}
           <Button size="sm" variant="outline" className="mt-4" onClick={onCancel}>
             Cancel session
           </Button>
@@ -670,9 +775,17 @@ function SessionCard({
           </div>
           <p className="mt-3 text-sm text-muted-foreground">
             Please move your EV now — grace ends {fmtTime(myToday.graceDeadline)} (
-            {fmtCountdown(myToday.graceDeadline, now)} left). Miss it and you'll get one
-            final reminder; the operator is alerted 10 minutes after that.
+            {fmtCountdown(myToday.graceDeadline, now)} left). Miss it and overtime starts
+            at {wallet?.overtimeCoinsPerMinute ?? 0} coins per minute, taken from your
+            wallet until it runs out and then added to your account balance.
           </p>
+          {(myToday.energyKwh !== null || myToday.coinsCharged !== null) && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              This session: {myToday.energyKwh ?? 0} kWh · {myToday.coinsCharged ?? 0}{" "}
+              coins
+              {myToday.overtimeCoins ? ` · overtime ${myToday.overtimeCoins} coins` : ""}
+            </p>
+          )}
           <Button size="lg" className="glow-lime mt-4 gap-2" onClick={onMoved}>
             <CheckCircle2 className="size-5" />
             I've moved my EV
@@ -1042,10 +1155,12 @@ function StationLocations() {
       }
       const g = map.get(key)!;
       g.total += 1;
-      if (s.adminOpen === false && s.status !== "maintenance") {
+      // Only guns the operator has actually marked Available today count as
+      // free; a closed gun is never advertised as usable capacity.
+      if (!s.adminOpen && s.status !== "maintenance") {
         g.unavailable = true;
       }
-      if (s.status === "available" && s.adminOpen !== false) g.free += 1;
+      if (s.status === "available" && s.adminOpen) g.free += 1;
     }
     return order.map((k) => map.get(k)!);
   }, [stations]);
@@ -1206,7 +1321,11 @@ function GunPicker({
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {groups.map((st) => {
           const key = `${st.name}#${st.location ?? ""}`;
-          const free = st.guns.filter((g) => g.status !== "maintenance" && g.waiters === 0).length;
+          const openGuns = st.guns.filter((g) => g.bookable);
+          // "Free" means: operator-marked Available, nobody on it now, and no
+          // one waiting on its queue.
+          const free = openGuns.filter((g) => !g.claimed && g.waiters === 0).length;
+          const closed = openGuns.length === 0;
           return (
             <div
               key={key}
@@ -1217,12 +1336,18 @@ function GunPicker({
                 <Badge
                   variant="outline"
                   className={
-                    free > 0
-                      ? "border-primary/50 text-primary"
-                      : "text-muted-foreground"
+                    closed
+                      ? "border-amber-500/50 text-amber-400"
+                      : free > 0
+                        ? "border-primary/50 text-primary"
+                        : "text-muted-foreground"
                   }
                 >
-                  {free > 0 ? `${free}/${st.guns.length} free` : "busy"}
+                  {closed
+                    ? "Unavailable"
+                    : free > 0
+                      ? `${free}/${st.guns.length} free`
+                      : "busy"}
                 </Badge>
               </div>
               <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
@@ -1343,5 +1468,272 @@ function QueueListing({
         </div>
       ))}
     </div>
+  );
+}
+
+/* ---------------- Wallet (pay-as-you-go) ---------------- */
+
+const TXN_TONE: Record<string, string> = {
+  topup: "text-emerald-400",
+  session: "text-foreground",
+  overtime: "text-amber-400",
+  debt: "text-destructive",
+  adjustment: "text-muted-foreground",
+};
+
+/**
+ * "Charge wallet" — coins bought with mobile money, spent per kWh, with any
+ * overtime that outran the balance kept as debt and cleared on the next
+ * top-up.
+ */
+function WalletCard({ wallet }: { wallet: WalletInfo | undefined }) {
+  const startTopUp = useMutation(api.wallet.startTopUp);
+  const requestPayment = useAction(api.payments.requestTopUp);
+  const checkPayment = useAction(api.payments.checkTopUp);
+  const [coins, setCoins] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [reference, setReference] = useState<string | null>(null);
+
+  const chosen = coins ?? wallet?.sessionCoins ?? 15;
+  const price = wallet ? chosen * wallet.coinPrice : null;
+
+  // Poll MoMo while a payment is outstanding — the callback may not reach a
+  // deployment without a public URL, so the driver's own session settles it.
+  useEffect(() => {
+    if (!reference) return;
+    let cancelled = false;
+    let attempts = 0;
+    const tick = async () => {
+      attempts += 1;
+      try {
+        const r = await checkPayment({ reference });
+        if (cancelled) return;
+        if (r.status === "paid") {
+          toast.success(
+            `Wallet topped up — ${r.credited ?? ""} coins added${wallet?.debtCoins ? " after clearing your outstanding balance" : ""}.`,
+          );
+          setReference(null);
+        } else if (r.status === "failed") {
+          toast.error("That mobile money payment failed. Start a new top-up.");
+          setReference(null);
+        } else if (attempts >= 20) {
+          setReference(null);
+          toast.message(
+            "Still waiting on MoMo. If you approved the prompt, tap \"I've paid — check\" in a moment.",
+          );
+        }
+      } catch {
+        if (attempts >= 20) setReference(null);
+      }
+    };
+    const id = window.setInterval(() => {
+      void tick();
+    }, 7000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [reference, checkPayment, wallet?.debtCoins]);
+
+  const buy = async () => {
+    setBusy(true);
+    try {
+      const intent = await startTopUp({ coins: chosen });
+      setReference(intent.reference);
+      try {
+        await requestPayment({ reference: intent.reference });
+        toast.success(
+          `Approve the ${money(intent.amount, intent.currency)} MoMo request on ${intent.msisdn}.`,
+        );
+      } catch (e) {
+        // Nothing is outstanding on MoMo's side (unconfigured keys or a
+        // rejected request) — drop the reference so the driver can retry.
+        setReference(null);
+        toast.error(
+          e instanceof Error
+            ? e.message
+            : "Couldn't start the mobile money payment.",
+        );
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't start the top-up.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const checkNow = async () => {
+    if (!reference) return;
+    setBusy(true);
+    try {
+      const r = await checkPayment({ reference });
+      if (r.status === "paid") {
+        toast.success(`Wallet topped up — ${r.credited ?? ""} coins added.`);
+        setReference(null);
+      } else if (r.status === "failed") {
+        toast.error("That payment failed. Start a new top-up.");
+        setReference(null);
+      } else if (r.status === "unconfigured") {
+        setReference(null);
+        toast.error(
+          "Mobile money isn't connected on this deployment yet — ask the operator to credit your wallet.",
+        );
+      } else {
+        toast.message("MoMo says the payment is still pending. Approve it, then check again.");
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't check the payment.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (wallet === undefined) return <Skeleton className="h-48 w-full" />;
+
+  return (
+    <Card className="border-primary/25">
+      <CardHeader className="pb-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Wallet className="size-4 text-primary" />
+              Charge wallet
+            </CardTitle>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Pay as you go — {wallet.coinsPerKwh} coins per kWh at {
+                wallet.chargerPowerKw
+              }{" "}
+              kW. A {wallet.sessionMinutes}-minute session uses about{" "}
+              {wallet.sessionCoins} coins.
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="text-2xl font-bold text-primary">{wallet.coins}</p>
+            <p className="text-xs text-muted-foreground">charge coins</p>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {wallet.debtCoins > 0 && (
+          <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />
+            <p className="text-xs text-destructive">
+              You owe {wallet.debtCoins} coins from overtime. The next top-up clears this
+              balance automatically before any coins reach your wallet.
+            </p>
+          </div>
+        )}
+
+        <div className="rounded-lg border border-border/60 bg-muted/20 p-3">
+          <p className="text-sm font-medium">Buy charge coins</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Paid from {wallet.momoMasked ?? "your profile phone number"} with MTN MoMo.
+          </p>
+          {!wallet.paymentProviderReady && (
+            <p className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-400">
+              Mobile money isn't connected on this deployment yet. Ask the station
+              operator to credit your wallet — charging needs coins.
+            </p>
+          )}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {[wallet.sessionCoins, wallet.sessionCoins * 4, wallet.sessionCoins * 10].map(
+              (preset) => (
+                <Button
+                  key={preset}
+                  size="sm"
+                  variant={chosen === preset ? "default" : "outline"}
+                  onClick={() => setCoins(preset)}
+                >
+                  {preset} coins
+                </Button>
+              ),
+            )}
+            <Input
+              type="number"
+              min={1}
+              value={chosen}
+              onChange={(e) => setCoins(Math.max(1, Number(e.target.value) || 1))}
+              className="h-9 w-28"
+              aria-label="Number of charge coins"
+            />
+          </div>
+          {price !== null && (
+            <p className="mt-2 text-sm">
+              Total <span className="font-semibold">{money(price, wallet.currency)}</span>
+            </p>
+          )}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              className="glow-lime-sm gap-2"
+              size="sm"
+              onClick={buy}
+              disabled={
+                busy ||
+                !wallet.paymentProviderReady ||
+                (reference !== null && !busy)
+              }
+            >
+              {busy ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Coins className="size-4" />
+              )}
+              {reference ? "Payment pending…" : "Pay with MoMo"}
+            </Button>
+            {reference && (
+              <Button size="sm" variant="outline" onClick={checkNow} disabled={busy}>
+                I've paid — check
+              </Button>
+            )}
+          </div>
+          {reference && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              Approve the MoMo prompt on your phone. This page checks automatically
+              every few seconds.
+            </p>
+          )}
+        </div>
+
+        {wallet.transactions.length > 0 && (
+          <div>
+            <p className="mb-1.5 text-xs font-semibold text-muted-foreground">
+              Recent activity
+            </p>
+            <ul className="space-y-1.5">
+              {wallet.transactions.map((t) => (
+                <li
+                  key={t._id}
+                  className="flex items-start justify-between gap-3 rounded-md border border-border/50 bg-background/40 px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate">{t.description}</p>
+                    <p className="text-muted-foreground">
+                      {new Date(t.createdAt).toLocaleString("en-NG", {
+                        day: "numeric",
+                        month: "short",
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className={`font-semibold ${TXN_TONE[t.kind] ?? ""}`}>
+                      {t.coins > 0 ? "+" : ""}
+                      {t.coins} coins
+                    </p>
+                    {t.debtCoins > 0 && (
+                      <p className="text-destructive">+{t.debtCoins} owed</p>
+                    )}
+                    {t.debtCoins < 0 && (
+                      <p className="text-emerald-400">{t.debtCoins} owed cleared</p>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }

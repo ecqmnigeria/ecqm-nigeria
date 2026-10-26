@@ -7,12 +7,22 @@ import { DEFAULT_SETTINGS } from "./util";
 export type AppUser = Doc<"users">;
 export type BusinessSettingsDoc = Doc<"businessSettings">;
 
-/** Id of the signed-in user, throws if signed out. */
+/** Id of the signed-in user, throws if signed out or if the account was
+ *  trashed by an admin. The trash check is the single gate that keeps a
+ *  removed account from booking, starting a session or spending coins —
+ *  restoring the account (clearing deletedAt) immediately makes it work
+ *  again. */
 export async function requireUserId(
   ctx: QueryCtx | MutationCtx,
 ): Promise<Id<"users">> {
   const userId = await getAuthUserId(ctx);
   if (!userId) throw new Error("You must be signed in to do that.");
+  const user = await ctx.db.get(userId);
+  if (user?.deletedAt !== undefined) {
+    throw new Error(
+      "This account has been closed. Contact the ECQM operator if you think that's a mistake.",
+    );
+  }
   return userId;
 }
 
@@ -80,8 +90,11 @@ export async function getSettingsOrDefault(
   };
 }
 
-/** Settings for writes — creates the row with defaults on first use and
- *  self-heals rows seeded by the pre-45-minute default (60). */
+/**
+ * Settings for writes — creates the row with defaults on first use and
+ *  self-heals rows seeded by older builds: the pre-45-minute default (60) and
+ *  rows created before pay-as-you-go pricing existed.
+ */
 export async function ensureSettings(
   ctx: MutationCtx,
 ): Promise<BusinessSettingsDoc> {
@@ -93,12 +106,23 @@ export async function ensureSettings(
     });
     return (await ctx.db.get(id))!;
   }
+  const patch: Record<string, unknown> = {};
   if (staleLegacyDuration(row)) {
-    await ctx.db.patch(row._id, {
-      slotDurationMinutes: DEFAULT_SETTINGS.slotDurationMinutes,
-      maxBookingDurationMinutes: DEFAULT_SETTINGS.maxBookingDurationMinutes,
-      updatedAt: Date.now(),
-    });
+    patch.slotDurationMinutes = DEFAULT_SETTINGS.slotDurationMinutes;
+    patch.maxBookingDurationMinutes = DEFAULT_SETTINGS.maxBookingDurationMinutes;
+  }
+  // Older rows have no pricing columns — fill them in once so the wallet has
+  // real numbers to charge against.
+  if (row.currency === undefined) patch.currency = DEFAULT_SETTINGS.currency;
+  if (row.coinPrice === undefined) patch.coinPrice = DEFAULT_SETTINGS.coinPrice;
+  if (row.coinsPerKwh === undefined)
+    patch.coinsPerKwh = DEFAULT_SETTINGS.coinsPerKwh;
+  if (row.chargerPowerKw === undefined)
+    patch.chargerPowerKw = DEFAULT_SETTINGS.chargerPowerKw;
+  if (row.overtimeCoinsPerMinute === undefined)
+    patch.overtimeCoinsPerMinute = DEFAULT_SETTINGS.overtimeCoinsPerMinute;
+  if (Object.keys(patch).length > 0) {
+    await ctx.db.patch(row._id, { ...patch, updatedAt: Date.now() });
     row = (await ctx.db.get(row._id))!;
   }
   return row;

@@ -12,11 +12,14 @@ import {
   todayKey,
   fmtTime,
   gunLabel,
+  pricingFrom,
 } from "./util";
 import { getSettingsOrDefault } from "./helpers";
+import { chargeSessionEnergy, chargeWallet } from "./wallet";
 import {
   getQueue,
   gunText,
+  isOpenForBookings,
   locationText,
   notifyUser,
   promoteNextAtStation,
@@ -92,6 +95,17 @@ export const sweep = internalMutation({
         if (b.chargingStartedAt === undefined) continue;
         slotEnd = b.chargingStartedAt + sessionMs;
         await ctx.db.patch(b._id, { slotEndTime: slotEnd, updatedAt: now });
+      } else if (b.chargingStartedAt !== undefined) {
+        // The session length is whatever the admin has configured: every live
+        // session's end is pinned to its actual start + the current setting.
+        // This also repairs sessions booked under an older duration (the old
+        // "45 minutes" that contradicted a 30-minute configuration).
+        const pinnedEnd = b.chargingStartedAt + sessionMs;
+        if (Math.abs(slotEnd - pinnedEnd) > 60_000) {
+          slotEnd = pinnedEnd;
+          await ctx.db.patch(b._id, { slotEndTime: slotEnd, updatedAt: now });
+          actions.push(`retime:${b._id}`);
+        }
       }
       const minsLeft = (slotEnd - now) / 60_000;
 
@@ -120,11 +134,26 @@ export const sweep = internalMutation({
       // 1. Auto-complete at session end (EV considered fully charged).
       if (minsLeft <= 0) {
         const station = b.stationId ? await ctx.db.get(b.stationId) : null;
+        // Pay-as-you-go settlement: energy delivered = charger power × actual
+        // charging time, billed at the admin's coins-per-kWh rate. Coins come
+        // out of the wallet; anything the wallet can't cover becomes debt.
+        const settled = await chargeSessionEnergy(ctx, {
+          userId: b.userId,
+          bookingId: b._id,
+          gunLabel: gunText(station),
+          startedAt: b.chargingStartedAt ?? now,
+          endedAt: now,
+        });
+        const kwh = settled.kwh;
+        const coinsDue = settled.coins;
         await ctx.db.patch(b._id, {
           status: "completed",
           completedAt: now,
           notifiedFullyCharged: true,
           graceDeadline: now + GRACE_PERIOD_MINUTES * 60_000,
+          energyKwh: kwh,
+          coinsCharged: coinsDue,
+          settledAt: now,
           updatedAt: now,
         });
         if (station && station.currentBookingId === b._id) {
@@ -149,6 +178,11 @@ export const sweep = internalMutation({
             // an em-dash in the branded fully_charged template.
             completedAt: fmtTime(now),
             chargeMinutes: settingsRow.slotDurationMinutes,
+            // Wallet receipt for this session.
+            kwh: String(kwh),
+            coinsCharged: String(coinsDue),
+            walletCoins: String(settled.coinsLeft),
+            debtCoins: String(settled.debt),
           },
         });
         // Bay is still physically blocked by the EV, so the queue is NOT
@@ -217,6 +251,78 @@ export const sweep = internalMutation({
 
       const station = b.stationId ? await ctx.db.get(b.stationId) : null;
       const holdsBay = station !== null && station.currentBookingId === b._id;
+
+      // 3a. Overtime billing. The moment the move-EV deadline passes, every
+      // whole minute the EV still blocks the gun costs the admin's overtime
+      // rate. Coins are spent from the wallet until it is empty; after that
+      // the same rate is recorded as debt, which the next top-up clears.
+      if (
+        holdsBay &&
+        b.escalationSentAt === undefined &&
+        // Never bill days of "overtime" for stale rows the sweep is about to
+        // close silently — only the live overstay window is chargeable.
+        now - b.graceDeadline <= ESCALATION_WINDOW_MS
+      ) {
+        const pricing = pricingFrom(settingsRow);
+        const billedThrough = b.overtimeChargedThrough ?? b.graceDeadline;
+        const minutes = Math.floor((now - billedThrough) / 60_000);
+        if (minutes > 0 && pricing.overtimeCoinsPerMinute > 0) {
+          const coins = minutes * pricing.overtimeCoinsPerMinute;
+          const overtimeCharge = await chargeWallet(ctx, {
+            userId: b.userId,
+            coins,
+            kind: "overtime",
+            description: `Overtime at ${gunText(station)} — ${minutes} min past the move-EV deadline`,
+            bookingId: b._id,
+            minutes,
+          });
+          const billedTo = billedThrough + minutes * 60_000;
+          await ctx.db.patch(b._id, {
+            overtimeMinutes: (b.overtimeMinutes ?? 0) + minutes,
+            overtimeCoins: (b.overtimeCoins ?? 0) + coins,
+            overtimeChargedThrough: billedTo,
+            updatedAt: now,
+          });
+          actions.push(`overtime:${b._id}`);
+
+          if ((b.overtimeMinutes ?? 0) === 0) {
+            // First overtime minute — tell the driver what just started.
+            await notifyUser(ctx, {
+              userId: b.userId,
+              bookingId: b._id,
+              type: "driver_escalation",
+              title: "Overtime charging has started",
+              message: `Your EV has been fully charged and parked past the move-EV deadline at ${gunText(station)}. Overtime is now ${pricing.overtimeCoinsPerMinute} charge coins per minute and comes out of your wallet — move the vehicle to stop it.`,
+              payload: {
+                station: gunText(station),
+                location: locationText(station),
+                graceMinutes: GRACE_PERIOD_MINUTES,
+                overtimeCoinsPerMinute: String(pricing.overtimeCoinsPerMinute),
+                walletCoins: String(overtimeCharge.coins),
+              },
+            });
+          }
+          if (
+            overtimeCharge.debtAdded > 0 &&
+            b.debtNotifiedAt === undefined
+          ) {
+            await ctx.db.patch(b._id, { debtNotifiedAt: now });
+            await notifyUser(ctx, {
+              userId: b.userId,
+              bookingId: b._id,
+              type: "driver_escalation",
+              title: "Your wallet is empty — overtime is now on account",
+              message: `Your charge coins are used up and your EV is still at ${gunText(station)}. Overtime is now being added to your account balance and will be deducted from your next top-up. Move the vehicle to stop it.`,
+              payload: {
+                station: gunText(station),
+                location: locationText(station),
+                graceMinutes: GRACE_PERIOD_MINUTES,
+                debtCoins: String(overtimeCharge.debtCoins),
+              },
+            });
+          }
+        }
+      }
 
       // Stale / already-escalated sessions: close the loop silently (release
       // the bay, mark released + escalated) WITHOUT any emails. This is what
@@ -390,7 +496,28 @@ export const sweep = internalMutation({
         continue;
       }
       const st = await ctx.db.get(b.stationId);
-      if (!st || st.currentBookingId !== b._id) strandedLive.push(b);
+      if (!st) {
+        strandedLive.push(b);
+        continue;
+      }
+      // A future slot booked on a specific gun legitimately holds that gun
+      // without the station pointing back at it yet (currentBookingId is only
+      // stamped on promotion / "I've started charging"). Only adopt a booking
+      // when the gun it chose is actually held by a DIFFERENT live booking —
+      // that is the real ghost left by older builds. Treating every un-started
+      // slot as stranded used to move drivers onto a different (often closed)
+      // gun and contradict the gun they picked in the picker.
+      if (st.currentBookingId === b._id) continue;
+      const holder = st.currentBookingId
+        ? await ctx.db.get(st.currentBookingId)
+        : null;
+      const holderLive =
+        holder !== null &&
+        holder.releasedAt === undefined &&
+        ["pending", "confirmed", "charging", "completed"].includes(
+          holder.status,
+        );
+      if (holderLive) strandedLive.push(b);
     }
     if (strandedLive.length > 0) {
       // Oldest booked slot first so healed members line up behind existing
@@ -462,6 +589,23 @@ export const sweep = internalMutation({
         .withIndex("by_user", (q) => q.eq("userId", u._id))
         .collect();
       for (const p of prefs) await ctx.db.delete(p._id);
+      // Wallet + ledger go with the account (its debt is uncollectable once
+      // the driver is purged, and the MoMo number becomes reusable).
+      const wallet = await ctx.db
+        .query("walletAccounts")
+        .withIndex("by_user", (q) => q.eq("userId", u._id))
+        .first();
+      if (wallet) await ctx.db.delete(wallet._id);
+      const txns = await ctx.db
+        .query("walletTransactions")
+        .withIndex("by_user_created", (q) => q.eq("userId", u._id))
+        .collect();
+      for (const t of txns) await ctx.db.delete(t._id);
+      const intents = await ctx.db
+        .query("paymentIntents")
+        .withIndex("by_user_created", (q) => q.eq("userId", u._id))
+        .collect();
+      for (const i of intents) await ctx.db.delete(i._id);
       await ctx.db.delete(u._id);
       actions.push(`purged-user:${u._id}`);
     }
@@ -597,7 +741,11 @@ export const sweep = internalMutation({
         actions.push(`recovery-promote:${s._id}`);
       }
     }
-    const freeBay = stations.find((s) => s.status === "available");
+    // Only a gun the admin marked available may take a queue promotion —
+    // otherwise an overnight "closed" gun would quietly become someone's bay.
+    const freeBay = stations.find(
+      (s) => s.status === "available" && isOpenForBookings(s),
+    );
     if (freeBay) {
       const queue = await getQueue(ctx, today);
       if (queue.length > 0) {

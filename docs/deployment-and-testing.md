@@ -214,6 +214,50 @@ backend fixes landed elsewhere. Prevention now built into the app:
    (`POST <CONVEX_URL>/api/actions auth:signIn`, provider `email-otp`) and
    confirm the chosen channel in the Convex logs.
 
+## Pay-as-you-go wallet (MTN MoMo)
+
+Drivers buy **charge coins**, coins are spent per delivered kWh, and overtime
+past the move-EV deadline is billed per minute. When the coin balance runs out
+the rest is recorded as **debt**, and the next top-up clears that debt before
+any coins reach the spendable balance.
+
+Pricing lives in **Admin → Settings → Pay-as-you-go charging**:
+currency, price of one coin, coins per kWh, charger power (kW, used to turn
+session time into kWh) and overtime coins per minute. Changing the session
+length changes both every driver's charge time and the coins one session
+needs. **Admin → Settings → Driver wallets** credits a wallet by hand — use it
+for cash at the desk, or before MoMo keys are added.
+
+### Connecting MTN MoMo
+
+Add these keys in the deployment's Keys/environment panel (never in the repo):
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `MOMO_SUBSCRIPTION_KEY` | yes | Ocp-Apim-Subscription-Key from the MoMo Collections product |
+| `MOMO_API_USER` | yes | API user UUID created for the Collection product |
+| `MOMO_API_KEY` | yes | API key generated for that user |
+| `MOMO_API_BASE_URL` | no | Defaults to `https://sandbox.momodeveloper.mtn.com`; use the production host from MTN |
+| `MOMO_TARGET_ENVIRONMENT` | no | Defaults to `sandbox` (`mtnuganda`, `mtnghana`, … in production) |
+| `MOMO_CURRENCY` | no | Defaults to `NGN`; must match the amount currency |
+| `MOMO_CALLBACK_URL` | no | `https://<deployment>.convex.site/api/momo/callback` |
+
+Until those three required keys exist, the wallet card says mobile money is
+not connected and the Pay-with-MoMo button is disabled — charging still
+requires coins, so credit drivers from the admin panel meanwhile.
+
+Payments never credit from a callback body alone: the callback (or the
+driver's "I've paid — check" button) asks MoMo for the authoritative status,
+checks the amount, and only then calls the idempotent settlement mutation. A
+replayed callback therefore cannot create coins twice.
+
+### Duplicate accounts
+
+One driver, one account: email aliases (`jo.doe+carpool@…`), phone numbers and
+vehicle registrations are all checked against existing **and closed** accounts,
+and a mobile-money number can only ever be bound to one wallet. Trashed
+accounts lose access to every signed-in action immediately.
+
 ### Known limitations (by design)
 
 - The native "Install app" dialog is offered by Chrome/Edge on the live

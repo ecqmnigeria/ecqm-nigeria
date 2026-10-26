@@ -37,10 +37,10 @@ source stays in `n8n/templates/` + `n8n/build-workflows.ts`.
 3. Each workflow is **ECQM Event (Webhook) → Verify Secret → Send Gmail**:
    - **Send Gmail** node: connect your **Gmail credential** (OAuth2 — n8n walks
      you through "Sign in with Google"; a regular Gmail account can send ~500
-     emails/day, Google Workspace ~2,000). All 10 nodes reference a credential
-     named "Gmail account (MTN)" — either create one with that name or pick your
-     own in each node.
-   - Sender name shows as **MTN EV Charging**; emails come from your Gmail
+     emails/day, Google Workspace ~2,000). The nodes ship with the credential
+     name "Gmail account (ECQM)" — create your Gmail credential with that
+     name, or pick your own in each node.
+   - Sender name shows as **ECQM EV Charging**; emails come from your Gmail
      account's address (Gmail always sends from the connected account).
    - **Verify Secret** node: replace the empty `EXPECTED_SECRET = ''` with your
      `N8N_WEBHOOK_SECRET` value (or leave it empty to skip the check).

@@ -1,9 +1,18 @@
 import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { query, mutation } from "./_generated/server";
-import { requireUserId, requireAdminId } from "./helpers";
-import { combineTs, fmtTime, gunLabel, isWeekday, todayKey } from "./util";
+import { ensureSettings, requireUserId, requireAdminId } from "./helpers";
+import {
+  combineTs,
+  estimateSessionCoins,
+  fmtTime,
+  gunLabel,
+  isWeekday,
+  pricingFrom,
+  todayKey,
+} from "./util";
 import { isOpenForBookings, notifyUser } from "./bookingCore";
+import { getWallet } from "./wallet";
 
 /** Station list for the walk-in page and the admin QR-code panel. */
 export const stations = query({
@@ -148,13 +157,23 @@ export const checkIn = mutation({
 
     // Operating hours: a walk-in session has to fit a full charge before the
     // station closes, same as a booked slot.
-    const settingsRow = await ctx.db.query("businessSettings").first();
-    const sessionMs = (settingsRow?.slotDurationMinutes ?? 45) * 60_000;
-    const open = combineTs(today, settingsRow?.openingTime ?? "08:00");
-    const close = combineTs(today, settingsRow?.closingTime ?? "16:00");
+    const settings = await ensureSettings(ctx);
+    const sessionMs = settings.slotDurationMinutes * 60_000;
+    const open = combineTs(today, settings.openingTime);
+    const close = combineTs(today, settings.closingTime);
     if (now < open || now + sessionMs > close) {
       throw new Error(
-        `Walk-in charging runs ${settingsRow?.openingTime ?? "08:00"}–${settingsRow?.closingTime ?? "16:00"} and a session needs ${Math.round(sessionMs / 60_000)} minutes. Come back during operating hours.`,
+        `Walk-in charging runs ${settings.openingTime}–${settings.closingTime} and a session needs ${Math.round(sessionMs / 60_000)} minutes. Come back during operating hours.`,
+      );
+    }
+
+    // Pay-as-you-go: the wallet covers one full session before the bay opens.
+    const pricing = pricingFrom(settings);
+    const neededCoins = estimateSessionCoins(pricing, settings.slotDurationMinutes);
+    const wallet = await getWallet(ctx, userId);
+    if ((wallet?.coins ?? 0) < neededCoins) {
+      throw new Error(
+        `Top up your wallet first — a walk-in session needs ${neededCoins} charge coins and you have ${wallet?.coins ?? 0}. Buy coins on your dashboard, then scan the gun again.`,
       );
     }
 
@@ -185,10 +204,11 @@ export const checkIn = mutation({
       title: "Walk-in charging started",
       message: `Your session at ${gunLabel(station)} has started. Ends around ${fmtTime(slotEndTime)} — we'll alert you when your EV is fully charged.`,
       payload: {
-      station: gunLabel(station),
-      location: station.location ?? "",
-      endTime: fmtTime(slotEndTime),
-        chargeMinutes: String(settingsRow?.slotDurationMinutes ?? 45),
+        station: gunLabel(station),
+        location: station.location ?? "",
+        endTime: fmtTime(slotEndTime),
+        chargeMinutes: String(settings.slotDurationMinutes),
+        coinsCharged: String(neededCoins),
       },
     });
 
