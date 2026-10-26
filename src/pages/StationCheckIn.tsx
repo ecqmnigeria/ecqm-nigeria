@@ -34,6 +34,12 @@ export default function StationCheckIn() {
   const allStations = useQuery(api.walkIns.stations, {});
   const checkIn = useMutation(api.walkIns.checkIn);
   const [starting, setStarting] = useState(false);
+  // Friendly in-app explanation when the wallet can't cover a walk-in session
+  // — the driver never sees the raw server message.
+  const [coinShort, setCoinShort] = useState<{
+    needed: number | null;
+    balance: number | null;
+  } | null>(null);
 
   if (!stationId || (info === null && allStations !== undefined)) {
     // Unknown gun id (typo'd QR code) — back to the dashboard's gun list.
@@ -47,7 +53,16 @@ export default function StationCheckIn() {
       await checkIn({ stationId: stationId as Id<"chargingStations"> });
       toast.success("Session started — you're charging!");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Check-in failed.");
+      const message = e instanceof Error ? e.message : "";
+      if (/charge coins and you have/i.test(message)) {
+        const nums = message.match(/needs (\d+) charge coins and you have (\d+)/);
+        setCoinShort({
+          needed: nums ? Number(nums[1]) : null,
+          balance: nums ? Number(nums[2]) : null,
+        });
+        return;
+      }
+      toast.error(message || "Check-in failed. Please try again.");
     } finally {
       setStarting(false);
     }
@@ -139,6 +154,22 @@ export default function StationCheckIn() {
                   </Link>{" "}
                   to use it.
                 </p>
+              )}
+
+              {coinShort && (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+                  <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-400" />
+                  <p className="text-sm text-amber-400">
+                    {coinShort.needed !== null && coinShort.balance !== null
+                      ? `Your wallet holds ${coinShort.balance} charge coins and this session needs ${coinShort.needed}. `
+                      : "Your wallet doesn't have enough charge coins for a session yet. "}
+                    Top up in the Charge wallet card on{" "}
+                    <Link to="/dashboard" className="underline">
+                      your dashboard
+                    </Link>
+                    , then scan this gun again to start charging.
+                  </p>
+                </div>
               )}
 
               {info.status === "available" && info.adminOpen && !info.myActiveBooking && (

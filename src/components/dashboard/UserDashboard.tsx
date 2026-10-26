@@ -33,6 +33,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { enablePushNotifications } from "@/lib/push";
 import { InstallBanner } from "@/components/pwa/InstallBanner";
 import {
@@ -251,6 +261,12 @@ function ChargePanel() {
 
   const [selectedGun, setSelectedGun] = useState<string | null>(null);
   const [pendingSlot, setPendingSlot] = useState<number | null>(null);
+  // Shown as a friendly in-app popup when a driver tries to start a session
+  // their wallet can't pay for: never surface the raw server error.
+  const [coinShort, setCoinShort] = useState<{
+    needed: number | null;
+    balance: number | null;
+  } | null>(null);
 
   // Past-slot handling: a window whose start time has already passed is no
   // longer bookable and shows as "Passed". Computed against the live clock
@@ -346,12 +362,39 @@ function ChargePanel() {
   };
 
   const handleStart = async () => {
+    // The wallet query already knows the balance, so the common case is
+    // caught here — the popup explains it instead of the server throwing.
+    if (wallet && wallet.coins < wallet.sessionCoins) {
+      setCoinShort({ needed: wallet.sessionCoins, balance: wallet.coins });
+      return;
+    }
     try {
       await startCharging({});
       toast.success("Session started — have a good charge!");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Couldn't start.");
+      const message = e instanceof Error ? e.message : "";
+      // Pricing can change between the query and the tap, so a refusal from
+      // the server still becomes the same friendly popup, with its numbers.
+      if (/charge coins and you have/i.test(message)) {
+        const nums = message.match(/needs (\d+) charge coins and you have (\d+)/);
+        setCoinShort({
+          needed: nums ? Number(nums[1]) : (wallet?.sessionCoins ?? null),
+          balance: nums ? Number(nums[2]) : (wallet?.coins ?? null),
+        });
+        return;
+      }
+      toast.error(message || "Couldn't start your session. Please try again.");
     }
+  };
+
+  const openWalletCard = () => {
+    setCoinShort(null);
+    // Let the popup finish closing (it locks page scrolling) before we scroll.
+    window.setTimeout(() => {
+      document
+        .getElementById("charge-wallet")
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 200);
   };
 
   const handleMoved = async () => {
@@ -615,6 +658,43 @@ function ChargePanel() {
 
       {/* Pay-as-you-go wallet: coins in, kWh out, overtime and debt. */}
       <WalletCard wallet={wallet} />
+
+      {/* Relatable explanation when a driver can't pay for a session yet. */}
+      <AlertDialog
+        open={coinShort !== null}
+        onOpenChange={(open) => {
+          if (!open) setCoinShort(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Coins className="size-5 text-primary" />
+              You need a few more charge coins
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {coinShort &&
+              coinShort.needed !== null &&
+              coinShort.balance !== null ? (
+                <>
+                  Your wallet holds <strong>{coinShort.balance} charge coins</strong> and
+                  one session costs {coinShort.needed}. Top up below and your charging gun
+                  stays yours — you don't need to book again.
+                </>
+              ) : (
+                <>
+                  Your wallet doesn't have enough charge coins for a session yet. Top up
+                  below, then tap “I've started charging” again.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Not now</AlertDialogCancel>
+            <AlertDialogAction onClick={openWalletCard}>Top up my wallet</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -1591,7 +1671,7 @@ function WalletCard({ wallet }: { wallet: WalletInfo | undefined }) {
   if (wallet === undefined) return <Skeleton className="h-48 w-full" />;
 
   return (
-    <Card className="border-primary/25">
+    <Card id="charge-wallet" className="border-primary/25">
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
