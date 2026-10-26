@@ -55,6 +55,7 @@ export const NOTIFICATION_TYPES = [
   "driver_escalation",
   "welcome",
   "turn_soon",
+  "wallet_funded",
 ] as const;
 
 export const notificationTypeValidator = v.union(

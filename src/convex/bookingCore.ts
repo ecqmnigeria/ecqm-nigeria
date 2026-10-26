@@ -116,7 +116,8 @@ export async function notifyUser(
       | "admin_escalation"
       | "driver_escalation"
       | "turn_soon"
-      | "welcome";
+      | "welcome"
+      | "wallet_funded";
     title: string;
     message: string;
     payload?: Record<string, unknown>;

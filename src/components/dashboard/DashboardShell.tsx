@@ -1,4 +1,4 @@
-import { Bell, CalendarClock, Cog, LogOut, User, Zap } from "lucide-react";
+import { Bell, CalendarClock, Cog, LogOut, User, Wallet, Zap } from "lucide-react";
 import { useNavigate } from "react-router";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -16,6 +16,7 @@ import type { ReactNode } from "react";
 const USER_TABS = [
   { id: "charge", label: "Charge", icon: Zap },
   { id: "bookings", label: "Activity", icon: CalendarClock },
+  { id: "wallet", label: "Wallet", icon: Wallet },
   { id: "profile", label: "Profile", icon: User },
 ] as const;
 
@@ -107,7 +108,7 @@ export function DashboardShell({
           aria-label="Primary"
           className="fixed inset-x-0 bottom-0 z-40 border-t border-border/60 bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
         >
-          <div className={`grid ${isAdmin ? "grid-cols-4" : "grid-cols-3"}`}>
+          <div className="grid grid-cols-4">
             {(isAdmin ? ADMIN_TABS : USER_TABS).map((t) => {
               const active = activeTab === t.id;
               return (

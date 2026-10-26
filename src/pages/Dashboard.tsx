@@ -13,6 +13,7 @@ import { Loader2 } from "lucide-react";
 const VALID_TABS = new Set([
   "charge",
   "bookings",
+  "wallet",
   "profile",
   "live",
   "analytics",
@@ -30,7 +31,7 @@ function initialTabFromUrl(): string {
   return requested && VALID_TABS.has(requested) ? requested : "charge";
 }
 
-const USER_TABS = new Set(["charge", "bookings", "profile"]);
+const USER_TABS = new Set(["charge", "bookings", "wallet", "profile"]);
 const ADMIN_TABS = new Set(["live", "analytics", "users", "settings"]);
 
 /**

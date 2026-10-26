@@ -14,6 +14,7 @@ import {
   getSettingsOrDefault,
 } from "./helpers";
 import { estimateSessionCoins, pricingFrom, round2 } from "./util";
+import { notifyUser } from "./bookingCore";
 
 /**
  * Pay-as-you-go charging wallet.
@@ -397,6 +398,19 @@ export const settleTopUp = internalMutation({
       settledAt: now,
       ...(args.providerTxn ? { providerTxn: args.providerTxn } : {}),
     });
+    // Every credit is announced: the driver gets in-app/push/email confirmation
+    // the moment money lands, with the amount and the new spendable balance.
+    await notifyUser(ctx, {
+      userId: intent.userId,
+      type: "wallet_funded",
+      title: "Wallet funded",
+      message: `Your wallet was topped up with ${intent.coins} charge coins — your new balance is ${coinsAfter} coins.${debtCleared > 0 ? ` ${debtCleared} coins of outstanding balance were cleared first.` : ""}`,
+      payload: {
+        coinsAdded: intent.coins,
+        balanceCoins: coinsAfter,
+        debtCleared,
+      },
+    });
     return { ok: true, alreadyPaid: false, coins: intent.coins, debtCleared };
   },
 });
@@ -447,9 +461,10 @@ export const adminCreditWallet = mutation({
     const now = Date.now();
     let coinsAfter = wallet.coins + coins;
     let debtAfter = wallet.debtCoins;
+    let debtCleared = 0;
     if (coins > 0) {
       // Same rule as a mobile-money top-up: debt is cleared first.
-      const debtCleared = Math.min(debtAfter, coins);
+      debtCleared = Math.min(debtAfter, coins);
       coinsAfter = wallet.coins + coins - debtCleared;
       debtAfter = debtAfter - debtCleared;
       if (debtCleared > 0) {
@@ -488,6 +503,20 @@ export const adminCreditWallet = mutation({
           : `Wallet adjusted by the operator (${coins} coins)`),
       createdAt: now,
     });
+    if (coins > 0) {
+      await notifyUser(ctx, {
+        userId: user._id,
+        type: "wallet_funded",
+        title: "Wallet credited",
+        message: `The station operator credited your wallet with ${coins} charge coins — your new balance is ${coinsAfter} coins.${debtCleared > 0 ? ` ${debtCleared} coins of outstanding balance were cleared first.` : ""}`,
+        payload: {
+          coinsAdded: coins,
+          balanceCoins: coinsAfter,
+          debtCleared,
+          byAdmin: true,
+        },
+      });
+    }
     return { ok: true, coins: coinsAfter, debtCoins: debtAfter };
   },
 });

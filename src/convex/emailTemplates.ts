@@ -46,6 +46,10 @@ const TOKEN_FALLBACKS: Record<string, string> = {
   estimatedTurn: "shortly",
   // Queue
   queuePosition: "1",
+  // Wallet
+  coinsAdded: "your charge coins",
+  balanceCoins: "your new wallet balance",
+  debtCleared: "0",
   // Durations (unit is appended by the interpolation below)
   chargeMinutes: "45",
   graceMinutes: "10",
@@ -259,6 +263,18 @@ export function emailTemplate(type: string, title: string, message: string, extr
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">You're <b>#${p("queuePosition")}</b> in the queue and your turn is expected around <b>${p("estimatedTurn")}</b>.</p>
           <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Please get your EV ready to move into your charging gun — we'll alert you the moment it frees up.</p>`,
+      };
+    case "wallet_funded":
+      return {
+        subject: `Wallet funded — ${p("coinsAdded") || "new"} charge coins added`,
+        body: `
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Good news — your ECQM charge wallet has been credited. Your coins are ready to spend on charging.</p>
+          <table style="width:100%;border-collapse:collapse;font-size:14px;color:#374151;">
+            <tr><td style="padding:6px 0;color:#6b7280;">Coins added</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("coinsAdded") || "added to your wallet"}</td></tr>
+            <tr><td style="padding:6px 0;color:#6b7280;">Wallet balance</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("balanceCoins") ? `${p("balanceCoins")} coins` : "updated"}</td></tr>
+            ${p("debtCleared") && p("debtCleared") !== "0" ? `<tr><td style="padding:6px 0;color:#6b7280;">Outstanding balance cleared</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("debtCleared")} coins</td></tr>` : ""}
+          </table>
+          <p style="margin:14px 0 0;color:#6b7280;font-size:13px;">Open ECQM EV Charging to book a slot or see your wallet activity.</p>`,
       };
     default:
       return { subject: title, body: `<p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">${message}</p>` };

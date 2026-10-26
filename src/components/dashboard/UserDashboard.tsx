@@ -198,6 +198,9 @@ export function UserDashboard({
         <TabsTrigger value="bookings" className="gap-1.5">
           <CalendarClock className="size-4" /> My bookings
         </TabsTrigger>
+        <TabsTrigger value="wallet" className="gap-1.5">
+          <Wallet className="size-4" /> Wallet
+        </TabsTrigger>
         <TabsTrigger value="profile" className="gap-1.5">
           <User className="size-4" /> Profile
         </TabsTrigger>
@@ -211,11 +214,14 @@ export function UserDashboard({
             required
           />
         ) : (
-          <ChargePanel />
+          <ChargePanel onOpenWallet={() => setTab("wallet")} />
         )}
       </TabsContent>
       <TabsContent value="bookings" className="mt-4">
         <HistoryPanel />
+      </TabsContent>
+      <TabsContent value="wallet" className="mt-4">
+        <WalletPanel />
       </TabsContent>
       <TabsContent value="profile" className="mt-4">
         {profileLoading ? (
@@ -235,7 +241,7 @@ export function UserDashboard({
 
 /* ---------------- Charge tab ---------------- */
 
-function ChargePanel() {
+function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
   const client = useConvex();
   const [dayOffset, setDayOffset] = useState(0);
   const dateKey = dateKeyOffset(dayOffset);
@@ -383,17 +389,28 @@ function ChargePanel() {
         });
         return;
       }
-      toast.error(message || "Couldn't start your session. Please try again.");
+      // Known non-money reasons keep their own wording; anything else is
+      // reported as what it actually means for the driver — the wallet needs
+      // more charge coins before a session can start.
+      if (/don't have a confirmed slot|not your turn|already started/i.test(message)) {
+        toast.error(message);
+        return;
+      }
+      toast.error(
+        wallet
+          ? `Not enough charge coins to start this session — you need ${wallet.sessionCoins} and your wallet holds ${wallet.coins}. Top up in the Wallet tab, then try again.`
+          : "Not enough charge coins in your wallet to start this session. Top up in the Wallet tab, then tap “I've started charging” again.",
+      );
     }
   };
 
   const openWalletCard = () => {
     setCoinShort(null);
-    // Let the popup finish closing (it locks page scrolling) before we scroll.
+    // Let the popup finish closing (it locks page scrolling) before switching
+    // tabs, so the wallet opens cleanly at the top of its own view.
     window.setTimeout(() => {
-      document
-        .getElementById("charge-wallet")
-        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      onOpenWallet();
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }, 200);
   };
 
@@ -656,8 +673,8 @@ function ChargePanel() {
         </CardContent>
       </Card>
 
-      {/* Pay-as-you-go wallet: coins in, kWh out, overtime and debt. */}
-      <WalletCard wallet={wallet} />
+      {/* Pay-as-you-go wallet summary — the full wallet lives in its own tab. */}
+      <WalletSummary wallet={wallet} onOpen={onOpenWallet} />
 
       {/* Relatable explanation when a driver can't pay for a session yet. */}
       <AlertDialog
@@ -678,8 +695,8 @@ function ChargePanel() {
               coinShort.balance !== null ? (
                 <>
                   Your wallet holds <strong>{coinShort.balance} charge coins</strong> and
-                  one session costs {coinShort.needed}. Top up below and your charging gun
-                  stays yours — you don't need to book again.
+                  one session costs {coinShort.needed}. Top up in your wallet and your
+                  charging gun stays yours — you don't need to book again.
                 </>
               ) : (
                 <>
@@ -778,7 +795,7 @@ function SessionCard({
             <p className="mt-1 text-xs text-muted-foreground">
               Balance {wallet.coins} coins · this session needs {wallet.sessionCoins}.
               {wallet.coins < wallet.sessionCoins
-                ? " Top up in the wallet card below before you start."
+                ? " Top up in the Wallet tab before you start."
                 : ""}
             </p>
           )}
@@ -1561,12 +1578,66 @@ const TXN_TONE: Record<string, string> = {
   adjustment: "text-muted-foreground",
 };
 
+/** Plain-language labels — a driver reads "Top-up", not "topup". */
+const TXN_LABEL: Record<string, string> = {
+  topup: "Top-up",
+  session: "Charging session",
+  overtime: "Overtime",
+  debt: "Outstanding balance",
+  adjustment: "Operator adjustment",
+};
+
+/** Compact balance strip on the Charge tab — the full wallet has its own tab. */
+function WalletSummary({
+  wallet,
+  onOpen,
+}: {
+  wallet: WalletInfo | undefined;
+  onOpen: () => void;
+}) {
+  const sessions =
+    wallet && wallet.sessionCoins > 0
+      ? Math.floor(wallet.coins / wallet.sessionCoins)
+      : 0;
+  return (
+    <Card className="border-primary/25">
+      <CardContent className="flex flex-wrap items-center justify-between gap-4 p-4">
+        <div className="flex items-center gap-3">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <Wallet className="size-5" />
+          </span>
+          <div>
+            <p className="text-lg font-bold leading-tight">
+              {wallet === undefined ? "…" : `${wallet.coins} charge coins`}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {wallet === undefined
+                ? "Loading your wallet"
+                : wallet.debtCoins > 0
+                  ? `${wallet.debtCoins} coins owed — cleared by your next top-up`
+                  : sessions > 0
+                    ? `Enough for about ${sessions} full charging session${sessions === 1 ? "" : "s"}`
+                    : "Add coins to start your next charging session"}
+            </p>
+          </div>
+        </div>
+        <Button size="sm" className="glow-lime-sm gap-1.5" onClick={onOpen}>
+          <Coins className="size-4" />
+          Open wallet
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
 /**
- * "Charge wallet" — coins bought with mobile money, spent per kWh, with any
- * overtime that outran the balance kept as debt and cleared on the next
- * top-up.
+ * "Wallet" — one simple place to see the balance, understand what it buys,
+ * add coins with mobile money and review every movement. Coins are spent per
+ * kWh, and overtime past the move-EV deadline is kept as debt that the next
+ * top-up clears first.
  */
-function WalletCard({ wallet }: { wallet: WalletInfo | undefined }) {
+function WalletPanel() {
+  const wallet = useQuery(api.wallet.myWallet) as WalletInfo | undefined;
   const startTopUp = useMutation(api.wallet.startTopUp);
   const requestPayment = useAction(api.payments.requestTopUp);
   const checkPayment = useAction(api.payments.checkTopUp);
@@ -1668,32 +1739,69 @@ function WalletCard({ wallet }: { wallet: WalletInfo | undefined }) {
     }
   };
 
-  if (wallet === undefined) return <Skeleton className="h-48 w-full" />;
+  if (wallet === undefined)
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-44 w-full" />
+        <Skeleton className="h-56 w-full" />
+      </div>
+    );
+
+  const sessions =
+    wallet.sessionCoins > 0 ? Math.floor(wallet.coins / wallet.sessionCoins) : 0;
+  const kwh = wallet.coinsPerKwh > 0 ? Math.round(wallet.coins / wallet.coinsPerKwh) : 0;
 
   return (
-    <Card id="charge-wallet" className="border-primary/25">
+    <Card className="border-primary/25">
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
               <Wallet className="size-4 text-primary" />
-              Charge wallet
+              Wallet
             </CardTitle>
             <p className="mt-1 text-xs text-muted-foreground">
-              Pay as you go — {wallet.coinsPerKwh} coins per kWh at {
-                wallet.chargerPowerKw
-              }{" "}
-              kW. A {wallet.sessionMinutes}-minute session uses about{" "}
-              {wallet.sessionCoins} coins.
+              Charge coins are your prepaid charging credit — add once, spend on any
+              session.
             </p>
           </div>
-          <div className="text-right">
-            <p className="text-2xl font-bold text-primary">{wallet.coins}</p>
-            <p className="text-xs text-muted-foreground">charge coins</p>
-          </div>
+          <Badge variant="outline" className="border-primary/40 text-primary">
+            1 coin = {money(wallet.coinPrice, wallet.currency)}
+          </Badge>
         </div>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-5">
+        <div className="rounded-xl border border-primary/30 bg-primary/5 p-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Available balance
+          </p>
+          <div className="mt-1 flex flex-wrap items-end justify-between gap-2">
+            <p className="text-4xl font-bold leading-none text-primary">
+              {wallet.coins}
+              <span className="ml-2 text-sm font-medium text-muted-foreground">
+                charge coins
+              </span>
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {sessions > 0
+                ? `About ${sessions} full charging session${sessions === 1 ? "" : "s"}`
+                : "Not enough for a full session yet"}{" "}
+              · ≈ {kwh} kWh
+            </p>
+          </div>
+          <div className="mt-3 grid gap-2 text-xs sm:grid-cols-3">
+            <MiniFact
+              label="One full session"
+              value={`${wallet.sessionCoins} coins · ${wallet.sessionMinutes} min`}
+            />
+            <MiniFact label="Charging rate" value={`${wallet.coinsPerKwh} coins / kWh`} />
+            <MiniFact
+              label="Overstay"
+              value={`${wallet.overtimeCoinsPerMinute} coins / min`}
+            />
+          </div>
+        </div>
+
         {wallet.debtCoins > 0 && (
           <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />
@@ -1704,10 +1812,12 @@ function WalletCard({ wallet }: { wallet: WalletInfo | undefined }) {
           </div>
         )}
 
-        <div className="rounded-lg border border-border/60 bg-muted/20 p-3">
-          <p className="text-sm font-medium">Buy charge coins</p>
+        <div className="rounded-lg border border-border/60 p-3">
+          <p className="text-sm font-medium">Add charge coins</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Paid from {wallet.momoMasked ?? "your profile phone number"} with MTN MoMo.
+            Pick an amount and approve the request on your phone from{" "}
+            {wallet.momoMasked ?? "your profile phone number"}. Your wallet is credited
+            instantly and we'll notify you as soon as it lands.
           </p>
           {!wallet.paymentProviderReady && (
             <p className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-400">
@@ -1774,11 +1884,15 @@ function WalletCard({ wallet }: { wallet: WalletInfo | undefined }) {
           )}
         </div>
 
-        {wallet.transactions.length > 0 && (
-          <div>
-            <p className="mb-1.5 text-xs font-semibold text-muted-foreground">
-              Recent activity
+        <div>
+          <p className="mb-1.5 text-xs font-semibold text-muted-foreground">
+            Recent activity
+          </p>
+          {wallet.transactions.length === 0 ? (
+            <p className="rounded-md border border-dashed border-border/60 px-3 py-3 text-xs text-muted-foreground">
+              Nothing yet. Your top-ups and charging sessions will show up here.
             </p>
+          ) : (
             <ul className="space-y-1.5">
               {wallet.transactions.map((t) => (
                 <li
@@ -1786,7 +1900,8 @@ function WalletCard({ wallet }: { wallet: WalletInfo | undefined }) {
                   className="flex items-start justify-between gap-3 rounded-md border border-border/50 bg-background/40 px-3 py-2 text-xs"
                 >
                   <div className="min-w-0">
-                    <p className="truncate">{t.description}</p>
+                    <p className="font-medium">{TXN_LABEL[t.kind] ?? "Wallet update"}</p>
+                    <p className="truncate text-muted-foreground">{t.description}</p>
                     <p className="text-muted-foreground">
                       {new Date(t.createdAt).toLocaleString("en-NG", {
                         day: "numeric",
@@ -1801,6 +1916,7 @@ function WalletCard({ wallet }: { wallet: WalletInfo | undefined }) {
                       {t.coins > 0 ? "+" : ""}
                       {t.coins} coins
                     </p>
+                    <p className="text-muted-foreground">Balance {t.balanceAfter}</p>
                     {t.debtCoins > 0 && (
                       <p className="text-destructive">+{t.debtCoins} owed</p>
                     )}
@@ -1811,9 +1927,19 @@ function WalletCard({ wallet }: { wallet: WalletInfo | undefined }) {
                 </li>
               ))}
             </ul>
-          </div>
-        )}
+          )}
+        </div>
       </CardContent>
     </Card>
+  );
+}
+
+/** Small at-a-glance figure inside the wallet balance panel. */
+function MiniFact({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-md border border-border/60 bg-background/60 px-2.5 py-2">
+      <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="mt-0.5 text-xs font-semibold">{value}</p>
+    </div>
   );
 }

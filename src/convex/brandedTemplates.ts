@@ -44,6 +44,8 @@ export function brandedSubject(type: string): string {
       return "Queue update — you're #{{queuePosition}}";
     case "turn_soon":
       return "{{turnMinutes}} to your turn";
+    case "wallet_funded":
+      return "Wallet funded — {{coinsAdded}} charge coins added";
     default:
       return "{{title}}";
   }
@@ -133,6 +135,13 @@ const BRAND: Record<string, BrandCopy> = {
     heroIcon: "⏱",
     heroTitle: "{{turnMinutes}} to your turn",
     heroSubtitle: "Get your EV ready to move in",
+    heroBg: "#FFCC00",
+  },
+  wallet_funded: {
+    eyebrow: "Wallet update",
+    heroIcon: "🪙",
+    heroTitle: "Wallet funded",
+    heroSubtitle: "Your charge coins are ready",
     heroBg: "#FFCC00",
   },
   default: {
@@ -243,6 +252,13 @@ function detailRows(type: string): string {
         ${row("Charging gun", "station")}
         ${row("Location", "location")}
       </table>`;
+    case "wallet_funded":
+      return `
+      <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+        ${row("Coins added", "coinsAdded")}
+        ${row("Wallet balance", "balanceCoins")}
+        ${row("Outstanding cleared", "debtCleared")}
+      </table>`;
     default:
       return "";
   }
@@ -333,6 +349,12 @@ function bodyCopy(type: string): string {
       <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
         Please get your EV ready to move into your charging gun — we'll alert you the moment it frees up.
       </p>`;
+    case "wallet_funded":
+      return `
+      <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
+        Your charge coins are ready to spend. Every session is paid straight from your wallet —
+        book a slot, plug in and go.
+      </p>`;
     default:
       return `
       <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
@@ -356,6 +378,8 @@ function ctaFor(type: string): { label: string; path: string } | null {
     case "queue_update":
     case "turn_soon":
       return { label: "Check the Queue", path: "/dashboard?tab=charge" };
+    case "wallet_funded":
+      return { label: "Open My Wallet", path: "/dashboard?tab=wallet" };
     case "admin_escalation":
       return { label: "Open Station Control", path: "/dashboard?tab=live" };
     default:
