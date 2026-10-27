@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   Clock,
   Coins,
+  Copy,
   KeyRound,
   ListOrdered,
   Loader2,
@@ -20,6 +21,7 @@ import {
   MapPin,
   Phone,
   Save,
+  Upload,
   User,
   Wallet,
   Zap,
@@ -81,6 +83,13 @@ type MyToday = {
   coinsCharged: number | null;
   overtimeMinutes: number | null;
   overtimeCoins: number | null;
+  /** Driver-chosen session length; null means the admin's default. */
+  requestedMinutes: number | null;
+  /** When the free move window ends and a move code becomes mandatory. */
+  moveCodeRequiredAt: number | null;
+  moveCodeRequestedAt: number | null;
+  /** Operator has generated a code (the code itself is only shown to them). */
+  moveCodeIssued: boolean;
 } | null;
 
 type DaySummary = {
@@ -143,6 +152,11 @@ type WalletInfo = {
   sessionMinutes: number;
   sessionCoins: number;
   paymentProviderReady: boolean;
+  transfer: {
+    accountName: string;
+    accountNumber: string;
+    bank: string;
+  };
   transactions: {
     _id: string;
     kind: string;
@@ -264,9 +278,15 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
   const cancelMine = useMutation(api.appBookings.cancelMine);
   const startCharging = useMutation(api.appBookings.startCharging);
   const confirmMoved = useMutation(api.appBookings.confirmMoved);
+  const requestMoveCode = useMutation(api.appBookings.requestMoveCode);
 
   const [selectedGun, setSelectedGun] = useState<string | null>(null);
   const [pendingSlot, setPendingSlot] = useState<number | null>(null);
+  // Session length the driver picked for their next charge (null = admin's
+  // default). Capped at one hour by the backend.
+  const [sessionMinutes, setSessionMinutes] = useState<number | null>(null);
+  const chosenMinutes =
+    sessionMinutes ?? settings?.slotDurationMinutes ?? 45;
   // Shown as a friendly in-app popup when a driver tries to start a session
   // their wallet can't pay for: never surface the raw server error.
   const [coinShort, setCoinShort] = useState<{
@@ -367,16 +387,26 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
     }
   };
 
-  const handleStart = async () => {
+  /** Coins the backend will hold for a session of `minutes`. */
+  const estimateCoins = (minutes: number): number => {
+    if (!wallet) return 0;
+    const kwh = wallet.chargerPowerKw * (Math.max(1, minutes) / 60);
+    return Math.max(1, Math.ceil(kwh * wallet.coinsPerKwh));
+  };
+
+  const handleStart = async (minutes: number) => {
+    const needed = estimateCoins(minutes);
     // The wallet query already knows the balance, so the common case is
     // caught here — the popup explains it instead of the server throwing.
-    if (wallet && wallet.coins < wallet.sessionCoins) {
-      setCoinShort({ needed: wallet.sessionCoins, balance: wallet.coins });
+    if (wallet && wallet.coins < needed) {
+      setCoinShort({ needed, balance: wallet.coins });
       return;
     }
     try {
-      await startCharging({});
-      toast.success("Session started — have a good charge!");
+      await startCharging({ minutes });
+      toast.success(
+        `Session started — ${minutes} minutes of charging. Have a good charge!`,
+      );
     } catch (e) {
       const message = e instanceof Error ? e.message : "";
       // Pricing can change between the query and the tap, so a refusal from
@@ -392,13 +422,17 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
       // Known non-money reasons keep their own wording; anything else is
       // reported as what it actually means for the driver — the wallet needs
       // more charge coins before a session can start.
-      if (/don't have a confirmed slot|not your turn|already started/i.test(message)) {
+      if (
+        /don't have a confirmed slot|not your turn|already started|Choose a charge time/i.test(
+          message,
+        )
+      ) {
         toast.error(message);
         return;
       }
       toast.error(
         wallet
-          ? `Not enough charge coins to start this session — you need ${wallet.sessionCoins} and your wallet holds ${wallet.coins}. Top up in the Wallet tab, then try again.`
+          ? `Not enough charge coins to start this session — you need ${needed} and your wallet holds ${wallet.coins}. Top up in the Wallet tab, then try again.`
           : "Not enough charge coins in your wallet to start this session. Top up in the Wallet tab, then tap “I've started charging” again.",
       );
     }
@@ -414,13 +448,22 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
     }, 200);
   };
 
-  const handleMoved = async () => {
-    try {
-      await confirmMoved({});
-      toast.success("Thanks! The charging gun is free for the next driver.");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Couldn't confirm.");
-    }
+  const handleMoved = async (code?: string) => {
+    await confirmMoved(code ? { code } : {});
+    toast.success(
+      code
+        ? "Move code accepted — overtime has stopped and the gun is free."
+        : "Thanks! The charging gun is free for the next driver.",
+    );
+  };
+
+  const handleRequestCode = async () => {
+    const r = await requestMoveCode({});
+    toast.success(
+      r.issued
+        ? "A move code is already waiting for you with the station operator."
+        : "Move code requested — collect it from the station operator at the desk.",
+    );
   };
 
   const handleEnablePush = async () => {
@@ -645,10 +688,14 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
               myToday={myToday}
               myQueuePos={myQueuePos}
               now={now}
-              chargeMinutes={settings?.slotDurationMinutes ?? 0}
+              chargeMinutes={chosenMinutes}
+              defaultMinutes={settings?.slotDurationMinutes ?? 45}
+              chosenMinutes={chosenMinutes}
+              onChooseMinutes={setSessionMinutes}
               wallet={wallet}
               onStart={handleStart}
               onMoved={handleMoved}
+              onRequestCode={handleRequestCode}
               onCancel={handleCancel}
             />
           )}
@@ -721,21 +768,68 @@ function SessionCard({
   myQueuePos,
   now,
   chargeMinutes,
+  defaultMinutes,
+  chosenMinutes,
+  onChooseMinutes,
   wallet,
   onStart,
   onMoved,
+  onRequestCode,
   onCancel,
 }: {
   myToday: NonNullable<MyToday>;
   myQueuePos: number | null;
   now: number;
-  /** Admin-configured session length — always what the driver actually gets. */
+  /** Session length for the copy (driver's choice or the admin default). */
   chargeMinutes: number;
+  /** Admin-configured default, offered as the "Default" chip. */
+  defaultMinutes: number;
+  chosenMinutes: number;
+  onChooseMinutes: (minutes: number) => void;
   wallet: WalletInfo | undefined;
-  onStart: () => void;
-  onMoved: () => void;
+  onStart: (minutes: number) => Promise<void>;
+  onMoved: (code?: string) => Promise<void>;
+  onRequestCode: () => Promise<void>;
   onCancel: () => void;
 }) {
+  // Move-code flow state (only used once the free move window has passed).
+  const [moveCode, setMoveCode] = useState("");
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const [moveBusy, setMoveBusy] = useState(false);
+  const [codeRequested, setCodeRequested] = useState(false);
+
+  const codeRequired =
+    myToday.status === "completed" &&
+    myToday.moveCodeRequiredAt !== null &&
+    now > myToday.moveCodeRequiredAt;
+  const requestedAt = myToday.moveCodeRequestedAt ?? (codeRequested ? now : null);
+
+  const submitMove = async (withCode: boolean) => {
+    setMoveBusy(true);
+    setMoveError(null);
+    try {
+      await onMoved(withCode ? moveCode.trim() : undefined);
+    } catch (e) {
+      setMoveError(
+        e instanceof Error ? e.message : "Couldn't confirm your move. Try again.",
+      );
+    } finally {
+      setMoveBusy(false);
+    }
+  };
+
+  const askForCode = async () => {
+    setMoveBusy(true);
+    setMoveError(null);
+    try {
+      await onRequestCode();
+      setCodeRequested(true);
+    } catch (e) {
+      setMoveError(e instanceof Error ? e.message : "Couldn't request a move code.");
+    } finally {
+      setMoveBusy(false);
+    }
+  };
   // NOTE: status "completed" handling lives here via graceDeadline
   const isCharging = myToday.status === "charging";
   const awaitingStart =
@@ -791,15 +885,57 @@ function SessionCard({
             The clock starts when you tap the button — starting early never shortens or
             lengthens the session.
           </p>
-          {wallet && (
-            <p className="mt-1 text-xs text-muted-foreground">
-              Balance {wallet.coins} coins · this session needs {wallet.sessionCoins}.
-              {wallet.coins < wallet.sessionCoins
-                ? " Top up in the Wallet tab before you start."
-                : ""}
+          <div className="mt-4 rounded-lg border border-border/60 bg-background/40 p-3">
+            <p className="text-sm font-medium">How long do you want to charge?</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Pick any length up to 1 hour. The admin's default is highlighted.
             </p>
-          )}
-          <Button size="lg" className="glow-lime mt-4 gap-2" onClick={onStart}>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {Array.from(new Set([15, defaultMinutes, 45, 60]))
+                .filter((m) => m >= 5 && m <= 60)
+                .sort((a, b) => a - b)
+                .map((m) => (
+                  <Button
+                    key={m}
+                    size="sm"
+                    variant={chosenMinutes === m ? "default" : "outline"}
+                    onClick={() => onChooseMinutes(m)}
+                  >
+                    {m} min{m === defaultMinutes ? " · default" : ""}
+                  </Button>
+                ))}
+            </div>
+            {wallet && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Balance {wallet.coins} coins · {chosenMinutes} min uses about{" "}
+                {Math.max(
+                  1,
+                  Math.ceil(
+                    wallet.chargerPowerKw *
+                      (chosenMinutes / 60) *
+                      wallet.coinsPerKwh,
+                  ),
+                )}{" "}
+                coins.
+                {wallet.coins <
+                Math.max(
+                  1,
+                  Math.ceil(
+                    wallet.chargerPowerKw *
+                      (chosenMinutes / 60) *
+                      wallet.coinsPerKwh,
+                  ),
+                )
+                  ? " Top up in the Wallet tab before you start."
+                  : ""}
+              </p>
+            )}
+          </div>
+          <Button
+            size="lg"
+            className="glow-lime mt-4 gap-2"
+            onClick={() => onStart(chosenMinutes)}
+          >
             <LogIn className="size-5" />
             I've started charging
           </Button>
@@ -880,13 +1016,111 @@ function SessionCard({
             <p className="mt-1 text-xs text-muted-foreground">
               This session: {myToday.energyKwh ?? 0} kWh · {myToday.coinsCharged ?? 0}{" "}
               coins
-              {myToday.overtimeCoins ? ` · overtime ${myToday.overtimeCoins} coins` : ""}
             </p>
           )}
-          <Button size="lg" className="glow-lime mt-4 gap-2" onClick={onMoved}>
-            <CheckCircle2 className="size-5" />
-            I've moved my EV
-          </Button>
+          {codeRequired ? (
+            <div className="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+              <p className="flex items-center gap-1.5 text-sm font-semibold text-amber-400">
+                <KeyRound className="size-4" />
+                Overtime is running
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Your session ended more than a minute ago, so a move code is needed.
+                Collect the code from the station operator at{" "}
+                {myToday.stationName ?? "your charging gun"}
+                {myToday.stationLocation ? ` (${myToday.stationLocation})` : ""}, then
+                enter it here to confirm your EV is moved and stop the charge.
+              </p>
+              {(myToday.overtimeMinutes ?? 0) > 0 && (
+                <p className="mt-1 text-xs font-medium text-amber-400">
+                  Overtime so far: {myToday.overtimeMinutes} min ·{" "}
+                  {myToday.overtimeCoins ?? 0} coins
+                </p>
+              )}
+              {!requestedAt ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-3"
+                  onClick={askForCode}
+                  disabled={moveBusy}
+                >
+                  {moveBusy ? (
+                    <Loader2 className="mr-1 size-4 animate-spin" />
+                  ) : (
+                    <KeyRound className="mr-1 size-4" />
+                  )}
+                  Request my move code
+                </Button>
+              ) : (
+                <div className="mt-3 space-y-2">
+                  <p className="text-xs text-muted-foreground">
+                    {myToday.moveCodeIssued
+                      ? "Your code is ready — the operator at the desk has it."
+                      : requestedAt
+                        ? `Code requested at ${fmtTime(requestedAt)}. The operator has been alerted.`
+                        : ""}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      value={moveCode}
+                      onChange={(e) => setMoveCode(e.target.value)}
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="6-digit move code"
+                      className="h-9 w-40 tracking-widest"
+                      aria-label="Move code"
+                    />
+                    <Button
+                      size="sm"
+                      className="glow-lime-sm"
+                      onClick={() => submitMove(true)}
+                      disabled={moveBusy || moveCode.replace(/\D/g, "").length < 4}
+                    >
+                      {moveBusy ? (
+                        <Loader2 className="mr-1 size-4 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="mr-1 size-4" />
+                      )}
+                      Confirm EV moved
+                    </Button>
+                    {!myToday.moveCodeIssued && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={askForCode}
+                        disabled={moveBusy}
+                      >
+                        Resend request
+                      </Button>
+                    )}
+                  </div>
+                  {moveError && (
+                    <p className="text-xs text-destructive">{moveError}</p>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <Button
+                size="lg"
+                className="glow-lime mt-4 gap-2"
+                onClick={() => submitMove(false)}
+                disabled={moveBusy}
+              >
+                {moveBusy ? (
+                  <Loader2 className="size-5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="size-5" />
+                )}
+                I've moved my EV
+              </Button>
+              {moveError && (
+                <p className="mt-2 text-xs text-destructive">{moveError}</p>
+              )}
+            </>
+          )}
         </>
       )}
     </div>
@@ -1641,12 +1875,76 @@ function WalletPanel() {
   const startTopUp = useMutation(api.wallet.startTopUp);
   const requestPayment = useAction(api.payments.requestTopUp);
   const checkPayment = useAction(api.payments.checkTopUp);
+  const getProofUploadUrl = useMutation(api.payments.proofUploadUrl);
+  const submitProof = useMutation(api.payments.submitTransferProof);
+  const myProofs = useQuery(api.payments.myTransferProofs);
   const [coins, setCoins] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [reference, setReference] = useState<string | null>(null);
+  // Manual bank-transfer path: receipt upload + the payer's own reference.
+  const [bankRef, setBankRef] = useState("");
+  const [proofNote, setProofNote] = useState("");
+  const [proofFile, setProofFile] = useState<File | null>(null);
+  const [proofBusy, setProofBusy] = useState(false);
 
   const chosen = coins ?? wallet?.sessionCoins ?? 15;
   const price = wallet ? chosen * wallet.coinPrice : null;
+
+  const sendProof = async () => {
+    if (!wallet) return;
+    if (bankRef.trim().length < 4) {
+      toast.error("Enter the transaction reference from your bank or MoMo receipt.");
+      return;
+    }
+    if (!proofFile) {
+      toast.error("Attach a screenshot or PDF of your payment receipt.");
+      return;
+    }
+    setProofBusy(true);
+    try {
+      const uploadUrl = await getProofUploadUrl({});
+      const upload = await fetch(uploadUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": proofFile.type || "application/octet-stream",
+        },
+        body: proofFile,
+      });
+      if (!upload.ok) {
+        throw new Error("Couldn't upload the receipt — check your connection and try again.");
+      }
+      const { storageId } = (await upload.json()) as { storageId: string };
+      await submitProof({
+        coins: chosen,
+        reference: bankRef.trim(),
+        storageId: storageId as Id<"_storage">,
+        fileName: proofFile.name,
+        ...(proofFile.type ? { contentType: proofFile.type } : {}),
+        ...(proofNote.trim() ? { note: proofNote.trim() } : {}),
+      });
+      toast.success(
+        "Proof sent. The station operator will check it and credit your wallet — you'll be notified the moment it lands.",
+      );
+      setBankRef("");
+      setProofNote("");
+      setProofFile(null);
+    } catch (e) {
+      toast.error(
+        e instanceof Error ? e.message : "Couldn't send your payment proof.",
+      );
+    } finally {
+      setProofBusy(false);
+    }
+  };
+
+  const copyTransfer = async (value: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(`${label} copied.`);
+    } catch {
+      toast.error(`Copy ${value} manually.`);
+    }
+  };
 
   // Poll MoMo while a payment is outstanding — the callback may not reach a
   // deployment without a public URL, so the driver's own session settles it.
@@ -1727,7 +2025,7 @@ function WalletPanel() {
       } else if (r.status === "unconfigured") {
         setReference(null);
         toast.error(
-          "Mobile money isn't connected on this deployment yet — ask the operator to credit your wallet.",
+          "We couldn't confirm that MoMo request. Use the bank transfer option below and upload your receipt.",
         );
       } else {
         toast.message("MoMo says the payment is still pending. Approve it, then check again.");
@@ -1815,16 +2113,10 @@ function WalletPanel() {
         <div className="rounded-lg border border-border/60 p-3">
           <p className="text-sm font-medium">Add charge coins</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Pick an amount and approve the request on your phone from{" "}
-            {wallet.momoMasked ?? "your profile phone number"}. Your wallet is credited
-            instantly and we'll notify you as soon as it lands.
+            {wallet.paymentProviderReady
+              ? `Pick an amount and approve the request on your phone from ${wallet.momoMasked ?? "your profile phone number"}. Your wallet is credited instantly and we'll notify you as soon as it lands.`
+              : "Pick how many coins you need, transfer the total to the account below, then upload your receipt. We'll notify you the moment your wallet is credited."}
           </p>
-          {!wallet.paymentProviderReady && (
-            <p className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-400">
-              Mobile money isn't connected on this deployment yet. Ask the station
-              operator to credit your wallet — charging needs coins.
-            </p>
-          )}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {[wallet.sessionCoins, wallet.sessionCoins * 4, wallet.sessionCoins * 10].map(
               (preset) => (
@@ -1849,38 +2141,175 @@ function WalletPanel() {
           </div>
           {price !== null && (
             <p className="mt-2 text-sm">
-              Total <span className="font-semibold">{money(price, wallet.currency)}</span>
+              Total to pay{" "}
+              <span className="font-semibold">{money(price, wallet.currency)}</span>
+              <span className="text-xs text-muted-foreground">
+                {" "}
+                for {chosen} coins
+              </span>
             </p>
           )}
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button
-              className="glow-lime-sm gap-2"
-              size="sm"
-              onClick={buy}
-              disabled={
-                busy ||
-                !wallet.paymentProviderReady ||
-                (reference !== null && !busy)
-              }
-            >
-              {busy ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Coins className="size-4" />
+          {wallet.paymentProviderReady && (
+            <>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  className="glow-lime-sm gap-2"
+                  size="sm"
+                  onClick={buy}
+                  disabled={busy || (reference !== null && !busy)}
+                >
+                  {busy ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Coins className="size-4" />
+                  )}
+                  {reference ? "Payment pending…" : "Pay with MoMo"}
+                </Button>
+                {reference && (
+                  <Button size="sm" variant="outline" onClick={checkNow} disabled={busy}>
+                    I've paid — check
+                  </Button>
+                )}
+              </div>
+              {reference && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Approve the MoMo prompt on your phone. This page checks automatically
+                  every few seconds.
+                </p>
               )}
-              {reference ? "Payment pending…" : "Pay with MoMo"}
-            </Button>
-            {reference && (
-              <Button size="sm" variant="outline" onClick={checkNow} disabled={busy}>
-                I've paid — check
-              </Button>
-            )}
+            </>
+          )}
+        </div>
+
+        {/* Bank transfer + proof of payment — available on every deployment. */}
+        <div className="rounded-lg border border-border/60 p-3">
+          <p className="text-sm font-medium">Pay by transfer to our MoMo account</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Transfer {price !== null ? money(price, wallet.currency) : "the amount"} from
+            your bank app to the account below, then come back and submit your receipt.
+            The operator credits your wallet after checking it.
+          </p>
+          <div className="mt-3 space-y-1.5 rounded-md border border-primary/25 bg-primary/5 p-3 text-sm">
+            {[
+              { label: "Account name", value: wallet.transfer.accountName },
+              { label: "Account number", value: wallet.transfer.accountNumber },
+              { label: "Bank", value: wallet.transfer.bank },
+            ].map((row) => (
+              <div
+                key={row.label}
+                className="flex items-center justify-between gap-2"
+              >
+                <span className="text-xs text-muted-foreground">{row.label}</span>
+                <span className="flex items-center gap-1.5 font-semibold">
+                  {row.value}
+                  <button
+                    type="button"
+                    className="text-muted-foreground transition-colors hover:text-primary"
+                    onClick={() => copyTransfer(row.value, row.label)}
+                    aria-label={`Copy ${row.label}`}
+                  >
+                    <Copy className="size-3.5" />
+                  </button>
+                </span>
+              </div>
+            ))}
           </div>
-          {reference && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              Approve the MoMo prompt on your phone. This page checks automatically
-              every few seconds.
-            </p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="text-xs font-medium" htmlFor="transfer-reference">
+                Transaction reference
+              </label>
+              <Input
+                id="transfer-reference"
+                value={bankRef}
+                onChange={(e) => setBankRef(e.target.value)}
+                placeholder="e.g. 1234567890"
+                className="mt-1 h-9"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-medium" htmlFor="transfer-proof">
+                Payment receipt
+              </label>
+              <Input
+                id="transfer-proof"
+                type="file"
+                accept="image/*,application/pdf"
+                onChange={(e) => setProofFile(e.target.files?.[0] ?? null)}
+                className="mt-1 h-9 cursor-pointer file:mr-2 file:border-0 file:bg-transparent file:text-xs"
+              />
+            </div>
+          </div>
+          <div className="mt-2">
+            <label className="text-xs font-medium" htmlFor="transfer-note">
+              Note for the operator (optional)
+            </label>
+            <Input
+              id="transfer-note"
+              value={proofNote}
+              onChange={(e) => setProofNote(e.target.value)}
+              placeholder="Paid from my GTB account ending 1234"
+              className="mt-1 h-9"
+            />
+          </div>
+          <Button
+            size="sm"
+            className="glow-lime-sm mt-3 gap-2"
+            onClick={sendProof}
+            disabled={proofBusy}
+          >
+            {proofBusy ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Upload className="size-4" />
+            )}
+            Submit payment proof
+          </Button>
+
+          {myProofs && myProofs.length > 0 && (
+            <div className="mt-4">
+              <p className="mb-1.5 text-xs font-semibold text-muted-foreground">
+                Your transfer requests
+              </p>
+              <ul className="space-y-1.5">
+                {myProofs.map((p) => (
+                  <li
+                    key={p._id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/50 bg-background/40 px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium">
+                        {money(p.amount, p.currency)} · {p.coins} coins
+                      </p>
+                      <p className="truncate text-muted-foreground">
+                        Ref {p.reference} ·{" "}
+                        {new Date(p.createdAt).toLocaleString("en-NG", {
+                          day: "numeric",
+                          month: "short",
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
+                      </p>
+                      {p.reviewNote && (
+                        <p className="mt-0.5 text-muted-foreground">{p.reviewNote}</p>
+                      )}
+                    </div>
+                    <Badge
+                      variant="outline"
+                      className={
+                        p.status === "approved"
+                          ? "border-emerald-500/40 text-emerald-400"
+                          : p.status === "rejected"
+                            ? "border-destructive/40 text-destructive"
+                            : "border-amber-500/40 text-amber-400"
+                      }
+                    >
+                      {p.status === "pending" ? "Waiting for review" : p.status}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </div>
 

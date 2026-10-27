@@ -292,14 +292,10 @@ export const markCharged = mutation({
       completedAt: now,
       notifiedFullyCharged: true,
       graceDeadline: now + GRACE_PERIOD_MINUTES * 60_000,
-      // Bay handed back immediately (admin confirmed) — closes the driver's
-      // move-EV card.
-      releasedAt: now,
+      // Only "fully charged" — the EV is still in the gun. The bay stays
+      // occupied and overtime keeps accruing until the move is confirmed
+      // with the operator's code (or an admin clears the bay).
       updatedAt: now,
-    });
-    await ctx.db.patch(station._id, {
-      status: "available",
-      currentBookingId: undefined,
     });
 
     await notifyUser(ctx, {
@@ -314,8 +310,6 @@ export const markCharged = mutation({
       graceMinutes: String(GRACE_PERIOD_MINUTES),
       },
     });
-
-    await promoteNextInQueue(ctx, booking.bookingDate, now);
 
     return { ok: true, graceDeadline: now + GRACE_PERIOD_MINUTES * 60_000 };
   },

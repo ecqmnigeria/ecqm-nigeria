@@ -210,13 +210,20 @@ export const myWallet = query({
       overtimeCoinsPerMinute: pricing.overtimeCoinsPerMinute,
       sessionMinutes: settings.slotDurationMinutes,
       sessionCoins: estimateSessionCoins(pricing, settings.slotDurationMinutes),
-      // Whether mobile money is wired on this deployment — the UI tells the
-      // driver to ask the operator for a cash credit when it isn't.
+      // Whether the automatic MoMo collection API is wired on this deployment.
+      // The wallet screen never tells the driver about deployment plumbing —
+      // bank transfer is always offered as the fallback.
       paymentProviderReady: Boolean(
         process.env.MOMO_SUBSCRIPTION_KEY &&
           process.env.MOMO_API_USER &&
           process.env.MOMO_API_KEY,
       ),
+      // Bank-transfer details for manual funding (proof upload flow).
+      transfer: {
+        accountName: "ECQM",
+        accountNumber: "7062028415",
+        bank: "MOMO PSB",
+      },
       transactions: transactions.map((t) => ({
         _id: t._id,
         kind: t.kind,
@@ -457,69 +464,96 @@ export const adminCreditWallet = mutation({
       throw new Error("Enter a non-zero number of coins (use a negative number to take coins away).");
     }
 
-    const wallet = await ensureWallet(ctx, user._id);
-    const now = Date.now();
-    let coinsAfter = wallet.coins + coins;
-    let debtAfter = wallet.debtCoins;
-    let debtCleared = 0;
-    if (coins > 0) {
-      // Same rule as a mobile-money top-up: debt is cleared first.
-      debtCleared = Math.min(debtAfter, coins);
-      coinsAfter = wallet.coins + coins - debtCleared;
-      debtAfter = debtAfter - debtCleared;
-      if (debtCleared > 0) {
-        await ctx.db.insert("walletTransactions", {
-          userId: user._id,
-          kind: "debt",
-          coins: -debtCleared,
-          debtCoins: -debtCleared,
-          balanceAfter: coinsAfter,
-          debtAfter,
-          description: `Outstanding balance cleared by the operator (${debtCleared} coins)`,
-          createdAt: now,
-        });
-      }
-    } else if (coinsAfter < 0) {
-      // Don't allow an adjustment to push a balance negative; debt absorbs it.
-      debtAfter += -coinsAfter;
-      coinsAfter = 0;
-    }
-    await ctx.db.patch(wallet._id, {
-      coins: coinsAfter,
-      debtCoins: debtAfter,
-      updatedAt: now,
-    });
-    await ctx.db.insert("walletTransactions", {
+    const result = await applyAdminCredit(ctx, {
       userId: user._id,
-      kind: "adjustment",
       coins,
-      debtCoins: debtAfter - wallet.debtCoins,
-      balanceAfter: coinsAfter,
-      debtAfter,
-      description:
-        args.note?.trim() ||
-        (coins > 0
-          ? `Wallet credited by the operator (${coins} coins)`
-          : `Wallet adjusted by the operator (${coins} coins)`),
-      createdAt: now,
+      ...(args.note?.trim() ? { note: args.note.trim() } : {}),
+      title: "Wallet credited",
     });
-    if (coins > 0) {
-      await notifyUser(ctx, {
-        userId: user._id,
-        type: "wallet_funded",
-        title: "Wallet credited",
-        message: `The station operator credited your wallet with ${coins} charge coins — your new balance is ${coinsAfter} coins.${debtCleared > 0 ? ` ${debtCleared} coins of outstanding balance were cleared first.` : ""}`,
-        payload: {
-          coinsAdded: coins,
-          balanceCoins: coinsAfter,
-          debtCleared,
-          byAdmin: true,
-        },
-      });
-    }
-    return { ok: true, coins: coinsAfter, debtCoins: debtAfter };
+    return { ok: true, coins: result.coins, debtCoins: result.debtCoins };
   },
 });
+
+/**
+ * Shared credit/debit path for operator money movements: positive coins clear
+ * outstanding debt first (exactly like a mobile-money top-up), negative coins
+ * reduce the balance and spill into debt rather than going below zero. Used by
+ * the admin wallet card and by transfer-proof approvals, so both keep the same
+ * ledger shape and the same automatic "wallet funded" notification.
+ */
+export async function applyAdminCredit(
+  ctx: MutationCtx,
+  args: {
+    userId: Id<"users">;
+    coins: number;
+    note?: string;
+    reference?: string;
+    title: string;
+  },
+): Promise<{ coins: number; debtCoins: number; debtCleared: number }> {
+  const wallet = await ensureWallet(ctx, args.userId);
+  const now = Date.now();
+  const coins = args.coins;
+  let coinsAfter = wallet.coins + coins;
+  let debtAfter = wallet.debtCoins;
+  let debtCleared = 0;
+  if (coins > 0) {
+    debtCleared = Math.min(debtAfter, coins);
+    coinsAfter = wallet.coins + coins - debtCleared;
+    debtAfter = Math.max(0, wallet.debtCoins - debtCleared);
+    if (debtCleared > 0) {
+      await ctx.db.insert("walletTransactions", {
+        userId: args.userId,
+        kind: "debt",
+        coins: -debtCleared,
+        debtCoins: -debtCleared,
+        balanceAfter: coinsAfter,
+        debtAfter,
+        description: `Outstanding balance cleared by the operator (${debtCleared} coins)`,
+        createdAt: now,
+      });
+    }
+  } else if (coinsAfter < 0) {
+    // Don't allow an adjustment to push a balance negative; debt absorbs it.
+    debtAfter += -coinsAfter;
+    coinsAfter = 0;
+  }
+  await ctx.db.patch(wallet._id, {
+    coins: coinsAfter,
+    debtCoins: debtAfter,
+    updatedAt: now,
+  });
+  await ctx.db.insert("walletTransactions", {
+    userId: args.userId,
+    kind: "adjustment",
+    coins,
+    debtCoins: debtAfter - wallet.debtCoins,
+    balanceAfter: coinsAfter,
+    debtAfter,
+    description:
+      args.note?.trim() ||
+      (coins > 0
+        ? `Wallet credited by the operator (${coins} coins)`
+        : `Wallet adjusted by the operator (${coins} coins)`),
+    ...(args.reference ? { reference: args.reference } : {}),
+    createdAt: now,
+  });
+  if (coins > 0) {
+    await notifyUser(ctx, {
+      userId: args.userId,
+      type: "wallet_funded",
+      title: args.title,
+      message: `Your wallet was credited with ${coins} charge coins — your new balance is ${coinsAfter} coins.${debtCleared > 0 ? ` ${debtCleared} coins of outstanding balance were cleared first.` : ""}`,
+      payload: {
+        coinsAdded: coins,
+        balanceCoins: coinsAfter,
+        debtCleared,
+        byAdmin: true,
+      },
+    });
+  }
+  return { coins: coinsAfter, debtCoins: debtAfter, debtCleared };
+}
 
 /** Admin overview of the wallet ledger for one driver. */
 export const adminWalletFor = query({

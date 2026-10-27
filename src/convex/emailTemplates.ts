@@ -50,6 +50,9 @@ const TOKEN_FALLBACKS: Record<string, string> = {
   coinsAdded: "your charge coins",
   balanceCoins: "your new wallet balance",
   debtCleared: "0",
+  amount: "the transfer amount",
+  reference: "not provided",
+  status: "under review",
   // Durations (unit is appended by the interpolation below)
   chargeMinutes: "45",
   graceMinutes: "10",
@@ -223,8 +226,8 @@ export function emailTemplate(type: string, title: string, message: string, extr
         subject: `⚡ Fully charged — move your EV within ${mins("graceMinutes", 10)}`,
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at ${p("station") || "the station"}${p("location") ? ` (${p("location")})` : ""} is <b>fully charged</b>.</p>
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your vehicle within ${mins("graceMinutes", 10)}.</b> After that the gun is reassigned to the next driver and the operator is notified.</p>
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Tap “I've moved my EV” in ECQM EV Charging once done.</p>`,
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your vehicle within ${mins("graceMinutes", 10)}.</b> After that grace period, overtime is billed to your wallet for every minute the EV still blocks the gun, and the operator is alerted.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Tap “I've moved my EV” in ECQM EV Charging once done. Past the first minute after your session ends, the app asks for a move code — the operator at the station gives it to you, and entering it stops overtime immediately.</p>`,
       }
     case "admin_escalation":
       return {
@@ -244,8 +247,8 @@ export function emailTemplate(type: string, title: string, message: string, extr
         subject: `🚨 Final reminder — please move your vehicle now`,
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at <b>${p("station") || "the station"}${p("location") ? ` (${p("location")})` : ""}</b> finished charging and has now been in the gun for <b>${mins("graceMinutes", 10)}</b> past the move window.</p>
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>This is the final reminder.</b> If the vehicle is not moved now, the station operator is alerted and the gun is reassigned to the next driver.</p>
-          <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Open ECQM EV Charging and tap “I've moved my EV” once the gun is clear.</p>`,
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>This is the final reminder.</b> The vehicle has not been marked as moved, so overtime keeps being added to your account every minute until it is.</p>
+          <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Open ECQM EV Charging and tap “I've moved my EV” once the gun is clear. Past the first minute after your session ends you'll need the move code from the station operator to confirm it.</p>`,
       };
     case "cancelled":
       return {
@@ -275,6 +278,18 @@ export function emailTemplate(type: string, title: string, message: string, extr
             ${p("debtCleared") && p("debtCleared") !== "0" ? `<tr><td style="padding:6px 0;color:#6b7280;">Outstanding balance cleared</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("debtCleared")} coins</td></tr>` : ""}
           </table>
           <p style="margin:14px 0 0;color:#6b7280;font-size:13px;">Open ECQM EV Charging to book a slot or see your wallet activity.</p>`,
+      };
+    case "payment_update":
+      return {
+        subject: `Transfer payment ${p("status") === "approved" ? "confirmed" : "update"} — ${p("amount")}`,
+        body: `
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">${message}</p>
+          <table style="width:100%;border-collapse:collapse;font-size:14px;color:#374151;">
+            <tr><td style="padding:6px 0;color:#6b7280;">Amount</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("amount") || "your transfer amount"}</td></tr>
+            <tr><td style="padding:6px 0;color:#6b7280;">Coins requested</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("coinsAdded") || "not stated"}</td></tr>
+            <tr><td style="padding:6px 0;color:#6b7280;">Reference</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("reference") || "not provided"}</td></tr>
+            <tr><td style="padding:6px 0;color:#6b7280;">Status</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("status") || "under review"}</td></tr>
+          </table>`,
       };
     default:
       return { subject: title, body: `<p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">${message}</p>` };

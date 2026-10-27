@@ -96,11 +96,13 @@ export const sweep = internalMutation({
         slotEnd = b.chargingStartedAt + sessionMs;
         await ctx.db.patch(b._id, { slotEndTime: slotEnd, updatedAt: now });
       } else if (b.chargingStartedAt !== undefined) {
-        // The session length is whatever the admin has configured: every live
-        // session's end is pinned to its actual start + the current setting.
-        // This also repairs sessions booked under an older duration (the old
-        // "45 minutes" that contradicted a 30-minute configuration).
-        const pinnedEnd = b.chargingStartedAt + sessionMs;
+        // The session length is the driver's chosen length when they picked
+        // one (capped at one hour), otherwise the admin's configured default.
+        // The end is pinned to the actual start + that length, which also
+        // repairs sessions booked under an older duration.
+        const pinnedEnd =
+          b.chargingStartedAt +
+          (b.requestedMinutes ?? settingsRow.slotDurationMinutes) * 60_000;
         if (Math.abs(slotEnd - pinnedEnd) > 60_000) {
           slotEnd = pinnedEnd;
           await ctx.db.patch(b._id, { slotEndTime: slotEnd, updatedAt: now });
@@ -177,7 +179,7 @@ export const sweep = internalMutation({
             // the session duration ("Session length") so neither renders as
             // an em-dash in the branded fully_charged template.
             completedAt: fmtTime(now),
-            chargeMinutes: settingsRow.slotDurationMinutes,
+            chargeMinutes: b.requestedMinutes ?? settingsRow.slotDurationMinutes,
             // Wallet receipt for this session.
             kwh: String(kwh),
             coinsCharged: String(coinsDue),
@@ -256,9 +258,11 @@ export const sweep = internalMutation({
       // whole minute the EV still blocks the gun costs the admin's overtime
       // rate. Coins are spent from the wallet until it is empty; after that
       // the same rate is recorded as debt, which the next top-up clears.
+      // Billing continues after an admin escalation — the EV has NOT moved
+      // just because the operator was alerted. It stops only when the driver
+      // enters the operator's move code (or an admin clears the bay).
       if (
         holdsBay &&
-        b.escalationSentAt === undefined &&
         // Never bill days of "overtime" for stale rows the sweep is about to
         // close silently — only the live overstay window is chargeable.
         now - b.graceDeadline <= ESCALATION_WINDOW_MS
@@ -324,13 +328,11 @@ export const sweep = internalMutation({
         }
       }
 
-      // Stale / already-escalated sessions: close the loop silently (release
-      // the bay, mark released + escalated) WITHOUT any emails. This is what
-      // stops days-old bookings from firing ECQM 07/10 after the fact.
-      if (
-        b.escalationSentAt !== undefined ||
-        now - b.graceDeadline > ESCALATION_WINDOW_MS
-      ) {
+      // Stale sessions (past the 12-hour window — an outage or a rolled-over
+      // day): close the loop silently (release the bay, mark released)
+      // WITHOUT any emails. An escalated but still-current EV is NOT released
+      // here: it keeps the bay and keeps billing until the move code lands.
+      if (now - b.graceDeadline > ESCALATION_WINDOW_MS) {
         await releaseStation(ctx, b, now);
         await ctx.db.patch(b._id, {
           escalationSentAt: b.escalationSentAt ?? now,
@@ -341,13 +343,19 @@ export const sweep = internalMutation({
         continue;
       }
 
-      const escalationDue = now > b.graceDeadline + GRACE_PERIOD_MINUTES * 60_000;
+      // Alert ops once, then keep billing quietly. The driver still sees the
+      // move-code prompt, and admins still see the live bay as overdue.
+      const escalationDue =
+        b.escalationSentAt === undefined &&
+        now > b.graceDeadline + GRACE_PERIOD_MINUTES * 60_000;
       const reminderDue =
         now > b.graceDeadline && b.moveReminderSentAt === undefined;
 
       if (escalationDue) {
-        // Stage 2 — another 10 minutes past grace with no move: hand the bay
-        // back, advance the queue and alert ops.
+        // Stage 2 — another 10 minutes past grace with no move: alert ops.
+        // The EV stays in the gun, the bay stays held and overtime keeps
+        // accruing until the driver enters the operator's move code (or an
+        // admin clears the bay manually). Nothing is auto-released here.
         const user = await ctx.db.get(b.userId);
         const admins = await ctx.db
           .query("users")
@@ -355,21 +363,12 @@ export const sweep = internalMutation({
           .collect()
           .then((rows) => rows.filter((u) => u.role === "admin"));
 
-        // Keep stationId on the booking so the escalation email can still
-        // name the bay; releaseStation stamps releasedAt, which hides the
-        // driver's "I've moved my EV" button and unlocks their slot grid.
-        if (holdsBay) {
-          await releaseStation(ctx, b, now);
-        } else {
-          await ctx.db.patch(b._id, { releasedAt: now });
-        }
         await ctx.db.patch(b._id, {
           escalationSentAt: now,
           moveReminderSentAt: b.moveReminderSentAt ?? now,
           updatedAt: now,
         });
         actions.push(`escalation:${b._id}`);
-        await promoteNextInQueue(ctx, b.bookingDate, now);
 
         for (const admin of admins) {
           await notifyUser(ctx, {
@@ -377,7 +376,7 @@ export const sweep = internalMutation({
             bookingId: b._id,
             type: "admin_escalation",
             title: "Overstay escalation",
-            message: `${user?.name ?? user?.email ?? "A driver"} has not moved their EV from ${gunText(station)} more than ${GRACE_PERIOD_MINUTES * 2} minutes after full charge.`,
+            message: `${user?.name ?? user?.email ?? "A driver"} has not moved their EV from ${gunText(station)} more than ${GRACE_PERIOD_MINUTES * 2} minutes after full charge. Overtime is still billing — issue a move code once the vehicle moves.`,
             payload: {
               station: gunText(station),
               location: locationText(station),
@@ -406,7 +405,7 @@ export const sweep = internalMutation({
           bookingId: b._id,
           type: "driver_escalation",
           title: "Final reminder — move your vehicle now",
-          message: `Your EV finished charging ${GRACE_PERIOD_MINUTES} minutes ago and is still in ${gunText(station)}. Please move it now — if it's not moved within another ${GRACE_PERIOD_MINUTES} minutes, the operator is alerted and the bay is reassigned.`,
+          message: `Your EV finished charging ${GRACE_PERIOD_MINUTES} minutes ago and is still in ${gunText(station)}. Overtime is charging to your wallet. Move the EV now — once the session is past its first minute, tap "I've moved my EV" and enter the move code the operator gives you at the station to stop overtime.`,
           payload: {
             station: gunText(station),
             location: locationText(station),

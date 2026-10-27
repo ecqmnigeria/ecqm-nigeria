@@ -64,18 +64,6 @@ export async function getSettingsRow(
     .first();
 }
 
-/**
- * Migration: settings rows created before the 45-minute lifecycle change
- * still hold slotDurationMinutes/maxBookingDurationMinutes = 60. The admin UI
- * caps both at 45, so those stale rows are unreachable there — treat them as
- * uninitialized and snap them to the current defaults in place.
- */
-function staleLegacyDuration(row: BusinessSettingsDoc): boolean {
-  return (
-    row.slotDurationMinutes === 60 && row.maxBookingDurationMinutes === 60
-  );
-}
-
 /** Settings for reads — falls back to defaults without writing. */
 export async function getSettingsOrDefault(
   ctx: QueryCtx | MutationCtx,
@@ -107,10 +95,6 @@ export async function ensureSettings(
     return (await ctx.db.get(id))!;
   }
   const patch: Record<string, unknown> = {};
-  if (staleLegacyDuration(row)) {
-    patch.slotDurationMinutes = DEFAULT_SETTINGS.slotDurationMinutes;
-    patch.maxBookingDurationMinutes = DEFAULT_SETTINGS.maxBookingDurationMinutes;
-  }
   // Older rows have no pricing columns — fill them in once so the wallet has
   // real numbers to charge against.
   if (row.currency === undefined) patch.currency = DEFAULT_SETTINGS.currency;

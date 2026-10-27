@@ -3,6 +3,16 @@ export const CHARGE_SESSION_MINUTES = 45;
 /** Grace period after "fully charged" before escalation. */
 export const GRACE_PERIOD_MINUTES = 10;
 
+/** Hard ceiling on a driver-chosen session length ("max 1 hour"). */
+export const MAX_DRIVER_SESSION_MINUTES = 60;
+
+/**
+ * After a session's end time, this short window still lets the driver mark the
+ * EV as moved themselves. Past it, the gun is in overtime and only a move code
+ * issued by the operator at the station can clear it.
+ */
+export const MOVE_CODE_AFTER_MINUTES = 1;
+
 /** How long a trashed (deleted) user stays restorable before auto-purge. */
 export const USER_TRASH_RETENTION_DAYS = 30;
 

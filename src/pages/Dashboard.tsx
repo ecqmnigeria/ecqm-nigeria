@@ -18,6 +18,7 @@ const VALID_TABS = new Set([
   "live",
   "analytics",
   "users",
+  "payments",
   "settings",
 ]);
 
@@ -32,7 +33,13 @@ function initialTabFromUrl(): string {
 }
 
 const USER_TABS = new Set(["charge", "bookings", "wallet", "profile"]);
-const ADMIN_TABS = new Set(["live", "analytics", "users", "settings"]);
+const ADMIN_TABS = new Set([
+  "live",
+  "analytics",
+  "users",
+  "payments",
+  "settings",
+]);
 
 /**
  * Resolve a requested tab to one the current dashboard actually renders.

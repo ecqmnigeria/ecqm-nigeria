@@ -39,6 +39,11 @@ export const dayBookings = query({
             stationName: station ? gunLabel(station) : null,
             stationLocation: station?.location ?? null,
             bookingDate: b.bookingDate,
+            requestedMinutes: b.requestedMinutes ?? null,
+            overtimeMinutes: b.overtimeMinutes ?? null,
+            overtimeCoins: b.overtimeCoins ?? null,
+            moveCode: b.moveCode ?? null,
+            moveCodeRequestedAt: b.moveCodeRequestedAt ?? null,
           };
         }),
     );
@@ -147,6 +152,10 @@ export const overview = query({
                 chargingStartedAt: booking.chargingStartedAt ?? null,
                 graceDeadline: booking.graceDeadline ?? null,
                 overdue,
+                overtimeMinutes: booking.overtimeMinutes ?? null,
+                overtimeCoins: booking.overtimeCoins ?? null,
+                moveCode: booking.moveCode ?? null,
+                moveCodeRequestedAt: booking.moveCodeRequestedAt ?? null,
               }
             : null,
         };
@@ -263,9 +272,10 @@ export const adminMarkCharged = mutation({
       completedAt: now,
       notifiedFullyCharged: true,
       graceDeadline: now + GRACE_PERIOD_MINUTES * 60_000,
-      // Bay handed back immediately (admin confirmed the EV is gone/charging
-      // done) — closes the driver's move-EV card.
-      releasedAt: now,
+      // The EV is still physically in the gun — only "mark fully charged",
+      // never "moved". The bay stays occupied and overtime keeps accruing
+      // until the driver confirms the move (move code once past the first
+      // minute) or an admin explicitly marks the EV moved.
       updatedAt: now,
       ...(settled
         ? {
@@ -274,10 +284,6 @@ export const adminMarkCharged = mutation({
             settledAt: now,
           }
         : {}),
-    });
-    await ctx.db.patch(station._id, {
-      status: "available",
-      currentBookingId: undefined,
     });
     await notifyUser(ctx, {
       userId: booking.userId,
@@ -291,7 +297,6 @@ export const adminMarkCharged = mutation({
         graceMinutes: GRACE_PERIOD_MINUTES,
       },
     });
-    await promoteNextInQueue(ctx, booking.bookingDate, now);
     return { ok: true, graceDeadline: now + GRACE_PERIOD_MINUTES * 60_000 };
   },
 });
@@ -312,9 +317,55 @@ export const adminClearBay = mutation({
     if (booking.releasedAt !== undefined) return { ok: true, already: true };
     const now = Date.now();
     await releaseStation(ctx, booking, now);
-    await ctx.db.patch(booking._id, { updatedAt: now });
+    await ctx.db.patch(booking._id, {
+      moveCode: undefined,
+      moveCodeRequestedAt: undefined,
+      updatedAt: now,
+    });
     await promoteNextInQueue(ctx, booking.bookingDate, now);
     return { ok: true };
+  },
+});
+
+/**
+ * Admin: issue the move code for an overstaying EV. The code is generated
+ * here, shown to the operator, and entered by the driver after they physically
+ * visit the station. It is the only way a driver can stop overtime once their
+ * session is past its first minute.
+ */
+export const adminIssueMoveCode = mutation({
+  args: { bookingId: v.id("bookings") },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
+    const booking = await ctx.db.get(args.bookingId);
+    if (!booking) throw new Error("Booking not found.");
+    if (booking.status !== "completed" || booking.releasedAt !== undefined) {
+      throw new Error("Only an overstaying, not-yet-moved EV needs a move code.");
+    }
+    const now = Date.now();
+    const code = String(Math.floor(100_000 + Math.random() * 900_000));
+    await ctx.db.patch(booking._id, {
+      moveCode: code,
+      moveCodeGeneratedAt: now,
+      moveCodeRequestedAt: booking.moveCodeRequestedAt ?? now,
+      updatedAt: now,
+    });
+    const station = booking.stationId
+      ? await ctx.db.get(booking.stationId)
+      : null;
+    await notifyUser(ctx, {
+      userId: booking.userId,
+      bookingId: booking._id,
+      type: "driver_escalation",
+      title: "Your move code is ready",
+      message: `Your move code for ${station ? gunLabel(station) : "your charging gun"} is ready. Collect it from the station operator at the desk, then enter it in ECQM to confirm your EV is moved and stop overtime.`,
+      payload: {
+        station: station ? gunLabel(station) : "the charging gun",
+        location: station?.location ?? "the station premises",
+        graceMinutes: GRACE_PERIOD_MINUTES,
+      },
+    });
+    return { ok: true, code };
   },
 });
 

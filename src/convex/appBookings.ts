@@ -6,6 +6,8 @@ import {
   estimateSessionCoins,
   fmtTime,
   gunLabel,
+  MAX_DRIVER_SESSION_MINUTES,
+  MOVE_CODE_AFTER_MINUTES,
   pricingFrom,
   todayKey,
 } from "./util";
@@ -82,6 +84,16 @@ export const myToday = query({
       coinsCharged: b.coinsCharged ?? null,
       overtimeMinutes: b.overtimeMinutes ?? null,
       overtimeCoins: b.overtimeCoins ?? null,
+      // Custom session length (null = the admin's default) and the move-code
+      // state, so the session card knows when a code is required and whether
+      // the operator has already been asked for one.
+      requestedMinutes: b.requestedMinutes ?? null,
+      moveCodeRequiredAt:
+        b.status === "completed" && b.slotEndTime !== undefined
+          ? b.slotEndTime + MOVE_CODE_AFTER_MINUTES * 60_000
+          : null,
+      moveCodeRequestedAt: b.moveCodeRequestedAt ?? null,
+      moveCodeIssued: b.moveCode !== undefined,
     };
   },
 });
@@ -386,10 +398,13 @@ export const cancelMine = mutation({
   },
 });
 
-/** The driver confirms "I've started charging" on their turn. */
+/**
+ * The driver confirms "I've started charging" on their turn, optionally
+ * choosing a shorter/longer session than the admin default (up to one hour).
+ */
 export const startCharging = mutation({
-  args: {},
-  handler: async (ctx) => {
+  args: { minutes: v.optional(v.number()) },
+  handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
     const today = todayKey();
     const booking = (
@@ -420,20 +435,34 @@ export const startCharging = mutation({
     // can start charging on an empty (or debt-only) wallet.
     const settings = await ensureSettings(ctx);
     const pricing = pricingFrom(settings);
-    const neededCoins = estimateSessionCoins(pricing, settings.slotDurationMinutes);
+    // Session length: the driver's choice when given, otherwise the admin's
+    // configured default — never more than one hour.
+    const sessionMinutes =
+      args.minutes === undefined
+        ? settings.slotDurationMinutes
+        : Math.round(args.minutes);
+    if (
+      !Number.isFinite(sessionMinutes) ||
+      sessionMinutes < 5 ||
+      sessionMinutes > MAX_DRIVER_SESSION_MINUTES
+    ) {
+      throw new Error(
+        `Choose a charge time between 5 minutes and ${MAX_DRIVER_SESSION_MINUTES} minutes.`,
+      );
+    }
+    const neededCoins = estimateSessionCoins(pricing, sessionMinutes);
     const wallet = await getWallet(ctx, userId);
     const balance = wallet?.coins ?? 0;
     if (balance < neededCoins) {
       throw new Error(
-        `Top up your wallet first — a ${settings.slotDurationMinutes}-minute session needs ${neededCoins} charge coins and you have ${balance}. Buy coins in the wallet card, then tap "I've started charging" again.`,
+        `Top up your wallet first — a ${sessionMinutes}-minute session needs ${neededCoins} charge coins and you have ${balance}. Buy coins in the wallet tab, then tap "I've started charging" again.`,
       );
     }
 
     const now = Date.now();
-    // The session length is ALWAYS the admin's configured minutes, counted
-    // from the moment charging actually starts. Starting early never adds
-    // time, and starting late never shortens the driver's charge.
-    const slotEndTime = now + settings.slotDurationMinutes * 60_000;
+    // The clock starts when charging actually starts; the chosen length is
+    // counted from that moment.
+    const slotEndTime = now + sessionMinutes * 60_000;
     await ctx.db.patch(booking._id, {
       status: "charging",
       chargingStartedAt: now,
@@ -441,6 +470,7 @@ export const startCharging = mutation({
       // notification and settlement uses the same clock.
       slotStartTime: now,
       slotEndTime,
+      requestedMinutes: sessionMinutes,
       readyNotifiedAt: undefined,
       updatedAt: now,
     });
@@ -462,7 +492,7 @@ export const startCharging = mutation({
         station: station ? gunLabel(station) : "",
         location: station?.location ?? "",
         endTime: fmtTime(slotEndTime),
-        chargeMinutes: String(settings.slotDurationMinutes),
+        chargeMinutes: String(sessionMinutes),
         coinsCharged: String(neededCoins),
       },
     });
@@ -471,8 +501,12 @@ export const startCharging = mutation({
   },
 });
 
-/** The driver confirms the EV is off the gun after "fully charged". */
-export const confirmMoved = mutation({
+/**
+ * Driver asks the operator for a move code. Overtime is running by then, so
+ * the only way to stop it is a code the admin reads out at the station — the
+ * request shows up in the admin dashboard immediately.
+ */
+export const requestMoveCode = mutation({
   args: {},
   handler: async (ctx) => {
     const userId = await requireUserId(ctx);
@@ -495,20 +529,102 @@ export const confirmMoved = mutation({
     }
 
     const now = Date.now();
+    const endAt = booking.slotEndTime ?? booking.completedAt ?? now;
+    const codeRequiredAt = endAt + MOVE_CODE_AFTER_MINUTES * 60_000;
+    if (now <= codeRequiredAt) {
+      return { required: false as const, requestedAt: null };
+    }
+    if (booking.moveCodeRequestedAt !== undefined) {
+      return {
+        required: true as const,
+        requestedAt: booking.moveCodeRequestedAt,
+        issued: booking.moveCode !== undefined,
+      };
+    }
+
     await ctx.db.patch(booking._id, {
-      releasedAt: now,
+      moveCodeRequestedAt: now,
       updatedAt: now,
     });
-    if (booking.stationId) {
-      const station = await ctx.db.get(booking.stationId);
-      if (station && station.currentBookingId === booking._id) {
-        // The EV is physically gone — hand the bay back and promote.
-        await ctx.db.patch(station._id, {
-          status: "available",
-          currentBookingId: undefined,
-        });
+    const station = booking.stationId ? await ctx.db.get(booking.stationId) : null;
+    const user = await ctx.db.get(userId);
+    const admins = (await ctx.db.query("users").collect()).filter(
+      (u) => u.role === "admin" && u.deletedAt === undefined,
+    );
+    for (const admin of admins) {
+      await notifyUser(ctx, {
+        userId: admin._id,
+        bookingId: booking._id,
+        type: "admin_escalation",
+        title: "Move code requested",
+        message: `${user?.name ?? user?.email ?? "A driver"} is waiting at ${station ? gunLabel(station) : "the station"} for a move code. Generate one in Station control once the EV is physically moving.`,
+        payload: {
+          station: station ? gunLabel(station) : "the charging gun",
+          location: station?.location ?? "the station premises",
+          userName: user?.name ?? user?.email ?? "the driver",
+          userEmail: user?.email ?? "not on file",
+          phone: user?.phone ?? "not provided",
+          vehicleReg: user?.vehicleReg ?? "not provided",
+        },
+      });
+    }
+    return { required: true as const, requestedAt: now, issued: false };
+  },
+});
+
+/**
+ * The driver confirms the EV is off the gun after "fully charged". Within the
+ * first minute of the session ending they can do it themselves; after that the
+ * session is in overtime and only a code issued by the operator will clear it.
+ */
+export const confirmMoved = mutation({
+  args: { code: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    const today = todayKey();
+    const booking = (
+      await ctx.db
+        .query("bookings")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .collect()
+    )
+      .filter(
+        (b) =>
+          b.bookingDate === today &&
+          b.status === "completed" &&
+          b.releasedAt === undefined,
+      )
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
+    if (!booking) {
+      throw new Error("Nothing to confirm — your session is fully settled.");
+    }
+
+    const now = Date.now();
+    const endAt = booking.slotEndTime ?? booking.completedAt ?? now;
+    const codeRequiredAt = endAt + MOVE_CODE_AFTER_MINUTES * 60_000;
+    if (now > codeRequiredAt) {
+      if (booking.moveCode === undefined) {
+        throw new Error(
+          "Overtime is running. Ask the station operator for your move code, then enter it here to stop the charge.",
+        );
+      }
+      const entered = (args.code ?? "").replace(/\D/g, "");
+      if (entered !== booking.moveCode) {
+        throw new Error(
+          "That move code doesn't match. Get the current code from the station operator and try again.",
+        );
       }
     }
+
+    await ctx.db.patch(booking._id, {
+      releasedAt: now,
+      moveCode: undefined,
+      moveCodeRequestedAt: undefined,
+      updatedAt: now,
+    });
+    // Hand the bay back through the shared release path so the gun's own
+    // waitlist is promoted first, then the global queue.
+    await releaseStation(ctx, booking, now);
     await promoteNextInQueue(ctx, booking.bookingDate, now);
 
     return { ok: true };

@@ -6,15 +6,19 @@ import {
   BarChart3,
   BellRing,
   CalendarClock,
+  Check,
   Cog,
   Forward,
+  KeyRound,
   Mail,
   Play,
+  ReceiptText,
   Search,
   Trash2,
   Undo2,
   Users,
   Wallet,
+  X,
   Zap,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -81,6 +85,10 @@ type StationView = {
     chargingStartedAt: number | null;
     graceDeadline: number | null;
     overdue: boolean;
+    overtimeMinutes: number | null;
+    overtimeCoins: number | null;
+    moveCode: string | null;
+    moveCodeRequestedAt: number | null;
   } | null;
 };
 
@@ -98,6 +106,11 @@ type DayBooking = {
   graceDeadline?: number | null;
   releasedAt?: number | null;
   overdue?: boolean;
+  requestedMinutes?: number | null;
+  overtimeMinutes?: number | null;
+  overtimeCoins?: number | null;
+  moveCode?: string | null;
+  moveCodeRequestedAt?: number | null;
 };
 
 type Analytics = {
@@ -202,6 +215,9 @@ export function AdminDashboard({
           <TabsTrigger value="analytics" className="gap-1.5">
             <BarChart3 className="size-4" /> Analytics
           </TabsTrigger>
+          <TabsTrigger value="payments" className="gap-1.5">
+            <ReceiptText className="size-4" /> Payments
+          </TabsTrigger>
           <TabsTrigger value="users" className="gap-1.5">
             <Users className="size-4" /> Users
           </TabsTrigger>
@@ -218,6 +234,9 @@ export function AdminDashboard({
         </TabsContent>
         <TabsContent value="users" className="mt-4">
           <UsersPanel />
+        </TabsContent>
+        <TabsContent value="payments" className="mt-4">
+          <PaymentsPanel />
         </TabsContent>
 
         <TabsContent value="settings" className="mt-4">
@@ -268,12 +287,22 @@ function LiveOps({
   const prioritize = useMutation(api.adminBookings.adminPrioritize);
   const adminCancel = useMutation(api.adminBookings.adminCancel);
   const clearBay = useMutation(api.adminBookings.adminClearBay);
+  const issueMoveCode = useMutation(api.adminBookings.adminIssueMoveCode);
 
   const run = (fn: () => Promise<unknown>, okMsg: string) =>
     fn()
       .then(() => toast.success(okMsg))
       .catch((e: unknown) =>
         toast.error(e instanceof Error ? e.message : "Action failed."),
+      );
+
+  const issueCode = (bookingId: string) =>
+    issueMoveCode({ bookingId: bookingId as Id<"bookings"> })
+      .then((r) =>
+        toast.success(`Move code ${r.code} — read it to the driver at the desk.`),
+      )
+      .catch((e: unknown) =>
+        toast.error(e instanceof Error ? e.message : "Couldn't generate a code."),
       );
 
   return (
@@ -444,6 +473,50 @@ function LiveOps({
                           {fmtCountdown(s.booking.graceDeadline, now)})
                         </p>
                       )}
+                      {s.booking.status === "completed" &&
+                        (s.booking.moveCode ||
+                          s.booking.moveCodeRequestedAt ||
+                          s.booking.overdue) && (
+                        <div className="mt-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-2.5 py-2">
+                          {s.booking.moveCode ? (
+                            <>
+                              <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                                Move code
+                              </p>
+                              <p className="font-mono text-lg font-bold tracking-[0.3em] text-amber-400">
+                                {s.booking.moveCode}
+                              </p>
+                              <p className="text-[11px] text-muted-foreground">
+                                Read this to the driver at the desk. Overtime stops the
+                                moment they enter it.
+                              </p>
+                            </>
+                          ) : (
+                            <>
+                              <p className="text-[11px] text-muted-foreground">
+                                {s.booking.moveCodeRequestedAt
+                                  ? "Driver is requesting a move code."
+                                  : "Overtime is billing until the EV is cleared."}
+                              </p>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="mt-1.5 h-7 gap-1.5 px-2 text-xs"
+                                onClick={() => issueCode(s.booking!._id)}
+                              >
+                                <KeyRound className="size-3" />
+                                Generate move code
+                              </Button>
+                            </>
+                          )}
+                          {(s.booking.overtimeMinutes ?? 0) > 0 && (
+                            <p className="mt-1 text-[11px] text-destructive">
+                              Overtime {s.booking.overtimeMinutes} min ·{" "}
+                              {s.booking.overtimeCoins ?? 0} coins
+                            </p>
+                          )}
+                        </div>
+                      )}
                       {s.booking.status === "charging" && (
                         <Button
                           size="sm"
@@ -451,7 +524,7 @@ function LiveOps({
                           onClick={() =>
                             run(
                               () => markCharged({ stationId: s._id as Id<"chargingStations"> }),
-                              `${s.name} released — next driver notified.`,
+                              `${s.name} marked fully charged — the driver's move window has started.`,
                             )
                           }
                         >
@@ -622,6 +695,24 @@ function LiveOps({
                             >
                               Awaiting move
                             </Badge>
+                            {b.moveCode ? (
+                              <Badge
+                                variant="outline"
+                                className="border-amber-500/50 font-mono tracking-widest text-amber-400"
+                              >
+                                Code {b.moveCode}
+                              </Badge>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 gap-1 px-2 text-xs"
+                                onClick={() => issueCode(b._id)}
+                              >
+                                <KeyRound className="size-3" />
+                                Issue code
+                              </Button>
+                            )}
                             <Button
                               size="sm"
                               variant="outline"
@@ -795,6 +886,242 @@ function AnalyticsPanel() {
           </Card>
         </>
       )}
+    </div>
+  );
+}
+
+/** Transfer payments: driver claims + receipt, decided by the operator. */
+function PaymentsPanel() {
+  const [date, setDate] = useState(dateKeyOffset(0));
+  const [status, setStatus] = useState<
+    "pending" | "approved" | "rejected" | "all"
+  >("pending");
+  const [note, setNote] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const data = useQuery(api.payments.adminPaymentProofs, { date, status });
+  const review = useMutation(api.payments.adminReviewTransferProof);
+
+  const fmtAmount = (amount: number, currency: string) => {
+    try {
+      return new Intl.NumberFormat("en-NG", {
+        style: "currency",
+        currency,
+        maximumFractionDigits: 0,
+      }).format(amount);
+    } catch {
+      return `${currency} ${amount.toLocaleString()}`;
+    }
+  };
+
+  const decide = async (proofId: string, approve: boolean) => {
+    setBusyId(proofId);
+    try {
+      const r = await review({
+        proofId: proofId as Id<"paymentProofs">,
+        approve,
+        ...(note.trim() ? { note: note.trim() } : {}),
+      });
+      toast.success(
+        approve
+          ? `Transfer approved — ${r.coins ?? ""} coins credited${r.debtCoins ? `, ${r.debtCoins} still owed` : ""}.`
+          : "Transfer rejected — the driver has been notified.",
+      );
+      setNote("");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't review that payment.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <Card className="max-w-4xl">
+      <CardHeader className="pb-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <ReceiptText className="size-4 text-primary" /> Transfer payments
+            </CardTitle>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Every driver who transferred money and uploaded a receipt. Approving
+              credits their wallet immediately (outstanding balance first) and notifies
+              them; rejecting tells them why.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value || dateKeyOffset(0))}
+              className="h-9 w-44"
+              aria-label="Payment date"
+            />
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ["pending", "Needs review"],
+              ["approved", "Approved"],
+              ["rejected", "Rejected"],
+              ["all", "All"],
+            ] as const
+          ).map(([value, label]) => (
+            <Button
+              key={value}
+              size="sm"
+              variant={status === value ? "default" : "outline"}
+              onClick={() => setStatus(value)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+
+        {data === undefined ? (
+          <Skeleton className="h-24 w-full" />
+        ) : (
+          <>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <MiniStat label="Waiting for review" value={String(data.pendingCount)} />
+              <MiniStat label="Approved today" value={String(data.approvedCount)} />
+              <MiniStat
+                label="Approved value"
+                value={fmtAmount(data.approvedAmount, data.currency)}
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-medium" htmlFor="payment-review-note">
+                Note on the next decision (optional)
+              </label>
+              <Input
+                id="payment-review-note"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="e.g. Receipt matches our account statement"
+                className="mt-1 h-9"
+              />
+            </div>
+
+            {data.items.length === 0 ? (
+              <p className="rounded-md border border-dashed border-border/60 px-3 py-4 text-sm text-muted-foreground">
+                No transfer payments for {fmtDateKey(date)} under this filter.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {data.items.map((p) => (
+                  <li
+                    key={p._id}
+                    className="rounded-lg border border-border/60 bg-background/40 p-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-medium">
+                          {p.userName}{" "}
+                          {p.vehicleReg ? (
+                            <span className="text-xs text-muted-foreground">
+                              · {p.vehicleReg}
+                            </span>
+                          ) : null}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {p.userEmail ?? "no email"}
+                          {p.userPhone ? ` · ${p.userPhone}` : ""}
+                        </p>
+                        <p className="mt-1 text-sm">
+                          {fmtAmount(p.amount, p.currency)} →{" "}
+                          <span className="font-semibold">{p.coins} coins</span>
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Ref {p.reference} · submitted{" "}
+                          {new Date(p.createdAt).toLocaleString("en-NG", {
+                            day: "numeric",
+                            month: "short",
+                            hour: "numeric",
+                            minute: "2-digit",
+                          })}
+                        </p>
+                        {p.note && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Driver note: {p.note}
+                          </p>
+                        )}
+                        {p.reviewNote && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Review note: {p.reviewNote}
+                          </p>
+                        )}
+                      </div>
+                      <Badge
+                        variant="outline"
+                        className={
+                          p.status === "approved"
+                            ? "border-emerald-500/40 text-emerald-400"
+                            : p.status === "rejected"
+                              ? "border-destructive/40 text-destructive"
+                              : "border-amber-500/40 text-amber-400"
+                        }
+                      >
+                        {p.status === "pending" ? "needs review" : p.status}
+                      </Badge>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      {p.proofUrl ? (
+                        <Button size="sm" variant="outline" asChild>
+                          <a href={p.proofUrl} target="_blank" rel="noreferrer">
+                            <ReceiptText className="mr-1 size-3.5" />
+                            View receipt
+                          </a>
+                        </Button>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">
+                          No receipt attached
+                        </span>
+                      )}
+                      {p.status === "pending" && (
+                        <>
+                          <Button
+                            size="sm"
+                            className="gap-1"
+                            onClick={() => decide(p._id, true)}
+                            disabled={busyId === p._id}
+                          >
+                            <Check className="size-3.5" />
+                            Approve &amp; credit
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="gap-1 text-destructive hover:text-destructive"
+                            onClick={() => decide(p._id, false)}
+                            disabled={busyId === p._id}
+                          >
+                            <X className="size-3.5" />
+                            Reject
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Small labelled figure used in the payments summary strip. */
+function MiniStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-border/60 bg-background/40 p-3">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="mt-1 text-lg font-bold">{value}</p>
     </div>
   );
 }

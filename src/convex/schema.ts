@@ -56,6 +56,7 @@ export const NOTIFICATION_TYPES = [
   "welcome",
   "turn_soon",
   "wallet_funded",
+  "payment_update",
 ] as const;
 
 export const notificationTypeValidator = v.union(
@@ -175,6 +176,18 @@ const schema = defineSchema(
       overtimeChargedThrough: v.optional(v.number()), // epoch ms already billed
       debtNotifiedAt: v.optional(v.number()), // "wallet empty, now on debt" sent
       settledAt: v.optional(v.number()),
+
+      // Custom session length chosen by the driver at plug-in time (capped at
+      // MAX_DRIVER_SESSION_MINUTES). Absent = the admin's default session.
+      requestedMinutes: v.optional(v.number()),
+
+      // Move-code gate. Once a session has ended and the EV is still in the
+      // gun past the one-minute window, the driver can only clear it with a
+      // code the operator generates at the station. Overtime keeps billing
+      // until that code is entered (or an admin clears the bay).
+      moveCode: v.optional(v.string()),
+      moveCodeRequestedAt: v.optional(v.number()),
+      moveCodeGeneratedAt: v.optional(v.number()),
     })
       .index("by_date", ["bookingDate"])
       .index("by_user", ["userId"])
@@ -239,6 +252,36 @@ const schema = defineSchema(
     })
       .index("by_user_created", ["userId", "createdAt"])
       .index("by_reference", ["reference"]),
+
+    /**
+     * A bank-transfer payment the driver claims to have made, with the
+     * receipt/proof screenshot attached. Nothing is credited until an admin
+     * reviews it; the receipt file lives in Convex storage.
+     */
+    paymentProofs: defineTable({
+      userId: v.id("users"),
+      coins: v.number(), // charge coins requested
+      amount: v.number(), // amount transferred, in `currency`
+      currency: v.string(),
+      reference: v.string(), // bank/app transaction reference
+      note: v.optional(v.string()),
+      storageId: v.optional(v.id("_storage")), // uploaded receipt
+      fileName: v.optional(v.string()),
+      contentType: v.optional(v.string()),
+      status: v.union(
+        v.literal("pending"),
+        v.literal("approved"),
+        v.literal("rejected"),
+      ),
+      reviewedAt: v.optional(v.number()),
+      reviewedBy: v.optional(v.id("users")),
+      reviewNote: v.optional(v.string()),
+      creditedCoins: v.optional(v.number()),
+      createdAt: v.number(),
+    })
+      .index("by_user_created", ["userId", "createdAt"])
+      .index("by_status_created", ["status", "createdAt"])
+      .index("by_created", ["createdAt"]),
 
     /** A mobile-money collection attempt (MTN MoMo Request-to-Pay). */
     paymentIntents: defineTable({

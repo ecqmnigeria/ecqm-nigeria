@@ -1,7 +1,17 @@
 import { v } from "convex/values";
-import { action, internalAction, internalQuery } from "./_generated/server";
+import {
+  action,
+  internalAction,
+  internalQuery,
+  mutation,
+  query,
+} from "./_generated/server";
 import { internal } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { ensureSettings, requireAdminId, requireUserId } from "./helpers";
+import { applyAdminCredit } from "./wallet";
+import { notifyUser } from "./bookingCore";
+import { dateKeyFromTs, pricingFrom, todayKey } from "./util";
 
 /**
  * MTN MoMo (Collections API) top-ups.
@@ -115,6 +125,249 @@ export const loadIntent = internalQuery({
   },
 });
 
+/* ---------------- Bank transfer + proof of payment ---------------- */
+
+/**
+ * Where drivers send a manual transfer while the MoMo collection API is being
+ * onboarded. Single source of truth so the wallet screen and the emails can
+ * never disagree about the account.
+ */
+export const TRANSFER_ACCOUNT = {
+  accountName: "ECQM",
+  accountNumber: "7062028415",
+  bank: "MOMO PSB",
+} as const;
+
+/** Signed upload URL for a payment receipt (image or PDF). */
+export const proofUploadUrl = mutation({
+  args: {},
+  handler: async (ctx) => {
+    await requireUserId(ctx);
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+/**
+ * The driver says "I transferred money to the ECQM MoMo account" and attaches
+ * the receipt. Nothing is credited here — the request lands in the admin's
+ * payments queue for review.
+ */
+export const submitTransferProof = mutation({
+  args: {
+    coins: v.number(),
+    reference: v.string(),
+    storageId: v.id("_storage"),
+    fileName: v.optional(v.string()),
+    contentType: v.optional(v.string()),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    const coins = Math.round(args.coins);
+    if (!Number.isFinite(coins) || coins < 1 || coins > 100_000) {
+      throw new Error("Choose between 1 and 100,000 charge coins.");
+    }
+    const reference = args.reference.trim();
+    if (reference.length < 4) {
+      throw new Error(
+        "Enter the transaction reference from your bank or MoMo receipt (at least 4 characters).",
+      );
+    }
+    const settings = await ensureSettings(ctx);
+    const pricing = pricingFrom(settings);
+    const now = Date.now();
+    const proofId = await ctx.db.insert("paymentProofs", {
+      userId,
+      coins,
+      amount: coins * pricing.coinPrice,
+      currency: pricing.currency,
+      reference,
+      ...(args.note?.trim() ? { note: args.note.trim() } : {}),
+      storageId: args.storageId,
+      ...(args.fileName ? { fileName: args.fileName } : {}),
+      ...(args.contentType ? { contentType: args.contentType } : {}),
+      status: "pending",
+      createdAt: now,
+    });
+
+    const user = await ctx.db.get(userId);
+    const admins = (await ctx.db.query("users").collect()).filter(
+      (u) => u.role === "admin" && u.deletedAt === undefined,
+    );
+    for (const admin of admins) {
+      await notifyUser(ctx, {
+        userId: admin._id,
+        type: "payment_update",
+        title: "Transfer payment to review",
+        message: `${user?.name ?? user?.email ?? "A driver"} transferred ${pricing.currency} ${(coins * pricing.coinPrice).toLocaleString("en-NG")} and requested ${coins} charge coins (ref ${reference}). Open the Payments tab to approve or reject it.`,
+        payload: {
+          userName: user?.name ?? user?.email ?? "the driver",
+          coinsAdded: String(coins),
+          amount: String(coins * pricing.coinPrice),
+          reference,
+          status: "pending",
+        },
+      });
+    }
+    return { ok: true, proofId };
+  },
+});
+
+/** The driver's own transfer requests, newest first. */
+export const myTransferProofs = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await requireUserId(ctx);
+    const rows = await ctx.db
+      .query("paymentProofs")
+      .withIndex("by_user_created", (q) => q.eq("userId", userId))
+      .order("desc")
+      .take(10);
+    return rows.map((p) => ({
+      _id: p._id,
+      coins: p.coins,
+      amount: p.amount,
+      currency: p.currency,
+      reference: p.reference,
+      status: p.status,
+      reviewNote: p.reviewNote ?? null,
+      createdAt: p.createdAt,
+      reviewedAt: p.reviewedAt ?? null,
+    }));
+  },
+});
+
+/**
+ * Admin payments queue: every transfer a driver submitted, with the receipt
+ * link, filtered by day (default: today) and/or status.
+ */
+export const adminPaymentProofs = query({
+  args: {
+    date: v.optional(v.string()),
+    status: v.optional(
+      v.union(
+        v.literal("pending"),
+        v.literal("approved"),
+        v.literal("rejected"),
+        v.literal("all"),
+      ),
+    ),
+  },
+  handler: async (ctx, args) => {
+    await requireAdminId(ctx);
+    const dateKey = args.date ?? todayKey();
+    const status = args.status ?? "all";
+    const rows = await ctx.db
+      .query("paymentProofs")
+      .withIndex("by_created")
+      .order("desc")
+      .collect();
+    const dayRows = rows.filter(
+      (p) => dateKeyFromTs(p.createdAt) === dateKey,
+    );
+    const filtered =
+      status === "all" ? dayRows : dayRows.filter((p) => p.status === status);
+    const items = await Promise.all(
+      filtered.map(async (p) => {
+        const user = await ctx.db.get(p.userId);
+        return {
+          _id: p._id,
+          userName: user?.name ?? user?.email ?? "Driver",
+          userEmail: user?.email ?? null,
+          userPhone: user?.phone ?? null,
+          vehicleReg: user?.vehicleReg ?? null,
+          coins: p.coins,
+          amount: p.amount,
+          currency: p.currency,
+          reference: p.reference,
+          note: p.note ?? null,
+          status: p.status,
+          reviewNote: p.reviewNote ?? null,
+          createdAt: p.createdAt,
+          reviewedAt: p.reviewedAt ?? null,
+          proofUrl: p.storageId ? await ctx.storage.getUrl(p.storageId) : null,
+          fileName: p.fileName ?? null,
+        };
+      }),
+    );
+    const approvedToday = dayRows.filter((p) => p.status === "approved");
+    return {
+      date: dateKey,
+      items,
+      pendingCount: dayRows.filter((p) => p.status === "pending").length,
+      approvedCount: approvedToday.length,
+      approvedAmount: approvedToday.reduce((n, p) => n + p.amount, 0),
+      currency: items[0]?.currency ?? "NGN",
+    };
+  },
+});
+
+/**
+ * Admin decision on a transfer. Approving credits the wallet through the same
+ * debt-first path as every other credit (and sends the driver the automatic
+ * "wallet funded" notification); rejecting records why and tells the driver.
+ */
+export const adminReviewTransferProof = mutation({
+  args: {
+    proofId: v.id("paymentProofs"),
+    approve: v.boolean(),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const adminId = await requireAdminId(ctx);
+    const proof = await ctx.db.get(args.proofId);
+    if (!proof) throw new Error("That payment request could not be found.");
+    if (proof.status !== "pending") {
+      throw new Error("That payment has already been reviewed.");
+    }
+    const now = Date.now();
+    const note = args.note?.trim();
+    if (!args.approve) {
+      await ctx.db.patch(proof._id, {
+        status: "rejected",
+        reviewedAt: now,
+        reviewedBy: adminId,
+        ...(note ? { reviewNote: note } : {}),
+      });
+      await notifyUser(ctx, {
+        userId: proof.userId,
+        type: "payment_update",
+        title: "Transfer payment not confirmed",
+        message: `We couldn't confirm your transfer of ${proof.currency} ${proof.amount.toLocaleString("en-NG")} (ref ${proof.reference}).${note ? ` Operator note: ${note}.` : ""} Check the details and submit it again, or speak to the station operator.`,
+        payload: {
+          coinsAdded: "0",
+          amount: String(proof.amount),
+          reference: proof.reference,
+          status: "rejected",
+          note: note ?? "",
+        },
+      });
+      return { ok: true, status: "rejected" as const };
+    }
+
+    const credited = await applyAdminCredit(ctx, {
+      userId: proof.userId,
+      coins: proof.coins,
+      note: note || `Transfer payment approved (ref ${proof.reference})`,
+      reference: proof.reference,
+      title: "Transfer payment confirmed",
+    });
+    await ctx.db.patch(proof._id, {
+      status: "approved",
+      reviewedAt: now,
+      reviewedBy: adminId,
+      creditedCoins: proof.coins,
+      ...(note ? { reviewNote: note } : {}),
+    });
+    return {
+      ok: true,
+      status: "approved" as const,
+      coins: credited.coins,
+      debtCoins: credited.debtCoins,
+    };
+  },
+});
+
 /**
  * Ask MoMo to collect the payment. Throws a plain-language error the UI shows
  * when mobile money isn't configured yet or the request is rejected.
@@ -135,7 +388,7 @@ export const requestTopUp = action({
     const cfg = momoConfig();
     if (!cfg) {
       throw new Error(
-        "Mobile money isn't connected yet. Ask the station operator to credit your wallet — card/mobile-money keys have not been added to this deployment.",
+        "The automatic MoMo request isn't available right now. Use \"Pay by transfer\" in the Wallet tab, then upload your receipt — the operator credits your wallet after checking it.",
       );
     }
 

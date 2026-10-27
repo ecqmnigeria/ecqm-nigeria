@@ -46,6 +46,8 @@ export function brandedSubject(type: string): string {
       return "{{turnMinutes}} to your turn";
     case "wallet_funded":
       return "Wallet funded — {{coinsAdded}} charge coins added";
+    case "payment_update":
+      return "Transfer payment update — {{amount}}";
     default:
       return "{{title}}";
   }
@@ -142,6 +144,13 @@ const BRAND: Record<string, BrandCopy> = {
     heroIcon: "🪙",
     heroTitle: "Wallet funded",
     heroSubtitle: "Your charge coins are ready",
+    heroBg: "#FFCC00",
+  },
+  payment_update: {
+    eyebrow: "Payment update",
+    heroIcon: "🧾",
+    heroTitle: "Transfer payment update",
+    heroSubtitle: "We've reviewed your transfer",
     heroBg: "#FFCC00",
   },
   default: {
@@ -259,6 +268,14 @@ function detailRows(type: string): string {
         ${row("Wallet balance", "balanceCoins")}
         ${row("Outstanding cleared", "debtCleared")}
       </table>`;
+    case "payment_update":
+      return `
+      <table class="ecqm-detail" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;border:1px solid #eeeeee;border-radius:12px;margin:0 0 28px;">
+        ${row("Amount", "amount")}
+        ${row("Coins requested", "coinsAdded")}
+        ${row("Reference", "reference")}
+        ${row("Status", "status")}
+      </table>`;
     default:
       return "";
   }
@@ -314,11 +331,12 @@ function bodyCopy(type: string): string {
     case "fully_charged":
       return `
       <p style="margin:0 0 12px;font-size:15px;color:#5f6368;line-height:1.7;">
-        <b>Move your vehicle within {{graceMinutes}}.</b> After that the gun is
-        reassigned to the next driver and the operator is notified.
+        <b>Move your vehicle within {{graceMinutes}}.</b> After that grace period, overtime is
+        billed to your wallet for every minute the EV still blocks the gun, and the operator is notified.
       </p>
       <p style="margin:0 0 22px;font-size:14px;color:#8a8f98;line-height:1.6;">
-        Tap "I've moved my EV" in the app once done.
+        Tap "I've moved my EV" in the app once done. Past the first minute after your session ends,
+        the operator gives you a move code at the station — entering it stops overtime.
       </p>`;
     case "admin_escalation":
       return `
@@ -328,11 +346,12 @@ function bodyCopy(type: string): string {
     case "driver_escalation":
       return `
       <p style="margin:0 0 12px;font-size:15px;color:#5f6368;line-height:1.7;">
-        <b>This is the final reminder.</b> If the vehicle is not moved now, the station
-        operator is alerted and the gun is reassigned to the next driver.
+        <b>This is the final reminder.</b> The vehicle has not been marked as moved, so overtime
+        keeps being added to your account every minute until it is.
       </p>
       <p style="margin:0 0 22px;font-size:14px;color:#8a8f98;line-height:1.6;">
-        Open the app and tap "I've moved my EV" once the gun is clear.
+        Open the app and tap "I've moved my EV" once the gun is clear. Past the first minute after
+        your session ends you'll need the move code from the station operator.
       </p>`;
     case "cancelled":
       return `
@@ -354,6 +373,12 @@ function bodyCopy(type: string): string {
       <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
         Your charge coins are ready to spend. Every session is paid straight from your wallet —
         book a slot, plug in and go.
+      </p>`;
+    case "payment_update":
+      return `
+      <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
+        We've reviewed the bank transfer you submitted as proof of payment. The details are below —
+        approved transfers are credited to your wallet automatically.
       </p>`;
     default:
       return `
@@ -379,6 +404,7 @@ function ctaFor(type: string): { label: string; path: string } | null {
     case "turn_soon":
       return { label: "Check the Queue", path: "/dashboard?tab=charge" };
     case "wallet_funded":
+    case "payment_update":
       return { label: "Open My Wallet", path: "/dashboard?tab=wallet" };
     case "admin_escalation":
       return { label: "Open Station Control", path: "/dashboard?tab=live" };
