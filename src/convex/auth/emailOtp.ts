@@ -103,7 +103,71 @@ async function sendVerificationRequest(
     channelStatus.push("n8n: not configured");
   }
 
-  // Channel 2 — Brevo transactional email (a real provider you control).
+  // Channel 2 — SendByte transactional email (a real provider you control,
+  // billed in Naira for African products). Set SENDBYTE_API_KEY and
+  // SENDBYTE_SENDER_EMAIL (an address on a domain VERIFIED in SendByte) and
+  // this channel takes over automatically.
+  // Sandbox keys (sk_test_) simulate the full pipeline but deliver nothing,
+  // so they are reported as not-delivered instead of a false success.
+  const sendbyteKey = process.env.SENDBYTE_API_KEY;
+  const sendbyteSender = process.env.SENDBYTE_SENDER_EMAIL;
+  if (sendbyteKey && sendbyteSender) {
+    try {
+      const sendbyteRes = await fetch("https://api.sendbyte.africa/v1/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${sendbyteKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: `${process.env.EVENT_FROM_NAME || "ECQM EV Charging"} <${sendbyteSender}>`,
+          to: [email],
+          subject,
+          html,
+          text,
+        }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      const sendbyteBody = (await sendbyteRes.json().catch(() => ({}))) as {
+        sandbox?: boolean;
+        error?: { message?: string; code?: string } | string;
+      };
+      if (sendbyteRes.ok && sendbyteBody.sandbox !== true) {
+        await reportSent("sendbyte");
+        return;
+      }
+      if (sendbyteRes.ok) {
+        channelStatus.push(
+          "sendbyte: sandbox key (sk_test_) — simulated, nothing delivered",
+        );
+        console.warn(
+          "[ECQM] SendByte sandbox key used; email was not delivered to a real inbox.",
+        );
+      } else {
+        const detail =
+          typeof sendbyteBody.error === "string"
+            ? sendbyteBody.error
+            : sendbyteBody.error?.message;
+        channelStatus.push(
+          `sendbyte: HTTP ${sendbyteRes.status}${detail ? " — " + detail : ""}`,
+        );
+        console.warn(
+          `[ECQM] SendByte OTP send failed: ${channelStatus[channelStatus.length - 1]}`,
+        );
+      }
+    } catch (err) {
+      const why =
+        err instanceof Error && /timeout|abort/i.test(err.message)
+          ? "timeout"
+          : (err as { message?: string })?.message ?? "unknown error";
+      channelStatus.push(`sendbyte: ${why}`);
+      console.warn(`[ECQM] SendByte OTP send failed: ${why}`);
+    }
+  } else {
+    channelStatus.push("sendbyte: not configured");
+  }
+
+  // Channel 3 — Brevo transactional email (a real provider you control).
   // VLY's email gateway runs in testing mode (it accepts only whitelisted
   // test recipients), so real inboxes are only guaranteed through a provider
   // with a verified sender. Set BREVO_API_KEY plus BREVO_SENDER_EMAIL (an
@@ -157,7 +221,7 @@ async function sendVerificationRequest(
     channelStatus.push("brevo: not configured");
   }
 
-  // Channel 3 — branded gateway email (same From as every other ECQM
+  // Channel 4 — branded gateway email (same From as every other ECQM
   // notification: EVENT_FROM_NAME <EVENT_FROM>, e.g.
   // "ECQM Nigeria ECQM <ev.charge.ecqmnigeria@gmail.com>"). This endpoint
   // HONOURS the sender we pass, so it runs BEFORE the platform OTP mailer:
@@ -207,7 +271,7 @@ async function sendVerificationRequest(
     channelStatus.push(`branded gateway: ${why}`);
   }
 
-  // Channel 4 — platform OTP mailer on the VLY gateway: LAST RESORT ONLY.
+  // Channel 5 — platform OTP mailer on the VLY gateway: LAST RESORT ONLY.
   // Accepts ordinary real inbox domains (rate-limited to roughly five sends
   // per burst with a ~20s reset), but its From header is the gateway's own
   // project sender and cannot be branded from this codebase, so mail leaving
@@ -276,7 +340,7 @@ async function sendVerificationRequest(
   // No channel delivered. Record AND throw so both the CLI (unmasked) and the
   // form (record-driven) can tell the user exactly what happened.
   const FIX_NOTE =
-    "Admin fix set: activate the n8n “login-code” workflow, or set BREVO_API_KEY + BREVO_SENDER_EMAIL (a verified Brevo sender) in the Keys tab — the Freebuff gateway's email endpoints only deliver to test addresses in their current mode. You can continue as a guest meanwhile.";
+    "Admin fix set: activate the n8n “login-code” workflow, or set SENDBYTE_API_KEY + SENDBYTE_SENDER_EMAIL (a domain verified in SendByte) or BREVO_API_KEY + BREVO_SENDER_EMAIL (a verified Brevo sender) in the Keys tab — the Freebuff gateway's email endpoints only deliver to test addresses in their current mode. You can continue as a guest meanwhile.";
   const FAILURE_MESSAGE = `Could not email your sign-in code (${Date.now() - sendStartedAt}ms). Attempted channels: ${summary}. ${FIX_NOTE}`;
   await recordSendStatus(ctx, email, "failed", undefined, FAILURE_MESSAGE);
   throw new ConvexError(FAILURE_MESSAGE);
