@@ -28,7 +28,7 @@ const crons = cronJobs();
  */
 crons.interval(
   "ops-sweep",
-  { seconds: 30 },
+  { minutes: 5 },
   internal.sweeps.sweep,
   {},
 );
