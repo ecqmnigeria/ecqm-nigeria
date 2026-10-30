@@ -7,11 +7,30 @@
 // browser still pointed at the old one and users saw a masked "Server Error".
 //
 // Everything in this app (all Convex clients, the drift guard, the ping) reads
-// CONVEX_URL here. If you ever need to point the app at a different Convex
-// deployment, change ONLY this one string and rebuild. The deployment is not
-// required to be registered in the platform's Keys tab for this to work.
+// CONVEX_URL here. Each environment is one pinned string, never an env read.
+//
+//   · Production builds (build / preview) -> PROD_CONVEX_URL
+//     The deployment the published site is served from.
+//   · Local `bun dev` (vite dev server)   -> LOCAL_DEV_CONVEX_URL
+//     The deployment `npx convex dev` pushes functions and env vars to.
+//
+// Keeping these apart is what makes localhost honest: before this split, the dev
+// server talked to the production deployment, so every local backend change
+// (functions and env vars alike) was uploaded to a deployment no browser ever
+// read. Sign-in kept failing with the old deployment's error text no matter how
+// many times the functions were re-pushed. Change a deployment by editing the
+// one string below, then rebuild.
 // ============================================================
-export const CONVEX_URL = "https://honorable-poodle-984.convex.cloud";
+
+/** Served by the deployed site (production / preview builds). */
+const PROD_CONVEX_URL = "https://honorable-poodle-984.convex.cloud";
+
+/** Receives `npx convex dev` pushes. Must match CONVEX_DEPLOYMENT in .env.local. */
+const LOCAL_DEV_CONVEX_URL = "https://patient-fennec-747.convex.cloud";
+
+export const CONVEX_URL = import.meta.env.DEV
+  ? LOCAL_DEV_CONVEX_URL
+  : PROD_CONVEX_URL;
 
 // Internal: keep the build-time arrival error in one place so it can never
 // silently fire with half the message missing ever again.
