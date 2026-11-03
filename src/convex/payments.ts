@@ -155,7 +155,7 @@ export const proofUploadUrl = mutation({
 export const submitTransferProof = mutation({
   args: {
     coins: v.number(),
-    reference: v.string(),
+    reference: v.optional(v.string()),
     storageId: v.id("_storage"),
     fileName: v.optional(v.string()),
     contentType: v.optional(v.string()),
@@ -167,12 +167,9 @@ export const submitTransferProof = mutation({
     if (!Number.isFinite(coins) || coins < 1 || coins > 100_000) {
       throw new Error("Choose between 1 and 100,000 charge coins.");
     }
-    const reference = args.reference.trim();
-    if (reference.length < 4) {
-      throw new Error(
-        "Enter the transaction reference from your bank or MoMo receipt (at least 4 characters).",
-      );
-    }
+    // The reference is optional: the uploaded receipt is the evidence, and
+    // some bank/MoMo receipts don't print a usable reference at all.
+    const reference = (args.reference ?? "").trim();
     const settings = await ensureSettings(ctx);
     const pricing = pricingFrom(settings);
     const now = Date.now();
@@ -181,7 +178,7 @@ export const submitTransferProof = mutation({
       coins,
       amount: coins * pricing.coinPrice,
       currency: pricing.currency,
-      reference,
+      ...(reference ? { reference } : {}),
       ...(args.note?.trim() ? { note: args.note.trim() } : {}),
       storageId: args.storageId,
       ...(args.fileName ? { fileName: args.fileName } : {}),
@@ -199,12 +196,12 @@ export const submitTransferProof = mutation({
         userId: admin._id,
         type: "payment_update",
         title: "Transfer payment to review",
-        message: `${user?.name ?? user?.email ?? "A driver"} transferred ${pricing.currency} ${(coins * pricing.coinPrice).toLocaleString("en-NG")} and requested ${coins} charge coins (ref ${reference}). Open the Payments tab to approve or reject it.`,
+        message: `${user?.name ?? user?.email ?? "A driver"} transferred ${pricing.currency} ${(coins * pricing.coinPrice).toLocaleString("en-NG")} and requested ${coins} charge coins${reference ? ` (ref ${reference})` : ""}. Open the Payments tab to approve or reject it.`,
         payload: {
           userName: user?.name ?? user?.email ?? "the driver",
           coinsAdded: String(coins),
           amount: String(coins * pricing.coinPrice),
-          reference,
+          ...(reference ? { reference } : {}),
           status: "pending",
         },
       });
@@ -228,7 +225,7 @@ export const myTransferProofs = query({
       coins: p.coins,
       amount: p.amount,
       currency: p.currency,
-      reference: p.reference,
+      reference: p.reference ?? null,
       status: p.status,
       reviewNote: p.reviewNote ?? null,
       createdAt: p.createdAt,
@@ -279,7 +276,7 @@ export const adminPaymentProofs = query({
           coins: p.coins,
           amount: p.amount,
           currency: p.currency,
-          reference: p.reference,
+          reference: p.reference ?? null,
           note: p.note ?? null,
           status: p.status,
           reviewNote: p.reviewNote ?? null,
@@ -333,11 +330,11 @@ export const adminReviewTransferProof = mutation({
         userId: proof.userId,
         type: "payment_update",
         title: "Transfer payment not confirmed",
-        message: `We couldn't confirm your transfer of ${proof.currency} ${proof.amount.toLocaleString("en-NG")} (ref ${proof.reference}).${note ? ` Operator note: ${note}.` : ""} Check the details and submit it again, or speak to the station operator.`,
+        message: `We couldn't confirm your transfer of ${proof.currency} ${proof.amount.toLocaleString("en-NG")}${proof.reference ? ` (ref ${proof.reference})` : ""}.${note ? ` Operator note: ${note}.` : ""} Check the details and submit it again, or speak to the station operator.`,
         payload: {
           coinsAdded: "0",
           amount: String(proof.amount),
-          reference: proof.reference,
+          ...(proof.reference ? { reference: proof.reference } : {}),
           status: "rejected",
           note: note ?? "",
         },
@@ -348,8 +345,10 @@ export const adminReviewTransferProof = mutation({
     const credited = await applyAdminCredit(ctx, {
       userId: proof.userId,
       coins: proof.coins,
-      note: note || `Transfer payment approved (ref ${proof.reference})`,
-      reference: proof.reference,
+      note:
+        note ||
+        `Transfer payment approved${proof.reference ? ` (ref ${proof.reference})` : ""}`,
+      ...(proof.reference ? { reference: proof.reference } : {}),
       title: "Transfer payment confirmed",
     });
     await ctx.db.patch(proof._id, {

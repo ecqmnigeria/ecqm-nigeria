@@ -517,7 +517,12 @@ export function validateSlotWindow(
       `Slot must fall within business hours (${settings.openingTime}–${settings.closingTime}).`,
     );
   }
-  if (startTs % duration !== 0) {
+  // Slots are laid out from the opening time, so alignment is measured from
+  // `open` — not from the absolute epoch. Checking `startTs % duration` only
+  // works when the opening time happens to sit on a UTC-hour boundary, and
+  // rejects perfectly valid slots for the rest of the configurations (45- or
+  // 50-minute sessions, a 07:30 opening, …) with "must align with the grid".
+  if (startTs - open < 0 || (startTs - open) % duration !== 0) {
     throw new Error("Slot start must align with the configured slot grid.");
   }
   return { startTs, endTs: startTs + duration };

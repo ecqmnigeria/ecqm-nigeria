@@ -223,11 +223,11 @@ export function emailTemplate(type: string, title: string, message: string, extr
       };
     case "fully_charged":
       return {
-        subject: `⚡ Fully charged — move your EV within ${mins("graceMinutes", 10)}`,
+        subject: `⚡ Fully charged — please move your EV now`,
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at ${p("station") || "the station"}${p("location") ? ` (${p("location")})` : ""} is <b>fully charged</b>.</p>
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your vehicle within ${mins("graceMinutes", 10)}.</b> After that grace period, overtime is billed to your wallet for every minute the EV still blocks the gun, and the operator is alerted.</p>
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Tap “I've moved my EV” in ECQM EV Charging once done. Past the first minute after your session ends, the app asks for a move code — the operator at the station gives it to you, and entering it stops overtime immediately.</p>`,
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your vehicle now.</b> From one minute after your session ends, overtime is billed to your wallet for every minute the EV still blocks the gun — and once the wallet is empty it is added to your account balance. Only a move code from the station operator stops it.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Tap “I've moved my EV” in ECQM EV Charging once done. Within the first minute the button works on its own; after that the app asks for the move code — collect it from the operator at the station and enter it to stop overtime immediately. The operator is alerted if the gun is still held ${mins("graceMinutes", 10)} minutes after full charge.</p>`,
       }
     case "admin_escalation":
       return {

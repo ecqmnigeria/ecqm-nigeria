@@ -263,7 +263,7 @@ const schema = defineSchema(
       coins: v.number(), // charge coins requested
       amount: v.number(), // amount transferred, in `currency`
       currency: v.string(),
-      reference: v.string(), // bank/app transaction reference
+      reference: v.optional(v.string()), // bank/app transaction reference (optional)
       note: v.optional(v.string()),
       storageId: v.optional(v.id("_storage")), // uploaded receipt
       fileName: v.optional(v.string()),

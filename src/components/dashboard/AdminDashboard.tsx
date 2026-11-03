@@ -1036,7 +1036,7 @@ function PaymentsPanel() {
                           <span className="font-semibold">{p.coins} coins</span>
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          Ref {p.reference} · submitted{" "}
+                          {p.reference ? `Ref ${p.reference} · ` : ""}submitted{" "}
                           {new Date(p.createdAt).toLocaleString("en-NG", {
                             day: "numeric",
                             month: "short",

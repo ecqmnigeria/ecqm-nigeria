@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import {
   GRACE_PERIOD_MINUTES,
+  MOVE_CODE_AFTER_MINUTES,
   NO_SHOW_GRACE_MINUTES,
   READY_WARNING_MINUTES,
   TURN_SOON_MINUTES,
@@ -249,7 +250,15 @@ export const sweep = internalMutation({
       .collect();
     for (const b of completed) {
       if (b.graceDeadline === undefined || b.releasedAt !== undefined) continue;
-      if (now <= b.graceDeadline) continue;
+      // Overtime is billed from the move-code deadline — one minute after the
+      // session ends — not from the 10-minute bay grace. The grace window is
+      // only the operator-facing escalation schedule; the driver is charged
+      // (and needs a move code) as soon as that first minute lapses.
+      // completedAt is when the session actually finished (an admin can close
+      // a session early), so it anchors the clock ahead of the booked end time.
+      const sessionEnd = b.completedAt ?? b.slotEndTime ?? b.graceDeadline;
+      const overtimeStart = sessionEnd + MOVE_CODE_AFTER_MINUTES * 60_000;
+      if (now <= overtimeStart) continue;
 
       const station = b.stationId ? await ctx.db.get(b.stationId) : null;
       const holdsBay = station !== null && station.currentBookingId === b._id;
@@ -265,10 +274,10 @@ export const sweep = internalMutation({
         holdsBay &&
         // Never bill days of "overtime" for stale rows the sweep is about to
         // close silently — only the live overstay window is chargeable.
-        now - b.graceDeadline <= ESCALATION_WINDOW_MS
+        now - overtimeStart <= ESCALATION_WINDOW_MS
       ) {
         const pricing = pricingFrom(settingsRow);
-        const billedThrough = b.overtimeChargedThrough ?? b.graceDeadline;
+        const billedThrough = b.overtimeChargedThrough ?? overtimeStart;
         const minutes = Math.floor((now - billedThrough) / 60_000);
         if (minutes > 0 && pricing.overtimeCoinsPerMinute > 0) {
           const coins = minutes * pricing.overtimeCoinsPerMinute;

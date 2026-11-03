@@ -331,12 +331,12 @@ function bodyCopy(type: string): string {
     case "fully_charged":
       return `
       <p style="margin:0 0 12px;font-size:15px;color:#5f6368;line-height:1.7;">
-        <b>Move your vehicle within {{graceMinutes}}.</b> After that grace period, overtime is
+        <b>Move your vehicle now.</b> From one minute after your session ends, overtime is
         billed to your wallet for every minute the EV still blocks the gun, and the operator is notified.
       </p>
       <p style="margin:0 0 22px;font-size:14px;color:#8a8f98;line-height:1.6;">
-        Tap "I've moved my EV" in the app once done. Past the first minute after your session ends,
-        the operator gives you a move code at the station — entering it stops overtime.
+        Tap "I've moved my EV" in the app once done. Within the first minute it works on its own;
+        after that the operator gives you a move code at the station — entering it stops overtime.
       </p>`;
     case "admin_escalation":
       return `

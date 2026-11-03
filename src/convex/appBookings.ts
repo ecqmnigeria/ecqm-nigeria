@@ -89,8 +89,9 @@ export const myToday = query({
       // the operator has already been asked for one.
       requestedMinutes: b.requestedMinutes ?? null,
       moveCodeRequiredAt:
-        b.status === "completed" && b.slotEndTime !== undefined
-          ? b.slotEndTime + MOVE_CODE_AFTER_MINUTES * 60_000
+        b.status === "completed" &&
+        (b.completedAt !== undefined || b.slotEndTime !== undefined)
+          ? (b.completedAt ?? b.slotEndTime!) + MOVE_CODE_AFTER_MINUTES * 60_000
           : null,
       moveCodeRequestedAt: b.moveCodeRequestedAt ?? null,
       moveCodeIssued: b.moveCode !== undefined,
@@ -529,7 +530,7 @@ export const requestMoveCode = mutation({
     }
 
     const now = Date.now();
-    const endAt = booking.slotEndTime ?? booking.completedAt ?? now;
+    const endAt = booking.completedAt ?? booking.slotEndTime ?? now;
     const codeRequiredAt = endAt + MOVE_CODE_AFTER_MINUTES * 60_000;
     if (now <= codeRequiredAt) {
       return { required: false as const, requestedAt: null };
@@ -591,7 +592,10 @@ export const confirmMoved = mutation({
       .filter(
         (b) =>
           b.bookingDate === today &&
-          b.status === "completed" &&
+          // Moving during charging is allowed: the driver may finish early and
+          // drive off before the timer runs out. Nothing has lapsed yet, so no
+          // move code is involved — the session simply settles and ends.
+          (b.status === "completed" || b.status === "charging") &&
           b.releasedAt === undefined,
       )
       .sort((a, b) => b.createdAt - a.createdAt)[0];
@@ -600,7 +604,42 @@ export const confirmMoved = mutation({
     }
 
     const now = Date.now();
-    const endAt = booking.slotEndTime ?? booking.completedAt ?? now;
+
+    // Early move: end the live session, bill the energy actually delivered and
+    // hand the gun straight back. No overtime, no code — the clock never ran
+    // out, so there is nothing to stop.
+    if (booking.status === "charging") {
+      const chargingStation = booking.stationId
+        ? await ctx.db.get(booking.stationId)
+        : null;
+      if (booking.chargingStartedAt !== undefined) {
+        const settled = await chargeSessionEnergy(ctx, {
+          userId: booking.userId,
+          bookingId: booking._id,
+          gunLabel: chargingStation ? gunLabel(chargingStation) : "the charging gun",
+          startedAt: booking.chargingStartedAt,
+          endedAt: now,
+        });
+        await ctx.db.patch(booking._id, {
+          energyKwh: settled.kwh,
+          coinsCharged: settled.coins,
+          settledAt: now,
+        });
+      }
+      await ctx.db.patch(booking._id, {
+        status: "completed",
+        completedAt: now,
+        releasedAt: now,
+        moveCode: undefined,
+        moveCodeRequestedAt: undefined,
+        updatedAt: now,
+      });
+      await releaseStation(ctx, booking, now);
+      await promoteNextInQueue(ctx, booking.bookingDate, now);
+      return { ok: true };
+    }
+
+    const endAt = booking.completedAt ?? booking.slotEndTime ?? now;
     const codeRequiredAt = endAt + MOVE_CODE_AFTER_MINUTES * 60_000;
     if (now > codeRequiredAt) {
       if (booking.moveCode === undefined) {

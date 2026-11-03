@@ -92,6 +92,83 @@ async function sendPush(
  * Send a transactional email through the VLY integration (best-effort).
  * Failures are reported (not thrown) so admins can see why delivery failed.
  */
+/**
+ * SendByte transactional email — the app's own provider. The same account and
+ * verified sender that delivers sign-in codes also delivers every notification
+ * template (booking confirmed, fully charged, overtime, escalation, …) so
+ * branded mail does not depend on the VLY gateway's testing mode.
+ * Returns null when SendByte is not configured, so callers fall through.
+ */
+async function sendViaSendByte(
+  to: string,
+  subject: string,
+  html: string,
+  text: string,
+): Promise<{
+  status: "sent" | "failed";
+  error?: string;
+  to?: string;
+  messageId?: string;
+} | null> {
+  const key = process.env.SENDBYTE_API_KEY;
+  const senderEmail = process.env.SENDBYTE_SENDER_EMAIL;
+  if (!key || !senderEmail) return null;
+  const configuredName = (process.env.EVENT_FROM_NAME ?? "").trim();
+  const senderName =
+    configuredName && !/mtn/i.test(configuredName)
+      ? configuredName
+      : "ECQM EV Charging";
+  try {
+    const res = await fetch("https://api.sendbyte.africa/v1/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: `${senderName} <${senderEmail}>`,
+        to: [to],
+        subject,
+        html,
+        text,
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const body = (await res.json().catch(() => ({}))) as {
+      id?: string;
+      sandbox?: boolean;
+      error?: { message?: string } | string;
+    };
+    if (res.ok && body.sandbox !== true) {
+      return { status: "sent", to, ...(body.id ? { messageId: body.id } : {}) };
+    }
+    if (res.ok) {
+      // Sandbox keys simulate the pipeline but deliver nothing: report as a
+      // failure so the delivery panel never claims an inbox was reached.
+      return {
+        status: "failed",
+        error: "sendbyte sandbox key (sk_test_) — nothing delivered",
+        to,
+      };
+    }
+    const detail =
+      typeof body.error === "string" ? body.error : body.error?.message;
+    return {
+      status: "failed",
+      error: `sendbyte: HTTP ${res.status}${detail ? " — " + detail : ""}`,
+      to,
+    };
+  } catch (err) {
+    const why =
+      err instanceof Error && /timeout|abort/i.test(err.message)
+        ? "timeout"
+        : err instanceof Error
+          ? err.message
+          : "unknown error";
+    return { status: "failed", error: `sendbyte: ${why}`, to };
+  }
+}
+
 async function sendEmail(
   to: string,
   subject: string,
@@ -103,8 +180,18 @@ async function sendEmail(
   to?: string;
   messageId?: string;
 }> {
+  // Provider 1: SendByte. When it accepts the message we are done; otherwise
+  // remember why so the log explains a total failure even if VLY is absent.
+  const sendbyte = await sendViaSendByte(to, subject, html, text);
+  if (sendbyte?.status === "sent") return sendbyte;
+
+  // Provider 2: VLY gateway (fallback).
   if (!process.env.VLY_INTEGRATION_KEY && !process.env.VLY_EMAIL_API_KEY && !process.env.VLY_API_KEY) {
-    return { status: "failed", error: "no VLY integration key configured", to };
+    return {
+      status: "failed",
+      error: sendbyte?.error ?? "no email provider configured (SendByte or VLY)",
+      to,
+    };
   }
   try {
     const { vly } = await import("../lib/vly-integrations");
@@ -316,8 +403,17 @@ export const dispatch = internalAction({
     // template panel); when a row exists we render from it instead of the
     // built-in, and we re-read it at send time so an in-memory edit is
     // reflected in the queued dispatch.
+    // SendByte owns every notification template when it is configured: the
+    // app's branded (and admin-editable) templates are rendered here and sent
+    // through the same verified sender as sign-in codes, so delivery no longer
+    // depends on an n8n workflow being imported and Active. n8n still receives
+    // the webhook for any automation it runs; with SendByte configured its
+    // email step no longer suppresses ours.
+    const sendbyteConfigured = Boolean(
+      process.env.SENDBYTE_API_KEY && process.env.SENDBYTE_SENDER_EMAIL,
+    );
     if (args.emailEnabled && args.email) {
-      if (n8nOk) {
+      if (n8nOk && !sendbyteConfigured) {
         results.push({
           channel: "email",
           status: "skipped",

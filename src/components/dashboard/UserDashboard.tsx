@@ -984,9 +984,27 @@ function SessionCard({
               coins · wallet {wallet.coins} coins
             </p>
           )}
-          <Button size="sm" variant="outline" className="mt-4" onClick={onCancel}>
-            Cancel session
-          </Button>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {/* Finishing early is a normal move, not an overstay: settle the
+                energy delivered and free the gun without a move code. */}
+            <Button
+              size="sm"
+              className="glow-lime-sm gap-1.5"
+              onClick={() => submitMove(false)}
+              disabled={moveBusy}
+            >
+              {moveBusy ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="size-4" />
+              )}
+              I've moved my EV
+            </Button>
+            <Button size="sm" variant="outline" onClick={onCancel}>
+              Cancel session
+            </Button>
+          </div>
+          {moveError && <p className="mt-2 text-xs text-destructive">{moveError}</p>}
         </>
       )}
 
@@ -1007,10 +1025,12 @@ function SessionCard({
             )}
           </div>
           <p className="mt-3 text-sm text-muted-foreground">
-            Please move your EV now — grace ends {fmtTime(myToday.graceDeadline)} (
-            {fmtCountdown(myToday.graceDeadline, now)} left). Miss it and overtime starts
-            at {wallet?.overtimeCoinsPerMinute ?? 0} coins per minute, taken from your
-            wallet until it runs out and then added to your account balance.
+            Please move your EV now. One minute after your session ends, overtime is
+            billed at {wallet?.overtimeCoinsPerMinute ?? 0} coins per minute — taken from
+            your wallet until it runs out, then added to your account balance — and only
+            a move code from the station operator will stop it. The operator is alerted
+            if the gun is still held at {fmtTime(myToday.graceDeadline)} (
+            {fmtCountdown(myToday.graceDeadline, now)} left).
           </p>
           {(myToday.energyKwh !== null || myToday.coinsCharged !== null) && (
             <p className="mt-1 text-xs text-muted-foreground">
@@ -1892,10 +1912,7 @@ function WalletPanel() {
 
   const sendProof = async () => {
     if (!wallet) return;
-    if (bankRef.trim().length < 4) {
-      toast.error("Enter the transaction reference from your bank or MoMo receipt.");
-      return;
-    }
+    // Reference is optional — the receipt is the proof.
     if (!proofFile) {
       toast.error("Attach a screenshot or PDF of your payment receipt.");
       return;
@@ -1916,7 +1933,7 @@ function WalletPanel() {
       const { storageId } = (await upload.json()) as { storageId: string };
       await submitProof({
         coins: chosen,
-        reference: bankRef.trim(),
+        ...(bankRef.trim() ? { reference: bankRef.trim() } : {}),
         storageId: storageId as Id<"_storage">,
         fileName: proofFile.name,
         ...(proofFile.type ? { contentType: proofFile.type } : {}),
@@ -2217,13 +2234,13 @@ function WalletPanel() {
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <div>
               <label className="text-xs font-medium" htmlFor="transfer-reference">
-                Transaction reference
+                Transaction reference (optional)
               </label>
               <Input
                 id="transfer-reference"
                 value={bankRef}
                 onChange={(e) => setBankRef(e.target.value)}
-                placeholder="e.g. 1234567890"
+                placeholder="Leave blank if your receipt has none"
                 className="mt-1 h-9"
               />
             </div>
@@ -2282,7 +2299,7 @@ function WalletPanel() {
                         {money(p.amount, p.currency)} · {p.coins} coins
                       </p>
                       <p className="truncate text-muted-foreground">
-                        Ref {p.reference} ·{" "}
+                        {p.reference ? `Ref ${p.reference} · ` : ""}
                         {new Date(p.createdAt).toLocaleString("en-NG", {
                           day: "numeric",
                           month: "short",
