@@ -99,11 +99,53 @@ async function sendPush(
  * branded mail does not depend on the VLY gateway's testing mode.
  * Returns null when SendByte is not configured, so callers fall through.
  */
+/**
+ * Strip emoji and pictographs from a subject line.
+ *
+ * The built-in subjects led with ⚡/⏰/🚨. Emoji-led, urgent-looking subjects are
+ * a spam signal at Gmail, especially from a sender with no reputation yet, and
+ * the message text is what actually tells the driver what happened.
+ */
+function plainSubject(subject: string): string {
+  const cleaned = subject
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{2190}-\u{21FF}]/gu, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^[\s·|—-]+/, "")
+    .trim();
+  return cleaned.length > 0 ? cleaned : "ECQM EV Charging update";
+}
+
+/**
+ * Readable plain-text version of the HTML body.
+ *
+ * Every message now ships text/html AND text/plain. HTML-only notification
+ * mail is scored worse by Gmail, and the old text part was a single sentence
+ * that did not match the HTML body at all.
+ */
+function htmlToText(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<head[\s\S]*?<\/head>/gi, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|h1|h2|h3|li|tr|table)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 async function sendViaSendByte(
   to: string,
   subject: string,
   html: string,
   text: string,
+  unsubscribeUrl: string | null = null,
 ): Promise<{
   status: "sent" | "failed";
   error?: string;
@@ -128,9 +170,22 @@ async function sendViaSendByte(
       body: JSON.stringify({
         from: `${senderName} <${senderEmail}>`,
         to: [to],
-        subject,
+        subject: plainSubject(subject),
         html,
+        // SendByte recommends a plain-text part alongside the HTML; missing it
+        // is itself a spam signal.
         text,
+        // Replies reach a human, not a no-reply black hole — another signal
+        // Gmail looks at for notification mail.
+        reply_to: process.env.SENDBYTE_REPLY_TO ?? senderEmail,
+        ...(unsubscribeUrl
+          ? {
+              headers: {
+                "List-Unsubscribe": `<${unsubscribeUrl}>`,
+                "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+              },
+            }
+          : {}),
       }),
       signal: AbortSignal.timeout(10_000),
     });
@@ -174,6 +229,7 @@ async function sendEmail(
   subject: string,
   html: string,
   text: string,
+  unsubscribeUrl: string | null = null,
 ): Promise<{
   status: "sent" | "failed";
   error?: string;
@@ -182,7 +238,7 @@ async function sendEmail(
 }> {
   // Provider 1: SendByte. When it accepts the message we are done; otherwise
   // remember why so the log explains a total failure even if VLY is absent.
-  const sendbyte = await sendViaSendByte(to, subject, html, text);
+  const sendbyte = await sendViaSendByte(to, subject, html, text, unsubscribeUrl);
   if (sendbyte?.status === "sent") return sendbyte;
 
   // Provider 2: VLY gateway (fallback).
@@ -428,8 +484,37 @@ export const dispatch = internalAction({
         // the shared branded shell, or a full-HTML custom document (e.g. an
         // ECQM branded template inserted in the admin editor) already fully
         // assembled — send whichever as-is, never double-wrap.
-        const html = tpl.fullHtml ? tpl.body : emailShell(tpl.subject, tpl.body);
-        const email = await sendEmail(args.email, tpl.subject, html, args.message);
+        // Deliverability: one-click unsubscribe in both the header and the
+        // footer, a matching plain-text part, and a de-emoji'd subject. Gmail
+        // rejects notification mail from a new domain with 5.7.1
+        // "unsolicited mail" when the message gives no way out.
+        // One-click unsubscribe URL (Convex exposes CONVEX_SITE_URL, which is
+        // where the /api/unsubscribe route lives). Null just means no header.
+        let unsubscribeUrl: string | null = null;
+        if (process.env.CONVEX_SITE_URL) {
+          const token = await ctx.runMutation(
+            internal.notifications.ensureUnsubscribeToken,
+            { userId: args.userId },
+          );
+          if (token) {
+            unsubscribeUrl = `${process.env.CONVEX_SITE_URL.replace(/\/+$/, "")}/api/unsubscribe?token=${encodeURIComponent(token)}`;
+          }
+        }
+        const supportEmail =
+          process.env.SENDBYTE_REPLY_TO ?? process.env.SENDBYTE_SENDER_EMAIL ?? null;
+        const html = tpl.fullHtml
+          ? tpl.body
+          : emailShell(tpl.subject, tpl.body, {
+              unsubscribeUrl,
+              supportEmail,
+            });
+        const email = await sendEmail(
+          args.email,
+          tpl.subject,
+          html,
+          htmlToText(html),
+          unsubscribeUrl,
+        );
         results.push({
           channel: "email",
           status: email.status,

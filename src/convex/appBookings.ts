@@ -445,10 +445,11 @@ export const startCharging = mutation({
     if (
       !Number.isFinite(sessionMinutes) ||
       sessionMinutes < 5 ||
-      sessionMinutes > MAX_DRIVER_SESSION_MINUTES
+      sessionMinutes > MAX_DRIVER_SESSION_MINUTES ||
+      sessionMinutes % 5 !== 0
     ) {
       throw new Error(
-        `Choose a charge time between 5 minutes and ${MAX_DRIVER_SESSION_MINUTES} minutes.`,
+        `Choose a charge time between 5 and ${MAX_DRIVER_SESSION_MINUTES} minutes, in 5-minute steps.`,
       );
     }
     const neededCoins = estimateSessionCoins(pricing, sessionMinutes);

@@ -286,8 +286,13 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
   // Session length the driver picked for their next charge (null = admin's
   // default). Capped at one hour by the backend.
   const [sessionMinutes, setSessionMinutes] = useState<number | null>(null);
-  const chosenMinutes =
-    sessionMinutes ?? settings?.slotDurationMinutes ?? 45;
+  // The admin default is rounded onto the same 5-minute grid the server
+  // enforces, so an odd configured length can never pre-select a rejected value.
+  const defaultMinutes = Math.min(
+    60,
+    Math.max(5, Math.round((settings?.slotDurationMinutes ?? 45) / 5) * 5),
+  );
+  const chosenMinutes = sessionMinutes ?? defaultMinutes;
   // Shown as a friendly in-app popup when a driver tries to start a session
   // their wallet can't pay for: never surface the raw server error.
   const [coinShort, setCoinShort] = useState<{
@@ -690,7 +695,7 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
               myQueuePos={myQueuePos}
               now={now}
               chargeMinutes={chosenMinutes}
-              defaultMinutes={settings?.slotDurationMinutes ?? 45}
+              defaultMinutes={defaultMinutes}
               chosenMinutes={chosenMinutes}
               onChooseMinutes={setSessionMinutes}
               wallet={wallet}
@@ -760,6 +765,59 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  );
+}
+
+/**
+ * Free-form session length. The presets cover the common cases; this handles
+ * "25 minutes" without forcing a dropdown. Typing is never clamped mid-keystroke
+ * (that made "4" impossible to finish), only on blur or Enter, and the value is
+ * always rounded to a 5-minute step inside the 5–60 range the server enforces.
+ */
+function CustomMinutesInput({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (minutes: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+
+  useEffect(() => {
+    setDraft(String(value));
+  }, [value]);
+
+  const commit = () => {
+    const parsed = Number(draft);
+    const next = Number.isFinite(parsed)
+      ? Math.min(60, Math.max(5, Math.round(parsed / 5) * 5))
+      : value;
+    setDraft(String(next));
+    if (next !== value) onChange(next);
+  };
+
+  return (
+    <div className="flex items-center gap-1.5">
+      <Input
+        type="number"
+        inputMode="numeric"
+        min={5}
+        max={60}
+        step={5}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          }
+        }}
+        className="h-9 w-20"
+        aria-label="Custom charge time in minutes"
+      />
+      <span className="text-xs text-muted-foreground">min</span>
     </div>
   );
 }
@@ -889,22 +947,20 @@ function SessionCard({
           <div className="mt-4 rounded-lg border border-border/60 bg-background/40 p-3">
             <p className="text-sm font-medium">How long do you want to charge?</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Pick any length up to 1 hour. The admin's default is highlighted.
+              Pick a preset or type your own — any length up to 1 hour, in 5-minute steps.
             </p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {Array.from(new Set([15, defaultMinutes, 45, 60]))
-                .filter((m) => m >= 5 && m <= 60)
-                .sort((a, b) => a - b)
-                .map((m) => (
-                  <Button
-                    key={m}
-                    size="sm"
-                    variant={chosenMinutes === m ? "default" : "outline"}
-                    onClick={() => onChooseMinutes(m)}
-                  >
-                    {m} min{m === defaultMinutes ? " · default" : ""}
-                  </Button>
-                ))}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {[10, 20, 30, 40].map((m) => (
+                <Button
+                  key={m}
+                  size="sm"
+                  variant={chosenMinutes === m ? "default" : "outline"}
+                  onClick={() => onChooseMinutes(m)}
+                >
+                  {m} min{m === defaultMinutes ? " · default" : ""}
+                </Button>
+              ))}
+              <CustomMinutesInput value={chosenMinutes} onChange={onChooseMinutes} />
             </div>
             {wallet && (
               <p className="mt-2 text-xs text-muted-foreground">

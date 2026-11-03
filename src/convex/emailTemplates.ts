@@ -94,8 +94,26 @@ export function interpolateTemplate(
   });
 }
 
-/** Branded email shell for all ECQM ECQM notifications. */
-export function emailShell(title: string, bodyHtml: string): string {
+/**
+ * Branded email shell for all ECQM notifications.
+ *
+ * The footer carries a real unsubscribe link plus who is sending, because the
+ * absence of both is what gets notification mail flagged as unsolicited by
+ * Gmail (550 5.7.1) from a young sender domain.
+ */
+export function emailShell(
+  title: string,
+  bodyHtml: string,
+  opts: { unsubscribeUrl?: string | null; supportEmail?: string | null } = {},
+): string {
+  const support = opts.supportEmail ?? null;
+  const contact = support
+    ? ` Questions? Reply to this email or write to
+       <a href="mailto:${support}" style="color:#6b7280;text-decoration:underline;">${support}</a>.`
+    : "";
+  const unsubscribe = opts.unsubscribeUrl
+    ? ` · <a href="${opts.unsubscribeUrl}" style="color:#6b7280;text-decoration:underline;">Unsubscribe from these emails</a>`
+    : "";
   return `<!doctype html>
 <html>
 <head>
@@ -138,7 +156,10 @@ export function emailShell(title: string, bodyHtml: string): string {
           </tr>
           <tr>
             <td class="ecqm-foot" style="padding:16px 28px;background:#f4f5f2;color:#6b7280;font-size:12px;">
-              You're receiving this because you have an ECQM EV Charging (ECQM) account.
+              You're receiving this because you have an ECQM EV Charging account and this
+              message is about your own booking, session or wallet. ECQM EV Charging,
+              Nigeria${unsubscribe}<br>
+              <span style="color:#9ca3af;">${contact}</span>
             </td>
           </tr>
         </table>

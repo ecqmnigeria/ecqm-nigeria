@@ -125,6 +125,9 @@ async function sendVerificationRequest(
           subject,
           html,
           text,
+          // A real reply address: sign-in mail from a no-reply sender with no
+          // return path reads as bulk to Gmail.
+          reply_to: process.env.SENDBYTE_REPLY_TO ?? sendbyteSender,
         }),
         signal: AbortSignal.timeout(8_000),
       });

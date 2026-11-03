@@ -175,6 +175,57 @@ export const saveDbPushKeys = internalMutation({
   },
 });
 
+/**
+ * Unsubscribe plumbing.
+ *
+ * Gmail rejects notification mail from a young domain with 5.7.1
+ * "unsolicited mail" when there is no way out of the list: a footer link alone
+ * is not enough, the message also needs List-Unsubscribe (and the one-click
+ * variant). The link has to be stable for the life of the account, so the token
+ * is generated once per user and stored here rather than signed on the fly.
+ */
+export const ensureUnsubscribeToken = internalMutation({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args) => {
+    const user = await ctx.db.get(args.userId);
+    if (!user) return null;
+    if (user.unsubscribeToken) return user.unsubscribeToken;
+    const token = `${crypto.randomUUID().replace(/-/g, "")}${crypto
+      .randomUUID()
+      .replace(/-/g, "")}`;
+    await ctx.db.patch(user._id, { unsubscribeToken: token });
+    return token;
+  },
+});
+
+/** Turn every email channel off for the account that owns this token. */
+export const unsubscribeByToken = internalMutation({
+  args: { token: v.string() },
+  handler: async (ctx, args) => {
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_unsubscribe_token", (q) => q.eq("unsubscribeToken", args.token))
+      .first();
+    if (!user) return { ok: false as const };
+    const prefs = await ctx.db
+      .query("userNotificationPrefs")
+      .withIndex("by_user", (q) => q.eq("userId", user._id))
+      .first();
+    const now = Date.now();
+    if (prefs) {
+      await ctx.db.patch(prefs._id, { emailEnabled: false, updatedAt: now });
+    } else {
+      await ctx.db.insert("userNotificationPrefs", {
+        userId: user._id,
+        emailEnabled: false,
+        pushEnabled: true,
+        updatedAt: now,
+      });
+    }
+    return { ok: true as const, email: user.email ?? null };
+  },
+});
+
 /** Create a notification log row and kick off delivery (n8n → push → email). */
 export const logNotification = internalMutation({
   args: {

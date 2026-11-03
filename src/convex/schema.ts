@@ -102,7 +102,13 @@ const schema = defineSchema(
       // purge (hard delete) happens after USER_TRASH_RETENTION_DAYS, or
       // immediately via delete-forever. Null/undefined = active user.
       deletedAt: v.optional(v.number()),
-    }).index("email", ["email"]), // index for the email. do not remove or modify
+
+      /** Opaque token for the one-click unsubscribe link in every email.
+       *  Generated on first send, never guessable, revocable by clearing it. */
+      unsubscribeToken: v.optional(v.string()),
+    })
+      .index("email", ["email"]) // index for the email. do not remove or modify
+      .index("by_unsubscribe_token", ["unsubscribeToken"]),
 
     // Last known result of each email-OTP send. Production Convex masks ALL
     // thrown-error details (even ConvexError) for unauthenticated callers —
