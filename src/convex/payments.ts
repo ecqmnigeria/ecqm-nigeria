@@ -11,7 +11,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { ensureSettings, requireAdminId, requireUserId } from "./helpers";
 import { applyAdminCredit } from "./wallet";
 import { notifyUser } from "./bookingCore";
-import { dateKeyFromTs, pricingFrom, todayKey } from "./util";
+import { pricingFrom, todayKey } from "./util";
 
 /**
  * MTN MoMo (Collections API) top-ups.
@@ -254,16 +254,18 @@ export const adminPaymentProofs = query({
     await requireAdminId(ctx);
     const dateKey = args.date ?? todayKey();
     const status = args.status ?? "all";
+    // Read just the requested day from the index instead of every proof the
+    // station has ever received.
+    const dayStart = Date.parse(`${dateKey}T00:00:00+01:00`);
     const rows = await ctx.db
       .query("paymentProofs")
-      .withIndex("by_created")
+      .withIndex("by_created", (q) =>
+        q.gte("createdAt", dayStart).lt("createdAt", dayStart + 86_400_000),
+      )
       .order("desc")
-      .collect();
-    const dayRows = rows.filter(
-      (p) => dateKeyFromTs(p.createdAt) === dateKey,
-    );
+      .take(200);
     const filtered =
-      status === "all" ? dayRows : dayRows.filter((p) => p.status === status);
+      status === "all" ? rows : rows.filter((p) => p.status === status);
     const items = await Promise.all(
       filtered.map(async (p) => {
         const user = await ctx.db.get(p.userId);
@@ -287,11 +289,11 @@ export const adminPaymentProofs = query({
         };
       }),
     );
-    const approvedToday = dayRows.filter((p) => p.status === "approved");
+    const approvedToday = rows.filter((p) => p.status === "approved");
     return {
       date: dateKey,
       items,
-      pendingCount: dayRows.filter((p) => p.status === "pending").length,
+      pendingCount: rows.filter((p) => p.status === "pending").length,
       approvedCount: approvedToday.length,
       approvedAmount: approvedToday.reduce((n, p) => n + p.amount, 0),
       currency: items[0]?.currency ?? "NGN",

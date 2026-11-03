@@ -21,10 +21,13 @@ export const analytics = query({
       ? Date.parse(`${todayKey()}T00:00:00+01:00`)
       : now - days * 86_400_000;
 
+    // Read only the window being reported on (index range, not the whole
+    // table), with a hard cap so a long-lived deployment can never make this
+    // dashboard cost more than one bounded read.
     const bookings = await ctx.db
       .query("bookings")
-      .withIndex("by_created")
-      .collect();
+      .withIndex("by_created", (q) => q.gte("createdAt", cutoff))
+      .take(5_000);
 
     const completed = bookings.filter(
       (b) =>

@@ -416,10 +416,14 @@ export const unreadCount = query({
   args: {},
   handler: async (ctx) => {
     const userId = await requireUserId(ctx);
+    // Only the recent tail is needed for a badge; reading a driver's whole
+    // notification history on every dashboard load was the single most
+    // repeated read in the app.
     const logs = await ctx.db
       .query("notificationLogs")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .collect();
+      .withIndex("by_user_created", (q) => q.eq("userId", userId))
+      .order("desc")
+      .take(200);
     return logs.filter((l) => !l.readAt).length;
   },
 });

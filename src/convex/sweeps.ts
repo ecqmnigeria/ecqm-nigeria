@@ -7,7 +7,6 @@ import {
   NO_SHOW_GRACE_MINUTES,
   READY_WARNING_MINUTES,
   TURN_SOON_MINUTES,
-  USER_TRASH_RETENTION_DAYS,
   combineTs,
   isWeekday,
   todayKey,
@@ -366,10 +365,13 @@ export const sweep = internalMutation({
         // accruing until the driver enters the operator's move code (or an
         // admin clears the bay manually). Nothing is auto-released here.
         const user = await ctx.db.get(b.userId);
+        // Only escalations need the admin list, and it is bounded — this
+        // used to read every user row on every sweep only when escalating,
+        // but the cap keeps a large tenant from making an alert expensive.
         const admins = await ctx.db
           .query("users")
           .withIndex("by_creation_time")
-          .collect()
+          .take(200)
           .then((rows) => rows.filter((u) => u.role === "admin"));
 
         await ctx.db.patch(b._id, {
@@ -558,65 +560,8 @@ export const sweep = internalMutation({
       }
     }
 
-    // 5. Purge users who have been in the trash longer than the retention
-    // window (default 30 days). Their bookings, logs, subscriptions and
-    // preferences are removed permanently.
-    const usersAll = await ctx.db.query("users").collect();
-    const trashed = usersAll.filter((u) => u.deletedAt !== undefined);
-    for (const u of trashed) {
-      const purgeAt = (u.deletedAt ?? 0) + USER_TRASH_RETENTION_DAYS * 86_400_000;
-      if (now < purgeAt) continue;
-      const bookings = await ctx.db
-        .query("bookings")
-        .withIndex("by_user", (q) => q.eq("userId", u._id))
-        .collect();
-      for (const b of bookings) {
-        if (b.stationId) {
-          const station = await ctx.db.get(b.stationId);
-          if (station && station.currentBookingId === b._id) {
-            await ctx.db.patch(station._id, {
-              status: "available",
-              currentBookingId: undefined,
-            });
-          }
-        }
-        await ctx.db.delete(b._id);
-      }
-      const logs = await ctx.db
-        .query("notificationLogs")
-        .withIndex("by_user", (q) => q.eq("userId", u._id))
-        .collect();
-      for (const l of logs) await ctx.db.delete(l._id);
-      const subs = await ctx.db
-        .query("pushSubscriptions")
-        .withIndex("by_user", (q) => q.eq("userId", u._id))
-        .collect();
-      for (const s of subs) await ctx.db.delete(s._id);
-      const prefs = await ctx.db
-        .query("userNotificationPrefs")
-        .withIndex("by_user", (q) => q.eq("userId", u._id))
-        .collect();
-      for (const p of prefs) await ctx.db.delete(p._id);
-      // Wallet + ledger go with the account (its debt is uncollectable once
-      // the driver is purged, and the MoMo number becomes reusable).
-      const wallet = await ctx.db
-        .query("walletAccounts")
-        .withIndex("by_user", (q) => q.eq("userId", u._id))
-        .first();
-      if (wallet) await ctx.db.delete(wallet._id);
-      const txns = await ctx.db
-        .query("walletTransactions")
-        .withIndex("by_user_created", (q) => q.eq("userId", u._id))
-        .collect();
-      for (const t of txns) await ctx.db.delete(t._id);
-      const intents = await ctx.db
-        .query("paymentIntents")
-        .withIndex("by_user_created", (q) => q.eq("userId", u._id))
-        .collect();
-      for (const i of intents) await ctx.db.delete(i._id);
-      await ctx.db.delete(u._id);
-      actions.push(`purged-user:${u._id}`);
-    }
+    // 5. Trash purge lives in maintenance.ts (hourly) — it used to scan every
+    //    user on every 5-minute sweep for a job that only changes monthly.
 
     // 6. "10 minutes to your turn" reminders: project when each queued
     // driver will reach the front (bay release + one session per driver) and

@@ -16,6 +16,21 @@ export const MOVE_CODE_AFTER_MINUTES = 1;
 /** How long a trashed (deleted) user stays restorable before auto-purge. */
 export const USER_TRASH_RETENTION_DAYS = 30;
 
+/**
+ * Retention windows for the daily maintenance job. These exist to keep the
+ * deployment inside its database and file-storage allowances: the tables that
+ * grow with every session (notification history, reviewed receipts, settled
+ * mobile-money attempts) are trimmed by age, while the accounting records that
+ * matter — wallet transactions and bookings — are kept.
+ */
+export const NOTIFICATION_LOG_RETENTION_DAYS = 90;
+/** Reviewed receipts: 180 days is long enough for any bank dispute. */
+export const PAYMENT_PROOF_RETENTION_DAYS = 180;
+/** Settled/failed mobile-money attempts older than this are noise. */
+export const PAYMENT_INTENT_RETENTION_DAYS = 90;
+/** Upper bound on rows one maintenance run will touch, so no run is huge. */
+export const MAINTENANCE_BATCH_LIMIT = 400;
+
 /** Minutes a promoted driver has to confirm "I've started charging" before
  *  the bay is reclaimed and their booking is marked a no-show. */
 export const NO_SHOW_GRACE_MINUTES = 15;

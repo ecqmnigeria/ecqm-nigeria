@@ -302,7 +302,9 @@ const schema = defineSchema(
       settledAt: v.optional(v.number()),
     })
       .index("by_reference", ["reference"])
-      .index("by_user_created", ["userId", "createdAt"]),
+      .index("by_user_created", ["userId", "createdAt"])
+      // Retention: settled attempts are pruned by age.
+      .index("by_created", ["createdAt"]),
 
     notificationLogs: defineTable({
       userId: v.id("users"),
@@ -316,7 +318,9 @@ const schema = defineSchema(
       createdAt: v.number(),
     })
       .index("by_user", ["userId"])
-      .index("by_user_created", ["userId", "createdAt"]),
+      .index("by_user_created", ["userId", "createdAt"])
+      // Retention: old notification history is pruned by age.
+      .index("by_created", ["createdAt"]),
 
     // Per-user notification preferences (independent of the global
     // businessSettings toggles, which act as the default for users who

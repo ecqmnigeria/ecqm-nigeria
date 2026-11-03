@@ -9,21 +9,29 @@ export const allUsers = query({
   args: {},
   handler: async (ctx) => {
     await requireAdminId(ctx);
-    const users = await ctx.db.query("users").collect();
-    const bookings = await ctx.db.query("bookings").collect();
-    return users
-      .filter((u) => u.deletedAt === undefined)
-      .map((u) => ({
-        _id: u._id,
-        name: u.name ?? null,
-        email: u.email ?? null,
-        phone: u.phone ?? null,
-        vehicleReg: u.vehicleReg ?? null,
-        role: u.role ?? "user",
-        isAnonymous: u.isAnonymous ?? false,
-        createdAt: u._creationTime,
-        totalBookings: bookings.filter((b) => b.userId === u._id).length,
-      }));
+    // Bounded: the admin roster is capped and each booking count is read from
+    // that user's own index slice instead of scanning the whole bookings table.
+    const users = await ctx.db.query("users").take(1_000);
+    const active = users.filter((u) => u.deletedAt === undefined);
+    return await Promise.all(
+      active.map(async (u) => {
+        const own = await ctx.db
+          .query("bookings")
+          .withIndex("by_user", (q) => q.eq("userId", u._id))
+          .take(1_000);
+        return {
+          _id: u._id,
+          name: u.name ?? null,
+          email: u.email ?? null,
+          phone: u.phone ?? null,
+          vehicleReg: u.vehicleReg ?? null,
+          role: u.role ?? "user",
+          isAnonymous: u.isAnonymous ?? false,
+          createdAt: u._creationTime,
+          totalBookings: own.length,
+        };
+      }),
+    );
   },
 });
 
@@ -32,7 +40,7 @@ export const trashedUsers = query({
   args: {},
   handler: async (ctx) => {
     await requireAdminId(ctx);
-    const users = await ctx.db.query("users").collect();
+    const users = await ctx.db.query("users").take(1_000);
     const now = Date.now();
     return users
       .filter((u) => u.deletedAt !== undefined)
@@ -190,7 +198,7 @@ export const deleteForever = mutation({
     const logs = await ctx.db
       .query("notificationLogs")
       .withIndex("by_user", (q) => q.eq("userId", args.userId))
-      .collect();
+      .take(1_000);
     for (const l of logs) await ctx.db.delete(l._id);
 
     const subs = await ctx.db
@@ -218,7 +226,7 @@ export const userBookings = query({
     const rows = await ctx.db
       .query("bookings")
       .withIndex("by_user", (q) => q.eq("userId", args.userId))
-      .collect();
+      .take(500);
     return rows.sort((a, b) => b.createdAt - a.createdAt).slice(0, 100);
   },
 });

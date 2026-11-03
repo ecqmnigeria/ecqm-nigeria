@@ -46,6 +46,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { enablePushNotifications } from "@/lib/push";
+import { shrinkReceipt } from "@/lib/shrinkImage";
 import { InstallBanner } from "@/components/pwa/InstallBanner";
 import {
   dateKeyOffset,
@@ -1919,13 +1920,15 @@ function WalletPanel() {
     }
     setProofBusy(true);
     try {
+      // Downscale photo receipts before uploading (PDFs pass through).
+      const outbound = await shrinkReceipt(proofFile);
       const uploadUrl = await getProofUploadUrl({});
       const upload = await fetch(uploadUrl, {
         method: "POST",
         headers: {
-          "Content-Type": proofFile.type || "application/octet-stream",
+          "Content-Type": outbound.type || "application/octet-stream",
         },
-        body: proofFile,
+        body: outbound,
       });
       if (!upload.ok) {
         throw new Error("Couldn't upload the receipt — check your connection and try again.");
@@ -1935,8 +1938,8 @@ function WalletPanel() {
         coins: chosen,
         ...(bankRef.trim() ? { reference: bankRef.trim() } : {}),
         storageId: storageId as Id<"_storage">,
-        fileName: proofFile.name,
-        ...(proofFile.type ? { contentType: proofFile.type } : {}),
+        fileName: outbound.name,
+        ...(outbound.type ? { contentType: outbound.type } : {}),
         ...(proofNote.trim() ? { note: proofNote.trim() } : {}),
       });
       toast.success(
