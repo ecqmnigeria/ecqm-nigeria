@@ -290,7 +290,7 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
   // enforces, so an odd configured length can never pre-select a rejected value.
   const defaultMinutes = Math.min(
     60,
-    Math.max(5, Math.round((settings?.slotDurationMinutes ?? 45) / 5) * 5),
+    Math.max(20, Math.round((settings?.slotDurationMinutes ?? 45) / 5) * 5),
   );
   const chosenMinutes = sessionMinutes ?? defaultMinutes;
   // Shown as a friendly in-app popup when a driver tries to start a session
@@ -299,6 +299,32 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
     needed: number | null;
     balance: number | null;
   } | null>(null);
+  // Booking gate: an empty (or too-thin) wallet can't hold a gun or a time
+  // slot, so the picker explains that it needs a top-up instead of letting the
+  // driver reserve a slot they could never start.
+  const [coinBlock, setCoinBlock] = useState<{
+    needed: number;
+    balance: number;
+  } | null>(null);
+
+  /**
+   * A driver needs coins in the wallet before a gun or slot is theirs. Note
+   * this asks for *any* coins, not a full session's worth: a driver holding
+   * some coins can still choose a shorter charge, and the exact cost is only
+   * settled when charging starts.
+   */
+  const walletCanBook = (w: WalletInfo): boolean => w.coins > 0;
+
+  /**
+   * Stop a coin-less driver before they pick a gun or a slot. Returns true when
+   * the attempt was blocked (the popup is already open). While the wallet is
+   * still loading we let the attempt through — the server has the last word.
+   */
+  const blockedByEmptyWallet = (): boolean => {
+    if (!wallet || walletCanBook(wallet)) return false;
+    setCoinBlock({ needed: wallet.sessionCoins, balance: wallet.coins });
+    return true;
+  };
 
   // Past-slot handling: a window whose start time has already passed is no
   // longer bookable and shows as "Passed". Computed against the live clock
@@ -343,6 +369,7 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
     queue?.find((q) => q.bookingId === myToday?._id)?.position ?? myToday?.queuePosition ?? null;
 
   const handleBook = async (slotStart: number) => {
+    if (blockedByEmptyWallet()) return;
     setPendingSlot(slotStart);
     try {
       const chosen = selectedGun
@@ -572,7 +599,10 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
                 <GunPicker
                   picker={gunPicker}
                   selected={selectedGun}
-                  onSelect={setSelectedGun}
+                  onSelect={(id) => {
+                    if (blockedByEmptyWallet()) return;
+                    setSelectedGun(id);
+                  }}
                 />
               )}
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
@@ -765,6 +795,36 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Shown when a driver with an empty (or too-thin) wallet taps a gun or a
+          time slot: nothing gets reserved until the wallet can pay. */}
+      <AlertDialog
+        open={coinBlock !== null}
+        onOpenChange={(open) => {
+          if (!open) setCoinBlock(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Coins className="size-5 text-primary" />
+              You don't have any charge coins yet
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Charge coins pay for charging, so a charging gun and time slot can only be
+              reserved once your wallet has some.
+              {coinBlock && coinBlock.needed > 0
+                ? ` ${coinBlock.needed} coins covers one session.`
+                : ""}{" "}
+              Top up in the Wallet tab, then come back and pick your slot.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Not now</AlertDialogCancel>
+            <AlertDialogAction onClick={openWalletCard}>Buy / top up coins</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -791,7 +851,7 @@ function CustomMinutesInput({
   const commit = () => {
     const parsed = Number(draft);
     const next = Number.isFinite(parsed)
-      ? Math.min(60, Math.max(5, Math.round(parsed / 5) * 5))
+      ? Math.min(60, Math.max(20, Math.round(parsed / 5) * 5))
       : value;
     setDraft(String(next));
     if (next !== value) onChange(next);
@@ -802,7 +862,7 @@ function CustomMinutesInput({
       <Input
         type="number"
         inputMode="numeric"
-        min={5}
+        min={20}
         max={60}
         step={5}
         value={draft}
@@ -947,10 +1007,11 @@ function SessionCard({
           <div className="mt-4 rounded-lg border border-border/60 bg-background/40 p-3">
             <p className="text-sm font-medium">How long do you want to charge?</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Pick a preset or type your own — any length up to 1 hour, in 5-minute steps.
+              Pick a preset or type your own — from 20 minutes up to 1 hour, in
+              5-minute steps.
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              {[10, 20, 30, 40].map((m) => (
+              {[20, 30, 40].map((m) => (
                 <Button
                   key={m}
                   size="sm"

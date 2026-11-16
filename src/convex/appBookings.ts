@@ -7,6 +7,7 @@ import {
   fmtTime,
   gunLabel,
   MAX_DRIVER_SESSION_MINUTES,
+  MIN_DRIVER_SESSION_MINUTES,
   MOVE_CODE_AFTER_MINUTES,
   pricingFrom,
   todayKey,
@@ -438,18 +439,26 @@ export const startCharging = mutation({
     const pricing = pricingFrom(settings);
     // Session length: the driver's choice when given, otherwise the admin's
     // configured default — never more than one hour.
+    // The admin default is pulled onto the same grid the driver's picker uses,
+    // so a short or off-grid configured length can't make a plain start fail.
     const sessionMinutes =
       args.minutes === undefined
-        ? settings.slotDurationMinutes
+        ? Math.max(
+            MIN_DRIVER_SESSION_MINUTES,
+            Math.min(
+              MAX_DRIVER_SESSION_MINUTES,
+              Math.round(settings.slotDurationMinutes / 5) * 5,
+            ),
+          )
         : Math.round(args.minutes);
     if (
       !Number.isFinite(sessionMinutes) ||
-      sessionMinutes < 5 ||
+      sessionMinutes < MIN_DRIVER_SESSION_MINUTES ||
       sessionMinutes > MAX_DRIVER_SESSION_MINUTES ||
       sessionMinutes % 5 !== 0
     ) {
       throw new Error(
-        `Choose a charge time between 5 and ${MAX_DRIVER_SESSION_MINUTES} minutes, in 5-minute steps.`,
+        `Choose a charge time between ${MIN_DRIVER_SESSION_MINUTES} and ${MAX_DRIVER_SESSION_MINUTES} minutes, in 5-minute steps.`,
       );
     }
     const neededCoins = estimateSessionCoins(pricing, sessionMinutes);

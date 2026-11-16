@@ -4,6 +4,7 @@ export const CHARGE_SESSION_MINUTES = 45;
 export const GRACE_PERIOD_MINUTES = 10;
 
 /** Hard ceiling on a driver-chosen session length ("max 1 hour"). */
+export const MIN_DRIVER_SESSION_MINUTES = 20;
 export const MAX_DRIVER_SESSION_MINUTES = 60;
 
 /**
