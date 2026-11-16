@@ -126,11 +126,24 @@ export const build = internalQuery({
       }
     }
 
-    // ── Email gateway configuration (no secrets) ──
+    // ── Email sender configuration (no secrets) ──
+    // SendByte carries every send whenever it is configured, so report the
+    // address it actually sends from. EVENT_FROM only feeds the VLY fallback;
+    // showing it here made this panel name the wrong sender while a new sender
+    // was being tested.
+    const sendbyteSender = process.env.SENDBYTE_SENDER_EMAIL ?? null;
+    const sendbyteReady = Boolean(process.env.SENDBYTE_API_KEY && sendbyteSender);
+    const vlyConfigured = !!(
+      process.env.VLY_INTEGRATION_KEY ??
+      process.env.VLY_EMAIL_API_KEY ??
+      process.env.VLY_API_KEY
+    );
     const emailGateway = {
-      configured:
-        !!(process.env.VLY_INTEGRATION_KEY ?? process.env.VLY_EMAIL_API_KEY ?? process.env.VLY_API_KEY),
-      fromAddress: process.env.EVENT_FROM ?? null,
+      configured: sendbyteReady || vlyConfigured,
+      provider: sendbyteReady ? "sendbyte" : vlyConfigured ? "vly" : "none",
+      fromAddress: sendbyteReady ? sendbyteSender : (process.env.EVENT_FROM ?? null),
+      fromName: (process.env.EVENT_FROM_NAME ?? "ECQM EV Charging").trim() || "ECQM EV Charging",
+      replyTo: (process.env.SENDBYTE_REPLY_TO ?? sendbyteSender) || null,
       error: null as string | null,
     };
 
