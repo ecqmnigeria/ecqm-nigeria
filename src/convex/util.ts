@@ -6,6 +6,9 @@ export const GRACE_PERIOD_MINUTES = 10;
 /** Hard ceiling on a driver-chosen session length ("max 1 hour"). */
 export const MAX_DRIVER_SESSION_MINUTES = 60;
 
+/** Shortest charge a driver may pick — a shorter gun hold isn't worth a bay. */
+export const MIN_DRIVER_SESSION_MINUTES = 20;
+
 /**
  * After a session's end time, this short window still lets the driver mark the
  * EV as moved themselves. Past it, the gun is in overtime and only a move code
@@ -207,7 +210,8 @@ export function generateSlots(
   dateKey: string,
 ): SlotWindow[] {
   const slots: SlotWindow[] = [];
-  const duration = Math.max(5, slotDurationMinutes) * 60_000;
+  const duration =
+    Math.max(MIN_DRIVER_SESSION_MINUTES, slotDurationMinutes) * 60_000;
   const open = combineTs(dateKey, openingTime);
   const close = combineTs(dateKey, closingTime);
   if (!Number.isFinite(open) || !Number.isFinite(close) || close <= open) {

@@ -9,7 +9,6 @@ import {
   BellOff,
   BellRing,
   CalendarClock,
-  Car,
   CheckCircle2,
   Clock,
   Coins,
@@ -19,7 +18,6 @@ import {
   Loader2,
   LogIn,
   MapPin,
-  Phone,
   Save,
   Upload,
   User,
@@ -55,15 +53,6 @@ import {
   fmtTime,
   useNow,
 } from "./useDayKey";
-
-type Slot = {
-  startTs: number;
-  endTs: number;
-  label: string;
-  booked: number;
-  capacity: number;
-  status: "available" | "full" | "past" | "maintenance";
-};
 
 type MyToday = {
   _id: string;
@@ -195,7 +184,6 @@ export function UserDashboard({
   tab?: string;
   onTabChange?: (id: string) => void;
 } = {}) {
-  const client = useConvex();
   const [internalTab, setInternalTab] = useState("charge");
   const tab = controlledTab ?? internalTab;
   const setTab = onTabChange ?? setInternalTab;
@@ -283,16 +271,38 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
   const [selectedGun, setSelectedGun] = useState<string | null>(null);
   const [pendingSlot, setPendingSlot] = useState<number | null>(null);
   // Session length the driver picked for their next charge (null = admin's
-  // default). Capped at one hour by the backend.
+  // default). Floored at 20 minutes and capped at one hour by the backend.
   const [sessionMinutes, setSessionMinutes] = useState<number | null>(null);
-  const chosenMinutes =
-    sessionMinutes ?? settings?.slotDurationMinutes ?? 45;
-  // Shown as a friendly in-app popup when a driver tries to start a session
-  // their wallet can't pay for: never surface the raw server error.
+  // The admin's configured length, pulled onto the 5-minute grid and clamped to
+  // what the server accepts (20–60 min), so the highlighted default can never
+  // be a length startCharging would reject.
+  const defaultMinutes = Math.min(
+    60,
+    Math.max(20, Math.round((settings?.slotDurationMinutes ?? 45) / 5) * 5),
+  );
+  const chosenMinutes = sessionMinutes ?? defaultMinutes;
+  // One friendly money popup for both refusals: booking needs some coins in the
+  // wallet, starting a session needs a full session's worth. Never surface the
+  // raw server error.
   const [coinShort, setCoinShort] = useState<{
-    needed: number | null;
-    balance: number | null;
+    context: "book" | "start";
+    needed: number;
+    balance: number;
   } | null>(null);
+
+  /**
+   * Open the money popup. A refusal for the session length the driver chose
+   * carries the exact numbers ("needs N charge coins and you have M");
+   * otherwise the live wallet query is the best estimate.
+   */
+  const showCoinShort = (context: "book" | "start", message?: string) => {
+    const nums = message?.match(/needs (\d+) charge coins and you have (\d+)/);
+    setCoinShort({
+      context,
+      needed: nums ? Number(nums[1]) : (wallet?.sessionCoins ?? 0),
+      balance: nums ? Number(nums[2]) : (wallet?.coins ?? 0),
+    });
+  };
 
   // Past-slot handling: a window whose start time has already passed is no
   // longer bookable and shows as "Passed". Computed against the live clock
@@ -321,6 +331,10 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
   // business, or all in maintenance) — no window can be booked at all.
   const operatorClosed =
     (allSlots ?? []).length > 0 && (allSlots ?? []).every((s) => s.capacity === 0);
+  // Charge coins are the entry ticket to a gun and a slot. Shown on the picker
+  // itself, not just after a failed tap; an undefined wallet is still loading,
+  // so the notice never flashes before the balance is known.
+  const cannotBook = wallet !== undefined && wallet.coins <= 0;
 
   // Station operates Monday–Friday only — skip weekends in the day picker.
   const next7Days = useMemo(() => {
@@ -337,6 +351,14 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
     queue?.find((q) => q.bookingId === myToday?._id)?.position ?? myToday?.queuePosition ?? null;
 
   const handleBook = async (slotStart: number) => {
+    // A gun and slot are only reserved for a wallet that already holds coins.
+    // The server enforces the same rule; this just explains it before the
+    // round trip. While the wallet is still loading the server has the last
+    // word.
+    if (cannotBook) {
+      showCoinShort("book");
+      return;
+    }
     setPendingSlot(slotStart);
     try {
       const chosen = selectedGun
@@ -363,7 +385,14 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
         );
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Booking failed.");
+      const message = e instanceof Error ? e.message : "";
+      // Wallet drained between the query and the tap — same popup, not a raw
+      // error.
+      if (/charge coins/i.test(message)) {
+        showCoinShort("book");
+        return;
+      }
+      toast.error(message || "Booking failed.");
     } finally {
       setPendingSlot(null);
     }
@@ -399,7 +428,7 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
     // The wallet query already knows the balance, so the common case is
     // caught here — the popup explains it instead of the server throwing.
     if (wallet && wallet.coins < needed) {
-      setCoinShort({ needed, balance: wallet.coins });
+      showCoinShort("start");
       return;
     }
     try {
@@ -412,11 +441,7 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
       // Pricing can change between the query and the tap, so a refusal from
       // the server still becomes the same friendly popup, with its numbers.
       if (/charge coins and you have/i.test(message)) {
-        const nums = message.match(/needs (\d+) charge coins and you have (\d+)/);
-        setCoinShort({
-          needed: nums ? Number(nums[1]) : (wallet?.sessionCoins ?? null),
-          balance: nums ? Number(nums[2]) : (wallet?.coins ?? null),
-        });
+        showCoinShort("start", message);
         return;
       }
       // Known non-money reasons keep their own wording; anything else is
@@ -472,8 +497,36 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
     else toast.error(result.reason);
   };
 
-  // Is my bay ready (turn confirmed, waiting for driver to start)?
-  const isMyTurn = myToday?.status === "confirmed" && !myToday.isQueued && myToday.stationName !== null && myToday.chargingStartedAt === null;
+  // Copy for the money popup, picked once so the dialog itself has no branches.
+  const coinCopy = !coinShort
+    ? null
+    : coinShort.context === "book"
+      ? {
+          title: "You don't have any charge coins yet",
+          action: "Buy / top up coins",
+          body: (
+            <>
+              Charge coins pay for charging, so a gun and time slot can only be
+              reserved once your wallet has some.{" "}
+              {coinShort.needed > 0
+                ? `${coinShort.needed} coins covers one session. `
+                : ""}
+              Top up in the Wallet tab, then pick your slot.
+            </>
+          ),
+        }
+      : {
+          title: "You need a few more charge coins",
+          action: "Top up my wallet",
+          body: (
+            <>
+              Your wallet holds{" "}
+              <strong>{coinShort.balance} charge coins</strong> and one session
+              costs {coinShort.needed}. Top up in your wallet and your charging
+              gun stays yours — you don't need to book again.
+            </>
+          ),
+        };
 
   return (
     <div className="space-y-6">
@@ -534,6 +587,29 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
           <CardTitle className="text-base">Pick a slot · {fmtDateKey(dateKey)}</CardTitle>
         </CardHeader>
         <CardContent>
+          {cannotBook && (
+            <div className="mb-4 flex flex-col gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-2">
+                <Coins className="mt-0.5 size-4 shrink-0 text-primary" />
+                <p className="text-sm">
+                  <span className="font-medium">
+                    Charge coins needed to book.
+                  </span>{" "}
+                  <span className="text-muted-foreground">
+                    Top up your wallet to reserve a gun and a time slot.
+                  </span>
+                </p>
+              </div>
+              <Button
+                size="sm"
+                className="shrink-0 cursor-pointer gap-2"
+                onClick={openWalletCard}
+              >
+                <Wallet className="size-4" />
+                Top up wallet
+              </Button>
+            </div>
+          )}
           {allSlots === undefined ? (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
               {Array.from({ length: 12 }).map((_, i) => (
@@ -689,7 +765,7 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
               myQueuePos={myQueuePos}
               now={now}
               chargeMinutes={chosenMinutes}
-              defaultMinutes={settings?.slotDurationMinutes ?? 45}
+              defaultMinutes={defaultMinutes}
               chosenMinutes={chosenMinutes}
               onChooseMinutes={setSessionMinutes}
               wallet={wallet}
@@ -723,9 +799,9 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
       {/* Pay-as-you-go wallet summary — the full wallet lives in its own tab. */}
       <WalletSummary wallet={wallet} onOpen={onOpenWallet} />
 
-      {/* Relatable explanation when a driver can't pay for a session yet. */}
+      {/* Friendly explanation when the wallet can't book or start a session. */}
       <AlertDialog
-        open={coinShort !== null}
+        open={coinCopy !== null}
         onOpenChange={(open) => {
           if (!open) setCoinShort(null);
         }}
@@ -734,28 +810,15 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2">
               <Coins className="size-5 text-primary" />
-              You need a few more charge coins
+              {coinCopy?.title}
             </AlertDialogTitle>
-            <AlertDialogDescription>
-              {coinShort &&
-              coinShort.needed !== null &&
-              coinShort.balance !== null ? (
-                <>
-                  Your wallet holds <strong>{coinShort.balance} charge coins</strong> and
-                  one session costs {coinShort.needed}. Top up in your wallet and your
-                  charging gun stays yours — you don't need to book again.
-                </>
-              ) : (
-                <>
-                  Your wallet doesn't have enough charge coins for a session yet. Top up
-                  below, then tap “I've started charging” again.
-                </>
-              )}
-            </AlertDialogDescription>
+            <AlertDialogDescription>{coinCopy?.body}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Not now</AlertDialogCancel>
-            <AlertDialogAction onClick={openWalletCard}>Top up my wallet</AlertDialogAction>
+            <AlertDialogAction onClick={openWalletCard}>
+              {coinCopy?.action}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -888,11 +951,12 @@ function SessionCard({
           <div className="mt-4 rounded-lg border border-border/60 bg-background/40 p-3">
             <p className="text-sm font-medium">How long do you want to charge?</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Pick any length up to 1 hour. The admin's default is highlighted.
+              Pick any length from 20 minutes up to 1 hour. The admin's default
+              is highlighted.
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {Array.from(new Set([15, defaultMinutes, 45, 60]))
-                .filter((m) => m >= 5 && m <= 60)
+              {Array.from(new Set([defaultMinutes, 30, 45, 60]))
+                .filter((m) => m >= 20 && m <= 60)
                 .sort((a, b) => a - b)
                 .map((m) => (
                   <Button

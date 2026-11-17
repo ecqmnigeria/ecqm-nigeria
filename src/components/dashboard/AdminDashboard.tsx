@@ -1531,7 +1531,7 @@ function SettingsPanel({
           <Field label="Slot duration (minutes)">
             <Input
               type="number"
-              min={10}
+              min={20}
               max={240}
               value={s.slotDurationMinutes}
               onChange={(e) =>
