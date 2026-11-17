@@ -117,6 +117,20 @@ export function estimateSessionCoins(
   return Math.max(1, Math.ceil(kwh * pricing.coinsPerKwh));
 }
 
+/**
+ * The driver-facing session length for a settings row: pulled onto the
+ * 5-minute grid sessions run on, and clamped to
+ * [MIN_DRIVER_SESSION_MINUTES, MAX_DRIVER_SESSION_MINUTES]. Rows written before
+ * the current floor (or with an off-grid length) are repaired here, so no start
+ * path can open a session below it.
+ */
+export function clampSessionMinutes(minutes: number): number {
+  return Math.min(
+    MAX_DRIVER_SESSION_MINUTES,
+    Math.max(MIN_DRIVER_SESSION_MINUTES, Math.round(minutes / 5) * 5),
+  );
+}
+
 /** Two-decimal round for kWh figures. */
 export function round2(n: number): number {
   return Math.round(n * 100) / 100;

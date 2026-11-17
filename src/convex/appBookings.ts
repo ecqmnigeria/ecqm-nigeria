@@ -3,6 +3,7 @@ import { Id } from "./_generated/dataModel";
 import { query, mutation, type MutationCtx } from "./_generated/server";
 import { ensureSettings, requireUserId } from "./helpers";
 import {
+  clampSessionMinutes,
   estimateSessionCoins,
   fmtTime,
   gunLabel,
@@ -457,18 +458,12 @@ export const startCharging = mutation({
     const settings = await ensureSettings(ctx);
     const pricing = pricingFrom(settings);
     // Session length: the driver's choice when given, otherwise the admin's
-    // configured default. The default is pulled onto the 5-minute grid and
-    // clamped to the accepted range, so a short or off-grid configured length
-    // can't make a plain "I've started charging" fail.
+    // configured default, clamped by the same helper every start path uses so a
+    // short or off-grid configured length can't make a plain "I've started
+    // charging" fail.
     const sessionMinutes =
       args.minutes === undefined
-        ? Math.min(
-            MAX_DRIVER_SESSION_MINUTES,
-            Math.max(
-              MIN_DRIVER_SESSION_MINUTES,
-              Math.round(settings.slotDurationMinutes / 5) * 5,
-            ),
-          )
+        ? clampSessionMinutes(settings.slotDurationMinutes)
         : Math.round(args.minutes);
     if (
       !Number.isFinite(sessionMinutes) ||

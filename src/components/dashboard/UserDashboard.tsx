@@ -26,6 +26,12 @@ import {
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import {
+  CHARGE_SESSION_MINUTES,
+  MAX_DRIVER_SESSION_MINUTES,
+  MIN_DRIVER_SESSION_MINUTES,
+  clampSessionMinutes,
+} from "@/convex/util";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -273,12 +279,10 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
   // Session length the driver picked for their next charge (null = admin's
   // default). Floored at 20 minutes and capped at one hour by the backend.
   const [sessionMinutes, setSessionMinutes] = useState<number | null>(null);
-  // The admin's configured length, pulled onto the 5-minute grid and clamped to
-  // what the server accepts (20–60 min), so the highlighted default can never
-  // be a length startCharging would reject.
-  const defaultMinutes = Math.min(
-    60,
-    Math.max(20, Math.round((settings?.slotDurationMinutes ?? 45) / 5) * 5),
+  // The admin's configured length, clamped by the same helper the server uses,
+  // so the highlighted default can never be a length startCharging would reject.
+  const defaultMinutes = clampSessionMinutes(
+    settings?.slotDurationMinutes ?? CHARGE_SESSION_MINUTES,
   );
   const chosenMinutes = sessionMinutes ?? defaultMinutes;
   // One friendly money popup for both refusals: booking needs some coins in the
@@ -560,7 +564,7 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
         <StatCard
           icon={<Clock className="size-4" />}
           label="Charge time per driver"
-          value={settings ? `${settings.slotDurationMinutes} min` : "…"}
+          value={settings ? `${defaultMinutes} min` : "…"}
         />
       </div>
 
@@ -754,7 +758,7 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
               <p className="text-sm text-muted-foreground">
                 You have no booking today. Pick a slot above — every driver gets{" "}
                 {settings
-                  ? `${settings.slotDurationMinutes} minutes`
+                  ? `${defaultMinutes} minutes`
                   : "the operator's configured session length"}
                 .
               </p>
@@ -808,8 +812,11 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2">
-              <Coins className="size-5 text-primary" />
+            <AlertDialogTitle>
+              {/* Inline, not a flex row: the dialog header centres its text on
+                  mobile, and a flex sibling would strand the icon at the far
+                  left of the centred, wrapped title. */}
+              <Coins className="mr-2 inline size-5 align-middle text-primary" />
               {coinCopy?.title}
             </AlertDialogTitle>
             <AlertDialogDescription>{coinCopy?.body}</AlertDialogDescription>
@@ -951,12 +958,23 @@ function SessionCard({
           <div className="mt-4 rounded-lg border border-border/60 bg-background/40 p-3">
             <p className="text-sm font-medium">How long do you want to charge?</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Pick any length from 20 minutes up to 1 hour. The admin's default
-              is highlighted.
+              Pick any length from {MIN_DRIVER_SESSION_MINUTES} minutes up to 1
+              hour. The admin's default is highlighted.
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {Array.from(new Set([defaultMinutes, 30, 45, 60]))
-                .filter((m) => m >= 20 && m <= 60)
+              {Array.from(
+                new Set([
+                  defaultMinutes,
+                  30,
+                  CHARGE_SESSION_MINUTES,
+                  MAX_DRIVER_SESSION_MINUTES,
+                ]),
+              )
+                .filter(
+                  (m) =>
+                    m >= MIN_DRIVER_SESSION_MINUTES &&
+                    m <= MAX_DRIVER_SESSION_MINUTES,
+                )
                 .sort((a, b) => a - b)
                 .map((m) => (
                   <Button
