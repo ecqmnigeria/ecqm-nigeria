@@ -131,6 +131,16 @@ export function clampSessionMinutes(minutes: number): number {
   );
 }
 
+/**
+ * Length of one bookable slot window: the station's configured duration as-is
+ * (an operator may legitimately run longer slots), but never below the driver
+ * session floor. Slot generation and booking validation must both read this —
+ * when they disagree, the picker offers starts the booking mutation rejects.
+ */
+export function slotGridMinutes(slotDurationMinutes: number): number {
+  return Math.max(MIN_DRIVER_SESSION_MINUTES, slotDurationMinutes);
+}
+
 /** Two-decimal round for kWh figures. */
 export function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -224,8 +234,7 @@ export function generateSlots(
   dateKey: string,
 ): SlotWindow[] {
   const slots: SlotWindow[] = [];
-  const duration =
-    Math.max(MIN_DRIVER_SESSION_MINUTES, slotDurationMinutes) * 60_000;
+  const duration = slotGridMinutes(slotDurationMinutes) * 60_000;
   const open = combineTs(dateKey, openingTime);
   const close = combineTs(dateKey, closingTime);
   if (!Number.isFinite(open) || !Number.isFinite(close) || close <= open) {
