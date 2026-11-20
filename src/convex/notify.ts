@@ -275,63 +275,48 @@ export const dispatch = internalAction({
       results.push({ channel: "push", status: "skipped" });
     }
 
-    // 3. Email — branded per-event template.
+    // 3. Email — branded per-event template, always sent by this deployment.
     //
-    // Which channel OWNS email is decided here, so a driver never gets two
-    // copies of the same alert:
+    // Email is NOT delegated to n8n and is never skipped because a webhook
+    // answered 2xx: a 2xx only proves the workflow fired, not that its Send
+    // Email node delivered anything. Treating that as "already mailed" silently
+    // dropped every admin-configured notification. The notification path now
+    // uses the SAME transport as the sign-in OTP code — SendByte first (then
+    // Brevo, then the VLY gateway) — so anything that reaches a driver's inbox
+    // with an OTP also reaches it with a charging/wallet/booking alert.
     //
-    //  - default (n8n-first): a successful n8n webhook already mailed the
-    //    driver, so the built-in email is NOT sent — it is recorded as
-    //    "handled by n8n workflow — not duplicated".
-    //  - built-in fallback: when n8n is unconfigured, the host is down, the
-    //    workflow is not imported/Active, or no workflow exists for this type,
-    //    the branded template goes out through SendByte → Brevo → gateway.
-    //  - EMAIL_SEND_MODE=direct: always send through the deployment's own
-    //    provider even when n8n answered 2xx. Use this when the n8n workflows
-    //    are automation-only, or when their Send Email node is not delivering
-    //    (a 2xx only proves the webhook fired, not that its mail left).
-    //
-    const directEmailMode =
-      (process.env.EMAIL_SEND_MODE ?? "").trim().toLowerCase() === "direct";
+    // If an n8n workflow also mails the driver, remove its Send Email node: this
+    // side is the source of truth for transactional mail.
     //
     // Admin-editable per-type templates live in emailTemplates (see admin
     // template panel); when a row exists we render from it instead of the
     // built-in, and we re-read it at send time so an edit is reflected in the
     // queued dispatch.
     if (args.emailEnabled && args.email) {
-      if (n8nState === "sent" && !directEmailMode) {
-        results.push({
-          channel: "email",
-          status: "skipped",
-          // The admin panel treats this reason as intentional, not a failure.
-          error: "handled by n8n workflow — not duplicated",
-        });
-      } else {
-        const tpl = await ctx.runQuery(internal.notifications.loadEmailTemplate, {
-          type: args.type,
-          extra,
-          // Only include when present — Convex args must not carry explicit
-          // `undefined` for optional fields.
-          ...(args.bookingId !== undefined ? { bookingId: args.bookingId } : {}),
-        });
-        // loadEmailTemplate always returns a COMPLETE HTML document — the
-        // built-in template already wrapped in the shared branded shell, or
-        // the admin's full-HTML document as-is — so it is sent verbatim.
-        // (Wrapping it again nested a whole document inside another one.)
-        const email = await sendEmail(args.email, tpl.subject, tpl.body, args.message);
-        results.push({
-          channel: "email",
-          status: email.status,
-          // Record WHO got it, WHICH provider delivered, and the provider
-          // message id, so the admin delivery panel can answer "was it sent,
-          // and to where?" — and tell a real provider apart from the test-mode
-          // gateway.
-          ...(email.to ? { to: email.to } : {}),
-          ...(email.channel ? { via: email.channel } : {}),
-          ...(email.messageId ? { messageId: email.messageId } : {}),
-          ...(email.error ? { error: email.error } : {}),
-        });
-      }
+      const tpl = await ctx.runQuery(internal.notifications.loadEmailTemplate, {
+        type: args.type,
+        extra,
+        // Only include when present — Convex args must not carry explicit
+        // `undefined` for optional fields.
+        ...(args.bookingId !== undefined ? { bookingId: args.bookingId } : {}),
+      });
+      // loadEmailTemplate always returns a COMPLETE HTML document — the
+      // built-in template already wrapped in the shared branded shell, or
+      // the admin's full-HTML document as-is — so it is sent verbatim.
+      // (Wrapping it again nested a whole document inside another one.)
+      const email = await sendEmail(args.email, tpl.subject, tpl.body, args.message);
+      results.push({
+        channel: "email",
+        status: email.status,
+        // Record WHO got it, WHICH provider delivered, and the provider
+        // message id, so the admin delivery panel can answer "was it sent,
+        // and to where?" — and tell a real provider apart from the test-mode
+        // gateway.
+        ...(email.to ? { to: email.to } : {}),
+        ...(email.channel ? { via: email.channel } : {}),
+        ...(email.messageId ? { messageId: email.messageId } : {}),
+        ...(email.error ? { error: email.error } : {}),
+      });
     } else {
       results.push({
         channel: "email",
