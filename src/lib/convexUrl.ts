@@ -11,7 +11,7 @@
 // deployment, change ONLY this one string and rebuild. The deployment is not
 // required to be registered in the platform's Keys tab for this to work.
 // ============================================================
-export const CONVEX_URL = "https://honorable-poodle-984.convex.cloud";
+export const CONVEX_URL = "https://patient-fennec-747.convex.cloud";
 
 // Internal: keep the build-time arrival error in one place so it can never
 // silently fire with half the message missing ever again.

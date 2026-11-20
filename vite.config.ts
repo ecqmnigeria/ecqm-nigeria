@@ -13,7 +13,7 @@ export default defineConfig({
     // VITE_CONVEX_URL at build time; the fallback below is only used when
     // the key is absent so no stale value slips in.
     "import.meta.env.VITE_CONVEX_URL": JSON.stringify(
-      process.env.VITE_CONVEX_URL ?? "https://honorable-poodle-984.convex.cloud"
+      process.env.VITE_CONVEX_URL ?? "https://patient-fennec-747.convex.cloud"
     )
   },
   resolve: {
