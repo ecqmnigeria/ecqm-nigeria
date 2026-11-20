@@ -164,6 +164,16 @@ type WalletInfo = {
   }[];
 };
 
+/** Coins the backend will hold for a session of `minutes`, per the pricing in
+ * the wallet snapshot (rounded up, never free). */
+function sessionCoinCost(
+  pricing: Pick<WalletInfo, "chargerPowerKw" | "coinsPerKwh">,
+  minutes: number,
+): number {
+  const kwh = pricing.chargerPowerKw * (Math.max(1, minutes) / 60);
+  return Math.max(1, Math.ceil(kwh * pricing.coinsPerKwh));
+}
+
 function money(amount: number, currency: string): string {
   try {
     return new Intl.NumberFormat("en-NG", {
@@ -292,6 +302,9 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
     context: "book" | "start";
     needed: number;
     balance: number;
+    // Length of the session being paid for, so the popup can price the exact
+    // charge time the driver chose instead of the admin's default.
+    minutes?: number;
   } | null>(null);
 
   /**
@@ -299,12 +312,21 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
    * carries the exact numbers ("needs N charge coins and you have M");
    * otherwise the live wallet query is the best estimate.
    */
-  const showCoinShort = (context: "book" | "start", message?: string) => {
+  const showCoinShort = (
+    context: "book" | "start",
+    message?: string,
+    priced?: { needed: number; balance: number; minutes: number },
+  ) => {
     const nums = message?.match(/needs (\d+) charge coins and you have (\d+)/);
     setCoinShort({
       context,
-      needed: nums ? Number(nums[1]) : (wallet?.sessionCoins ?? 0),
-      balance: nums ? Number(nums[2]) : (wallet?.coins ?? 0),
+      needed: nums
+        ? Number(nums[1])
+        : (priced?.needed ?? wallet?.sessionCoins ?? 0),
+      balance: nums
+        ? Number(nums[2])
+        : (priced?.balance ?? wallet?.coins ?? 0),
+      minutes: priced?.minutes,
     });
   };
 
@@ -421,18 +443,19 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
   };
 
   /** Coins the backend will hold for a session of `minutes`. */
-  const estimateCoins = (minutes: number): number => {
-    if (!wallet) return 0;
-    const kwh = wallet.chargerPowerKw * (Math.max(1, minutes) / 60);
-    return Math.max(1, Math.ceil(kwh * wallet.coinsPerKwh));
-  };
+  const estimateCoins = (minutes: number): number =>
+    wallet ? sessionCoinCost(wallet, minutes) : 0;
 
   const handleStart = async (minutes: number) => {
     const needed = estimateCoins(minutes);
     // The wallet query already knows the balance, so the common case is
     // caught here — the popup explains it instead of the server throwing.
     if (wallet && wallet.coins < needed) {
-      showCoinShort("start");
+      showCoinShort("start", undefined, {
+        needed,
+        balance: wallet.coins,
+        minutes,
+      });
       return;
     }
     try {
@@ -445,7 +468,11 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
       // Pricing can change between the query and the tap, so a refusal from
       // the server still becomes the same friendly popup, with its numbers.
       if (/charge coins and you have/i.test(message)) {
-        showCoinShort("start", message);
+        showCoinShort("start", message, {
+          needed,
+          balance: wallet?.coins ?? 0,
+          minutes,
+        });
         return;
       }
       // Known non-money reasons keep their own wording; anything else is
@@ -525,7 +552,8 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
           body: (
             <>
               Your wallet holds{" "}
-              <strong>{coinShort.balance} charge coins</strong> and one session
+              <strong>{coinShort.balance} charge coins</strong> and a{" "}
+              {coinShort.minutes ? `${coinShort.minutes}-minute` : "full"} session
               costs {coinShort.needed}. Top up in your wallet and your charging
               gun stays yours — you don't need to book again.
             </>
@@ -964,6 +992,7 @@ function SessionCard({
             <div className="mt-2 flex flex-wrap gap-2">
               {Array.from(
                 new Set([
+                  MIN_DRIVER_SESSION_MINUTES,
                   defaultMinutes,
                   30,
                   CHARGE_SESSION_MINUTES,
@@ -990,24 +1019,8 @@ function SessionCard({
             {wallet && (
               <p className="mt-2 text-xs text-muted-foreground">
                 Balance {wallet.coins} coins · {chosenMinutes} min uses about{" "}
-                {Math.max(
-                  1,
-                  Math.ceil(
-                    wallet.chargerPowerKw *
-                      (chosenMinutes / 60) *
-                      wallet.coinsPerKwh,
-                  ),
-                )}{" "}
-                coins.
-                {wallet.coins <
-                Math.max(
-                  1,
-                  Math.ceil(
-                    wallet.chargerPowerKw *
-                      (chosenMinutes / 60) *
-                      wallet.coinsPerKwh,
-                  ),
-                )
+                {sessionCoinCost(wallet, chosenMinutes)} coins.
+                {wallet.coins < sessionCoinCost(wallet, chosenMinutes)
                   ? " Top up in the Wallet tab before you start."
                   : ""}
               </p>
