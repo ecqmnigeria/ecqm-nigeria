@@ -173,9 +173,11 @@ type DeliveryDetail = {
   status: string;
   error?: string;
   // Email channel: recorded by notify.sendEmail so admins can see WHO got the
-  // message and the provider message id when delivery needs tracing.
+  // message, WHICH provider carried it (sendbyte / brevo / vly-gateway) and
+  // the provider message id when delivery needs tracing.
   to?: string;
   messageId?: string;
+  via?: string;
 };
 type NotificationLogRow = {
   _id: string;
@@ -2037,11 +2039,16 @@ function PushDeliveryPanel() {
   const status = useQuery(api.pushConfig.channelStatus);
   const ensureKeys = useAction(api.vapidAdmin.ensureKeys);
   const checkWebhooks = useAction(api.n8nHealth.checkWebhooks);
+  const sendTestEmail = useAction(api.emailTest.sendTestEmail);
   const recent = useQuery(api.notifications.allHistory, { limit: 12 }) as
     | NotificationLogRow[]
     | undefined;
   const [working, setWorking] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<
+    { ok: boolean; text: string } | null
+  >(null);
   const [health, setHealth] = useState<{
     baseConfigured: boolean;
     results: {
@@ -2071,6 +2078,34 @@ function PushDeliveryPanel() {
     }
   };
 
+  const runTestEmail = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await sendTestEmail({});
+      setTestResult(
+        res.status === "sent"
+          ? {
+              ok: true,
+              text: `Delivered via ${res.channel ?? "unknown provider"} to ${res.to}${
+                res.messageId ? ` (id ${res.messageId})` : ""
+              }.`,
+            }
+          : {
+              ok: false,
+              text: res.error ?? "The provider rejected the test email.",
+            },
+      );
+    } catch (e) {
+      setTestResult({
+        ok: false,
+        text: e instanceof Error ? e.message : "Test send failed.",
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
+
   const provision = async () => {
     setWorking(true);
     try {
@@ -2091,7 +2126,14 @@ function PushDeliveryPanel() {
     {
       key: "email",
       label: "Email",
-      hint: "Branded transactional email for every event",
+      hint:
+        status?.emailProvider === "sendbyte"
+          ? "Branded transactional email via SendByte"
+          : status?.emailProvider === "brevo"
+            ? "Branded transactional email via Brevo"
+            : status?.emailProvider === "vly-gateway"
+              ? "VLY gateway only — testing mode delivers to whitelisted test addresses; set SENDBYTE_API_KEY + SENDBYTE_SENDER_EMAIL for real inboxes"
+              : "No email provider configured — set SENDBYTE_API_KEY + SENDBYTE_SENDER_EMAIL",
       ok: status?.email ?? false,
     },
     {
@@ -2140,6 +2182,34 @@ function PushDeliveryPanel() {
             </Badge>
           </div>
         ))}
+        {status?.email && (
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
+            <div>
+              <p className="text-sm font-medium">Test email delivery</p>
+              <p className="text-xs text-muted-foreground">
+                Sends a real email through the configured provider and reports
+                exactly what it answered.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={testing}
+              onClick={runTestEmail}
+            >
+              {testing ? "Sending…" : "Send test"}
+            </Button>
+          </div>
+        )}
+        {testResult && (
+          <p
+            className={
+              testResult.ok ? "text-xs text-emerald-400" : "text-xs text-destructive"
+            }
+          >
+            {testResult.text}
+          </p>
+        )}
         {!status?.push && (
           <Button onClick={provision} disabled={working} className="glow-lime-sm">
             {working ? "Generating…" : "Enable Web Push (generate keys)"}
@@ -2255,6 +2325,8 @@ function PushDeliveryPanel() {
                           .map(
                             (d) =>
                               `${d.channel}: ${d.status}${
+                                d.channel === "email" && d.via ? ` via ${d.via}` : ""
+                              }${
                                 d.status !== "sent" && d.error
                                   ? ` (${d.error})`
                                   : ""
@@ -2265,8 +2337,9 @@ function PushDeliveryPanel() {
                     )}
                     {emailFailed && (
                       <p className="mt-1 text-destructive">
-                        Email failed — check the error above (commonly a missing
-                        VLY integration key or an unverified sender domain).
+                        Email failed — check the error above (commonly no
+                        SENDBYTE/BREVO key, an unverified sender domain, or no
+                        email address on the account).
                       </p>
                     )}
                   </div>

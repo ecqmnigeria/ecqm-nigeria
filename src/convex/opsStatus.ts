@@ -1,6 +1,7 @@
 import { internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { TURN_SOON_MINUTES, GRACE_PERIOD_MINUTES, todayKey } from "./util";
+import { emailProviderLabel } from "./emailConfig";
 
 /**
  * Read-only snapshot behind the public GET /api/ops/status diagnostic (http.ts).
@@ -127,9 +128,13 @@ export const build = internalQuery({
     }
 
     // ── Email gateway configuration (no secrets) ──
+    // Notification email goes through the deployment's own provider first
+    // (SendByte, then Brevo) before the testing-mode VLY gateway, so report the
+    // transport that will actually carry the mail.
+    const emailProvider = emailProviderLabel();
     const emailGateway = {
-      configured:
-        !!(process.env.VLY_INTEGRATION_KEY ?? process.env.VLY_EMAIL_API_KEY ?? process.env.VLY_API_KEY),
+      configured: emailProvider !== null,
+      provider: emailProvider,
       fromAddress: process.env.EVENT_FROM ?? null,
       error: null as string | null,
     };

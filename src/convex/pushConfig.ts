@@ -1,5 +1,6 @@
 import { query } from "./_generated/server";
 import { requireUserId } from "./helpers";
+import { emailProviderLabel } from "./emailConfig";
 
 /**
  * The VAPID public key for Web Push — resolved in this order:
@@ -22,19 +23,21 @@ export const channelStatus = query({
   handler: async (ctx) => {
     await requireUserId(ctx);
     const dbKeys = await ctx.db.query("pushKeys").first();
+    // Notification email is sent through the deployment's OWN provider first
+    // (SendByte, then Brevo) and only falls back to the shared VLY gateway —
+    // which runs in testing mode and delivers to whitelisted test addresses
+    // only. Report the transport that will actually carry the mail, so
+    // "Active" here never means "accepted by a gateway that drops it", and
+    // "Not configured" never hides a configured SendByte key.
+    const emailProvider = emailProviderLabel();
     return {
       n8n: Boolean(process.env.N8N_WEBHOOK_BASE_URL),
       push: Boolean(
         process.env.VAPID_PUBLIC_KEY ||
           (dbKeys?.publicKey && dbKeys?.privateKey),
       ),
-      // The VLY integration gateway reads VLY_INTEGRATION_KEY (auto-injected
-      // per integrations.md). Legacy/optional alternates are still honoured.
-      email: Boolean(
-        process.env.VLY_INTEGRATION_KEY ??
-          process.env.VLY_EMAIL_API_KEY ??
-          process.env.VLY_API_KEY,
-      ),
+      email: Boolean(emailProvider),
+      emailProvider,
     };
   },
 });

@@ -848,8 +848,8 @@ export const sweep = internalMutation({
         pushSubscription: sub
           ? { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth }
           : null,
-        emailEnabled: prefs ? prefs.emailEnabled : settingsRow2.emailNotifications,
-        pushEnabled: prefs ? prefs.pushEnabled : settingsRow2.pushNotifications,
+        emailEnabled: prefs ? prefs.emailEnabled : settingsRow2.emailNotifications !== false,
+        pushEnabled: prefs ? prefs.pushEnabled : settingsRow2.pushNotifications !== false,
         removeSubscription: true,
       });
     }

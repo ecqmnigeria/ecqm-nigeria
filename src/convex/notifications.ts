@@ -8,6 +8,20 @@ import { requireAdminId, requireUserId, getSettingsOrDefault } from "./helpers";
 import { notificationTypeValidator, ROLES } from "./schema";
 import { fmtHm12, fmtTime } from "./util";
 
+/** The signed-in caller's email address (used by the admin test-send action). */
+export const callerEmail = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    try {
+      const userId = await requireUserId(ctx);
+      const user = await ctx.db.get(userId);
+      return user?.email ?? null;
+    } catch {
+      return null;
+    }
+  },
+});
+
 /** Whether the calling session is an admin (action-side authorization). */
 export const callerIsAdmin = internalQuery({
   args: {},
@@ -218,10 +232,15 @@ export const logNotification = internalMutation({
       .query("userNotificationPrefs")
       .withIndex("by_user", (q) => q.eq("userId", args.userId))
       .unique();
+    // `!== false` (not a raw read): a settings row written before these
+    // columns existed has them undefined, and passing `undefined` into the
+    // dispatch action's required `emailEnabled: v.boolean()` made Convex reject
+    // the scheduled call — every notification then silently delivered nothing
+    // at all (no email, no push) while still appearing in the in-app bell.
     const emailEnabled = prefs
       ? prefs.emailEnabled
-      : settings.emailNotifications;
-    const pushEnabled = prefs ? prefs.pushEnabled : settings.pushNotifications;
+      : settings.emailNotifications !== false;
+    const pushEnabled = prefs ? prefs.pushEnabled : settings.pushNotifications !== false;
 
     await ctx.scheduler.runAfter(0, internal.notify.dispatch, {
       logId,

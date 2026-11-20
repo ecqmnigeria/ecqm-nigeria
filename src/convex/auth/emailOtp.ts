@@ -148,8 +148,17 @@ async function sendVerificationRequest(
           typeof sendbyteBody.error === "string"
             ? sendbyteBody.error
             : sendbyteBody.error?.message;
+        // Keep the provider's machine-readable code and request id: quota,
+        // payment and domain problems are only actionable when named.
+        const errCode =
+          typeof sendbyteBody.error === "object" && sendbyteBody.error !== null
+            ? sendbyteBody.error.code
+            : undefined;
+        const requestId = sendbyteRes.headers.get("x-request-id");
         channelStatus.push(
-          `sendbyte: HTTP ${sendbyteRes.status}${detail ? " — " + detail : ""}`,
+          `sendbyte: HTTP ${sendbyteRes.status}${errCode ? ` ${errCode}` : ""}${
+            detail ? " — " + detail : ""
+          }${requestId ? ` (request ${requestId})` : ""}`,
         );
         console.warn(
           `[ECQM] SendByte OTP send failed: ${channelStatus[channelStatus.length - 1]}`,
