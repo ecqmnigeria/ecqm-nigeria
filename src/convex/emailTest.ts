@@ -6,6 +6,19 @@ import { internal } from "./_generated/api";
 import { emailShell } from "./emailTemplates";
 import { directEmailProvider } from "./emailConfig";
 import { sendEmail } from "./emailTransport";
+import type { EmailSendResult } from "./emailTransport";
+
+/**
+ * The result is spelled out instead of inferred: this action reads
+ * `internal.notifications.*`, and on a stale `_generated/api.d.ts` Convex's
+ * inference can loop through it (TS7022/TS7023 "referenced in its own
+ * initializer"). An explicit type keeps the action's contract stable either
+ * way.
+ */
+type TestEmailResult = EmailSendResult & {
+  to: string;
+  provider: ReturnType<typeof directEmailProvider>;
+};
 
 /**
  * Admin: send a real test email through the SAME transport notification mail
@@ -19,7 +32,7 @@ import { sendEmail } from "./emailTransport";
  */
 export const sendTestEmail = action({
   args: { to: v.optional(v.string()) },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<TestEmailResult> => {
     const isAdmin = await ctx.runQuery(internal.notifications.callerIsAdmin, {});
     if (!isAdmin) throw new Error("Admin access required.");
 
