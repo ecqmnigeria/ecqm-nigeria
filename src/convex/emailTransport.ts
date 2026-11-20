@@ -23,6 +23,7 @@ import {
   brandedSender,
   brevoSender,
   directEmailProvider,
+  sendbyteReplyTo,
   sendbyteSender,
 } from "./emailConfig";
 
@@ -114,6 +115,9 @@ export async function sendViaSendByte(
         subject,
         html,
         text,
+        // A reply goes to the support inbox when SENDBYTE_REPLY_TO is set;
+        // otherwise the From address receives it, as before.
+        ...(sendbyteReplyTo() ? { reply_to: sendbyteReplyTo() } : {}),
       }),
       signal: AbortSignal.timeout(10_000),
     });

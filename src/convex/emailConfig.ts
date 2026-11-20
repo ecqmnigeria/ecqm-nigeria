@@ -36,6 +36,19 @@ export function sendbyteSender(): string | null {
   return eventFrom && eventFrom.length > 0 ? eventFrom : null;
 }
 
+/**
+ * Where replies go, from SENDBYTE_REPLY_TO (comma-separated = several
+ * addresses). Unset means replies go to the sender itself, which is the normal
+ * support-inbox behaviour, so nothing extra is sent.
+ */
+export function sendbyteReplyTo(): string[] | null {
+  const configured = (process.env.SENDBYTE_REPLY_TO ?? "")
+    .split(",")
+    .map((address) => address.trim())
+    .filter((address) => address.length > 0);
+  return configured.length > 0 ? configured : null;
+}
+
 /** The address Brevo sends from (same fallback rule as SendByte). */
 export function brevoSender(): string | null {
   const explicit = process.env.BREVO_SENDER_EMAIL?.trim();

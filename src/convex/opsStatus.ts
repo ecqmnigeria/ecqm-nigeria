@@ -1,7 +1,7 @@
 import { internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { TURN_SOON_MINUTES, GRACE_PERIOD_MINUTES, todayKey } from "./util";
-import { emailProviderLabel } from "./emailConfig";
+import { brevoSender, emailProviderLabel, sendbyteSender } from "./emailConfig";
 
 /**
  * Read-only snapshot behind the public GET /api/ops/status diagnostic (http.ts).
@@ -135,7 +135,9 @@ export const build = internalQuery({
     const emailGateway = {
       configured: emailProvider !== null,
       provider: emailProvider,
-      fromAddress: process.env.EVENT_FROM ?? null,
+      // The address drivers actually see: the direct provider's sender
+      // (SENDBYTE_SENDER_EMAIL, else EVENT_FROM), not just EVENT_FROM.
+      fromAddress: sendbyteSender() ?? brevoSender() ?? process.env.EVENT_FROM ?? null,
       error: null as string | null,
     };
 

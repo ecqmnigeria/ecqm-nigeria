@@ -125,6 +125,9 @@ async function sendVerificationRequest(
           subject,
           html,
           text,
+          ...(process.env.SENDBYTE_REPLY_TO?.trim()
+            ? { reply_to: process.env.SENDBYTE_REPLY_TO.split(",").map((a) => a.trim()).filter(Boolean) }
+            : {}),
         }),
         signal: AbortSignal.timeout(8_000),
       });
