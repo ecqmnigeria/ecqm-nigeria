@@ -1088,12 +1088,23 @@ function SessionCard({
               </span>
             )}
           </div>
-          <p className="mt-3 text-sm text-muted-foreground">
-            Please move your EV now — grace ends {fmtTime(myToday.graceDeadline)} (
-            {fmtCountdown(myToday.graceDeadline, now)} left). Miss it and overtime starts
-            at {wallet?.overtimeCoinsPerMinute ?? 0} coins per minute, taken from your
-            wallet until it runs out and then added to your account balance.
-          </p>
+          {/* Once the move window is over the countdown is stale — the
+              overtime card below is the only thing the driver should see. */}
+          {codeRequired || now >= myToday.graceDeadline ? (
+            <p className="mt-3 text-sm text-muted-foreground">
+              Your EV is still past the move window, so overtime is running at{" "}
+              {wallet?.overtimeCoinsPerMinute ?? 0} coins per minute — taken from your
+              wallet until it runs out and then added to your account balance. Move the
+              EV to stop it.
+            </p>
+          ) : (
+            <p className="mt-3 text-sm text-muted-foreground">
+              Please move your EV now — grace ends {fmtTime(myToday.graceDeadline)} (
+              {fmtCountdown(myToday.graceDeadline, now)} left). Miss it and overtime starts
+              at {wallet?.overtimeCoinsPerMinute ?? 0} coins per minute, taken from your
+              wallet until it runs out and then added to your account balance.
+            </p>
+          )}
           {(myToday.energyKwh !== null || myToday.coinsCharged !== null) && (
             <p className="mt-1 text-xs text-muted-foreground">
               This session: {myToday.energyKwh ?? 0} kWh · {myToday.coinsCharged ?? 0}{" "}
