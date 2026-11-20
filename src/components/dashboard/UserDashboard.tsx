@@ -31,6 +31,7 @@ import {
   MAX_DRIVER_SESSION_MINUTES,
   MIN_DRIVER_SESSION_MINUTES,
   clampSessionMinutes,
+  sessionLengths,
 } from "@/convex/util";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -986,35 +987,21 @@ function SessionCard({
           <div className="mt-4 rounded-lg border border-border/60 bg-background/40 p-3">
             <p className="text-sm font-medium">How long do you want to charge?</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Pick any length from {MIN_DRIVER_SESSION_MINUTES} minutes up to 1
-              hour. The admin's default is highlighted.
+              Pick any length from {MIN_DRIVER_SESSION_MINUTES} to{" "}
+              {MAX_DRIVER_SESSION_MINUTES} minutes. The admin's default is
+              highlighted.
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {Array.from(
-                new Set([
-                  MIN_DRIVER_SESSION_MINUTES,
-                  defaultMinutes,
-                  30,
-                  CHARGE_SESSION_MINUTES,
-                  MAX_DRIVER_SESSION_MINUTES,
-                ]),
-              )
-                .filter(
-                  (m) =>
-                    m >= MIN_DRIVER_SESSION_MINUTES &&
-                    m <= MAX_DRIVER_SESSION_MINUTES,
-                )
-                .sort((a, b) => a - b)
-                .map((m) => (
-                  <Button
-                    key={m}
-                    size="sm"
-                    variant={chosenMinutes === m ? "default" : "outline"}
-                    onClick={() => onChooseMinutes(m)}
-                  >
-                    {m} min{m === defaultMinutes ? " · default" : ""}
-                  </Button>
-                ))}
+              {sessionLengths().map((m) => (
+                <Button
+                  key={m}
+                  size="sm"
+                  variant={chosenMinutes === m ? "default" : "outline"}
+                  onClick={() => onChooseMinutes(m)}
+                >
+                  {m} min{m === defaultMinutes ? " · default" : ""}
+                </Button>
+              ))}
             </div>
             {wallet && (
               <p className="mt-2 text-xs text-muted-foreground">

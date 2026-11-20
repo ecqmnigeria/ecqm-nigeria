@@ -9,6 +9,22 @@ export const MAX_DRIVER_SESSION_MINUTES = 60;
 /** Shortest charge a driver may pick — a shorter gun hold isn't worth a bay. */
 export const MIN_DRIVER_SESSION_MINUTES = 20;
 
+/** Grid the driver's session-length chips step on (20, 25, … 60 minutes). */
+export const SESSION_STEP_MINUTES = 5;
+
+/** Every length a driver may pick, in ascending order. */
+export function sessionLengths(): number[] {
+  const lengths: number[] = [];
+  for (
+    let m = MIN_DRIVER_SESSION_MINUTES;
+    m <= MAX_DRIVER_SESSION_MINUTES;
+    m += SESSION_STEP_MINUTES
+  ) {
+    lengths.push(m);
+  }
+  return lengths;
+}
+
 /**
  * After a session's end time, this short window still lets the driver mark the
  * EV as moved themselves. Past it, the gun is in overtime and only a move code
