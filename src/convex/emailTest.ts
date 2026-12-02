@@ -18,7 +18,7 @@ type TestEmailResult = EmailSendResult & { to: string };
 
 /**
  * Admin: send a real test email through the SAME transport notification mail
- * uses (OneSignal → Brevo → VLY gateway) and report exactly what the provider
+ * uses (SendByte → Brevo → VLY gateway) and report exactly what the provider
  * answered.
  *
  * This exists because "the email didn't arrive" cannot be diagnosed from the

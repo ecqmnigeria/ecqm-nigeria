@@ -1,12 +1,7 @@
 import { internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { todayKey } from "./util";
-import {
-  emailFromAddress,
-  emailProviderLabel,
-  oneSignalAppId,
-  oneSignalAppIdProblem,
-} from "./emailConfig";
+import { emailFromAddress, emailProviderLabel } from "./emailConfig";
 
 /**
  * Read-only snapshot behind the public GET /api/ops/status diagnostic (http.ts).
@@ -132,23 +127,15 @@ export const build = internalQuery({
 
     // ── Email gateway configuration (no secrets) ──
     // Notification email goes through the deployment's own provider first
-    // (OneSignal, then Brevo) before the testing-mode VLY gateway, so report the
+    // (SendByte, then Brevo) before the testing-mode VLY gateway, so report the
     // transport that will actually carry the mail.
     const emailProvider = emailProviderLabel();
     const emailGateway = {
       configured: emailProvider !== null,
       provider: emailProvider,
-      // The address drivers actually see: OneSignal's branded sender on the
-      // verified domain, else the fallback provider's sender.
+      // The address drivers actually see: SendByte's sender on the verified
+      // domain, else the fallback provider's sender.
       fromAddress: emailFromAddress(),
-      // The app id is a public identifier (OneSignal's docs say so explicitly),
-      // and naming the app the deployment actually targets is what separates
-      // "wrong app id" from "wrong key" when a send is rejected.
-      appId: emailProvider === "onesignal" ? oneSignalAppId() : null,
-      // A configured-but-unusable app id is the one failure this panel can
-      // name before a send is attempted.
-      error:
-        emailProvider === "onesignal" ? oneSignalAppIdProblem() : null,
     };
 
     return {

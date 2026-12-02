@@ -105,7 +105,7 @@ async function sendVerificationRequest(
   }
 
   // Channel 2 — the shared transactional transport (src/convex/emailTransport):
-  // OneSignal → Brevo → VLY gateway, the same senders, fallback order and
+  // SendByte → Brevo → VLY gateway, the same senders, fallback order and
   // branded From header as every booking/wallet notification, because it IS
   // that code. Re-implementing the provider requests here is how this path
   // drifted to reading EVENT_FROM_NAME raw (an old MTN/ECQM value would have
@@ -210,19 +210,8 @@ async function sendVerificationRequest(
 
   // No channel delivered. Record AND throw so both the CLI (unmasked) and the
   // form (record-driven) can tell the user exactly what happened.
-  //
-  // The remedy depends on WHY everything failed. A refused app id or key is a
-  // credentials problem, but "Email sending for this app has been disabled"
-  // is OneSignal's answer when the app id and API key are both valid and
-  // OneSignal has switched the app's EMAIL CHANNEL off (their docs: the channel
-  // is disabled separately from the app, and only their support can re-enable
-  // it). Telling the admin to re-set the env vars in that case sends them in a
-  // circle, so name the actual fix instead.
-  const oneSignalEmailDisabled =
-    /email sending for this app has been disabled/i.test(summary);
-  const FIX_NOTE = oneSignalEmailDisabled
-    ? "Admin fix: OneSignal accepted the app id and API key but has switched EMAIL SENDING OFF for this app. In the OneSignal dashboard open Settings → Platforms → Email and activate (or re-enable) email, keeping evcharging.pro-codesolutions.com verified; if it already shows as active, email support@onesignal.com — only they can re-enable a channel they disabled. Meanwhile setting BREVO_API_KEY + BREVO_SENDER_EMAIL (an address verified as a sender in Brevo) on this Convex deployment makes mail fall over to Brevo automatically. You can continue as a guest meanwhile."
-    : "Admin fix set: set ONESIGNAL_APP_ID + ONESIGNAL_API_KEY (the app whose domain evcharging.pro-codesolutions.com is verified and whose email channel is enabled) or BREVO_API_KEY + BREVO_SENDER_EMAIL in the Convex environment — the Freebuff gateway's email endpoints only deliver to test addresses in their current mode. You can continue as a guest meanwhile.";
+  const FIX_NOTE =
+    "Admin fix: set SENDBYTE_API_KEY + SENDBYTE_SENDER_EMAIL in the Convex environment — the From address must be on a domain verified in the SendByte dashboard, and an sk_test_ key never delivers (sandbox only). BREVO_API_KEY + BREVO_SENDER_EMAIL (an address verified as a sender in Brevo) is the automatic fallback. The Freebuff gateway's email endpoints only deliver to test addresses in their current mode. You can continue as a guest meanwhile.";
   const FAILURE_MESSAGE = `Could not email your sign-in code (${Date.now() - sendStartedAt}ms). Attempted channels: ${summary}. ${FIX_NOTE}`;
   await recordSendStatus(ctx, email, "failed", undefined, FAILURE_MESSAGE);
   throw new ConvexError(FAILURE_MESSAGE);

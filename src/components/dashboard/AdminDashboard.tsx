@@ -173,7 +173,7 @@ type DeliveryDetail = {
   status: string;
   error?: string;
   // Email channel: recorded by notify.sendEmail so admins can see WHO got the
-  // message, WHICH provider carried it (onesignal / brevo / vly-gateway) and
+  // message, WHICH provider carried it (sendbyte / brevo / vly-gateway) and
   // the provider message id when delivery needs tracing.
   to?: string;
   messageId?: string;
@@ -2127,13 +2127,13 @@ function PushDeliveryPanel() {
       key: "email",
       label: "Email",
       hint:
-        status?.emailProvider === "onesignal"
-          ? "Branded transactional email via OneSignal"
+        status?.emailProvider === "sendbyte"
+          ? "Branded transactional email via SendByte"
           : status?.emailProvider === "brevo"
             ? "Branded transactional email via Brevo"
             : status?.emailProvider === "vly-gateway"
-              ? "VLY gateway only — testing mode delivers to whitelisted test addresses; set ONESIGNAL_APP_ID + ONESIGNAL_API_KEY for real inboxes"
-              : "No email provider configured — set ONESIGNAL_APP_ID + ONESIGNAL_API_KEY",
+              ? "VLY gateway only — testing mode delivers to whitelisted test addresses; set SENDBYTE_API_KEY + SENDBYTE_SENDER_EMAIL for real inboxes"
+              : "No email provider configured — set SENDBYTE_API_KEY + SENDBYTE_SENDER_EMAIL",
       ok: status?.email ?? false,
     },
     {
@@ -2338,7 +2338,7 @@ function PushDeliveryPanel() {
                     {emailFailed && (
                       <p className="mt-1 text-destructive">
                         Email failed — check the error above (commonly no
-                        ONESIGNAL/BREVO key, an unverified sender domain, or no
+                        SENDBYTE/BREVO key, an unverified sender domain, or no
                         email address on the account).
                       </p>
                     )}

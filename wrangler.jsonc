@@ -1,0 +1,17 @@
+{
+  // Cloudflare Workers static-assets deployment for the Vite SPA.
+  //
+  // The app's data layer is Convex (hosted), so the Worker serves only the
+  // built front end from ./dist. `not_found_handling: single-page-application`
+  // makes every unmatched path fall back to index.html, which is what
+  // react-router's BrowserRouter needs for deep links such as /admin/queue.
+  //
+  // Deploy with:  npm run build && npx wrangler deploy
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "procode-ev-charging",
+  "compatibility_date": "2026-12-02",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}

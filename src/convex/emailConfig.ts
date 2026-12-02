@@ -44,9 +44,9 @@ export function brandedSender(): { name: string; address: string } {
 
 /**
  * A secret pasted with the quotes or whitespace its shell/dashboard showed it
- * in is not usable as-is: OneSignal answers "Failed to parse app_id from
- * request" when the value is `"abc-…"` rather than `abc-…`. Strip only the
- * wrapping quotes and surrounding space, never anything inside the value.
+ * in is not usable as-is: a provider answers `authentication_error` when the
+ * value is `"sk_live_…"` rather than `sk_live_…`. Strip only the wrapping
+ * quotes and surrounding space, never anything inside the value.
  */
 function cleanSecret(value: string | undefined): string | null {
   const raw = value?.trim();
@@ -57,76 +57,42 @@ function cleanSecret(value: string | undefined): string | null {
 }
 
 /**
- * OneSignal app ids are UUIDs; anything else is rejected by the API with
- * "Failed to parse app_id from request" (verified against the live endpoint).
- * The accepted form is exactly 8-4-4-4-12 hex digits — any UUID version, and
- * OneSignal tolerates surrounding braces — but NOT stray whitespace, quotes or
- * any other text in the value.
- */
-const UUID_RE =
-  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-
-/**
- * OneSignal app id (the app that owns the verified sending domain).
+ * SendByte API key — server-side only, never sent to the browser.
  *
- * A dashboard URL, an `app_id=…` snippet or a quoted copy all contain the app
- * id verbatim, so the UUID is recovered from the value instead of failing the
- * send over formatting. A value with no UUID in it at all is reported by
- * `oneSignalAppIdProblem()` rather than being forwarded to OneSignal.
+ * A key pasted with the quotes its shell/dashboard showed it in is stripped
+ * rather than forwarded: SendByte answers `authentication_error` for a value
+ * that still carries them.
  */
-export function oneSignalAppId(): string | null {
-  const raw = cleanSecret(process.env.ONESIGNAL_APP_ID);
-  if (!raw) return null;
-  const match = UUID_RE.exec(raw);
-  return match ? match[0].toLowerCase() : null;
-}
-
-/** OneSignal REST API key — server-side only, never sent to the browser. */
-export function oneSignalApiKey(): string | null {
-  return cleanSecret(process.env.ONESIGNAL_API_KEY);
+export function sendbyteApiKey(): string | null {
+  return cleanSecret(process.env.SENDBYTE_API_KEY);
 }
 
 /**
- * Why the configured app id cannot be sent to OneSignal, or null when it can.
- *
- * OneSignal's own error for a bad id ("Failed to parse app_id from request")
- * doesn't say which variable is wrong, so the transport reports this instead.
- * The value itself is never echoed or logged — only its length.
+ * The address SendByte sends from: SENDBYTE_SENDER_EMAIL when set, otherwise
+ * an EXPLICIT EVENT_FROM. The built-in support address is deliberately not a
+ * fallback — it is only usable once its domain is verified in SendByte, and a
+ * live sk_live_ key refuses to send from an unverified domain.
  */
-export function oneSignalAppIdProblem(): string | null {
-  const raw = process.env.ONESIGNAL_APP_ID;
-  if (!raw?.trim()) return null; // unset is reported as "not configured"
-  if (oneSignalAppId()) return null;
-  const value = cleanSecret(raw) ?? "";
-  const preview = value.slice(0, 4) || "(empty)";
-  const shape =
-    `no app id UUID (e.g. 12345678-90ab-cdef-1234-567890abcdef) appears in the ` +
-    `value set — it is ${value.length} characters starting "${preview}"`;
-  if (/^os_v2_/.test(value)) {
-    return `ONESIGNAL_APP_ID holds a OneSignal API key, not an app id — ${shape}`;
-  }
-  if (/^https?:/i.test(value)) {
-    return `ONESIGNAL_APP_ID is a dashboard URL with no app id in it — ${shape}`;
-  }
-  return `ONESIGNAL_APP_ID is malformed — ${shape}`;
+export function sendbyteSender(): string | null {
+  const explicit = cleanAddress(process.env.SENDBYTE_SENDER_EMAIL, "");
+  if (explicit) return explicit;
+  return cleanAddress(process.env.EVENT_FROM, "") || null;
 }
 
 /**
- * The address OneSignal sends from. Defaults to the support address on the
- * verified domain; OneSignal rejects a send from an address its domain
- * verification does not cover, so the default is what the dashboard was
- * configured with.
+ * Where replies go, from SENDBYTE_REPLY_TO (comma-separated = several
+ * addresses). Unset means replies go to the sender itself, which is the normal
+ * support-inbox behaviour, so nothing extra is sent.
  */
-export function oneSignalSender(): string {
-  return cleanAddress(process.env.ONESIGNAL_FROM_ADDRESS, SUPPORT_EMAIL);
+export function sendbyteReplyTo(): string[] | null {
+  const configured = (process.env.SENDBYTE_REPLY_TO ?? "")
+    .split(",")
+    .map((address) => address.trim())
+    .filter((address) => address.length > 0);
+  return configured.length > 0 ? configured : null;
 }
 
-/** Where replies go: the support inbox, unless explicitly overridden. */
-export function oneSignalReplyTo(): string {
-  return cleanAddress(process.env.ONESIGNAL_REPLY_TO, SUPPORT_EMAIL);
-}
-
-/** The address Brevo sends from (fallback provider only). */
+/** The address Brevo sends from (same fallback rule as SendByte). */
 export function brevoSender(): string | null {
   return (
     cleanAddress(process.env.BREVO_SENDER_EMAIL, "") ||
@@ -138,13 +104,17 @@ export function brevoSender(): string | null {
 /**
  * The transactional provider this deployment controls, if any.
  *
- * OneSignal is primary (it owns the verified evcharging.pro-codesolutions.com
- * sending domain) and Brevo the alternate. A direct provider is what actually
- * reaches real drivers — the shared VLY gateway this app started on runs in
- * testing mode and only delivers to whitelisted test addresses.
+ * SendByte is primary (it owns the verified sending domain) and Brevo the
+ * alternate. A direct provider is what actually reaches real drivers — the
+ * shared VLY gateway this app started on runs in testing mode and only
+ * delivers to whitelisted test addresses.
+ *
+ * SendByte needs only SENDBYTE_API_KEY plus a sender address; the sender can
+ * come from EVENT_FROM, so one key plus the branded sender already configured
+ * is enough.
  */
-export function directEmailProvider(): "onesignal" | "brevo" | null {
-  if (oneSignalAppId() && oneSignalApiKey()) return "onesignal";
+export function directEmailProvider(): "sendbyte" | "brevo" | null {
+  if (sendbyteApiKey() && sendbyteSender()) return "sendbyte";
   if (process.env.BREVO_API_KEY && brevoSender()) return "brevo";
   return null;
 }
@@ -156,14 +126,14 @@ export function directEmailProvider(): "onesignal" | "brevo" | null {
  */
 export function emailFromAddress(): string {
   const direct = directEmailProvider();
-  if (direct === "onesignal") return oneSignalSender();
+  if (direct === "sendbyte") return sendbyteSender() ?? SUPPORT_EMAIL;
   if (direct === "brevo") return brevoSender() ?? SUPPORT_EMAIL;
   return brandedSender().address;
 }
 
 /** Any configured email transport, direct first, gateway last. */
 export function emailProviderLabel():
-  | "onesignal"
+  | "sendbyte"
   | "brevo"
   | "vly-gateway"
   | null {

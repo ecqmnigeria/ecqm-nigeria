@@ -281,7 +281,7 @@ export const dispatch = internalAction({
     // answered 2xx: a 2xx only proves the workflow fired, not that its Send
     // Email node delivered anything. Treating that as "already mailed" silently
     // dropped every admin-configured notification. The notification path now
-    // uses the SAME transport as the sign-in OTP code — OneSignal first (then
+    // uses the SAME transport as the sign-in OTP code — SendByte first (then
     // Brevo, then the VLY gateway) — so anything that reaches a driver's inbox
     // with an OTP also reaches it with a charging/wallet/booking alert.
     //
