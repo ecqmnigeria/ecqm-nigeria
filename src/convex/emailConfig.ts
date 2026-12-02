@@ -56,13 +56,29 @@ function cleanSecret(value: string | undefined): string | null {
   return cleaned.length > 0 ? cleaned : null;
 }
 
-/** OneSignal app ids are UUIDs; anything else is rejected by the API. */
-const ONESIGNAL_APP_ID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/**
+ * OneSignal app ids are UUIDs; anything else is rejected by the API with
+ * "Failed to parse app_id from request" (verified against the live endpoint).
+ * The accepted form is exactly 8-4-4-4-12 hex digits — any UUID version, and
+ * OneSignal tolerates surrounding braces — but NOT stray whitespace, quotes or
+ * any other text in the value.
+ */
+const UUID_RE =
+  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
-/** OneSignal app id (the app that owns the verified sending domain). */
+/**
+ * OneSignal app id (the app that owns the verified sending domain).
+ *
+ * A dashboard URL, an `app_id=…` snippet or a quoted copy all contain the app
+ * id verbatim, so the UUID is recovered from the value instead of failing the
+ * send over formatting. A value with no UUID in it at all is reported by
+ * `oneSignalAppIdProblem()` rather than being forwarded to OneSignal.
+ */
 export function oneSignalAppId(): string | null {
-  return cleanSecret(process.env.ONESIGNAL_APP_ID);
+  const raw = cleanSecret(process.env.ONESIGNAL_APP_ID);
+  if (!raw) return null;
+  const match = UUID_RE.exec(raw);
+  return match ? match[0].toLowerCase() : null;
 }
 
 /** OneSignal REST API key — server-side only, never sent to the browser. */
@@ -80,19 +96,17 @@ export function oneSignalApiKey(): string | null {
 export function oneSignalAppIdProblem(): string | null {
   const raw = process.env.ONESIGNAL_APP_ID;
   if (!raw?.trim()) return null; // unset is reported as "not configured"
-  const id = cleanSecret(raw);
-  if (!id) {
-    return "ONESIGNAL_APP_ID is set but empty — copy the app id from OneSignal → Settings → Keys & IDs";
-  }
-  if (ONESIGNAL_APP_ID_RE.test(id)) return null;
+  if (oneSignalAppId()) return null;
+  const value = cleanSecret(raw) ?? "";
+  const preview = value.slice(0, 4) || "(empty)";
   const shape =
-    `expected the app id UUID (e.g. 12345678-90ab-cdef-1234-567890abcdef), ` +
-    `but the value set is ${id.length} characters`;
-  if (/^https?:/i.test(id)) {
-    return `ONESIGNAL_APP_ID is a dashboard URL, not an app id — ${shape}`;
+    `no app id UUID (e.g. 12345678-90ab-cdef-1234-567890abcdef) appears in the ` +
+    `value set — it is ${value.length} characters starting "${preview}"`;
+  if (/^os_v2_/.test(value)) {
+    return `ONESIGNAL_APP_ID holds a OneSignal API key, not an app id — ${shape}`;
   }
-  if (/^os_v2_|\s/.test(id)) {
-    return `ONESIGNAL_APP_ID holds a OneSignal API key or has inner spaces, not an app id — ${shape}`;
+  if (/^https?:/i.test(value)) {
+    return `ONESIGNAL_APP_ID is a dashboard URL with no app id in it — ${shape}`;
   }
   return `ONESIGNAL_APP_ID is malformed — ${shape}`;
 }

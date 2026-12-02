@@ -25,7 +25,6 @@
 import {
   brandedSender,
   brevoSender,
-  directEmailProvider,
   oneSignalApiKey,
   oneSignalAppId,
   oneSignalAppIdProblem,
@@ -100,19 +99,20 @@ export async function sendViaOneSignal(
 ): Promise<EmailSendResult> {
   const appId = oneSignalAppId();
   const apiKey = oneSignalApiKey();
+  // OneSignal answers "Failed to parse app_id from request" for a value that
+  // isn't an app id at all; say which variable and what shape is expected
+  // instead of forwarding a message that names nothing.
+  const appIdProblem = oneSignalAppIdProblem();
   if (!appId || !apiKey) {
     return {
       status: "failed",
       channel: "onesignal",
       to,
       error:
+        appIdProblem ??
         "OneSignal is not configured — set ONESIGNAL_APP_ID and ONESIGNAL_API_KEY on this Convex deployment",
     };
   }
-  // OneSignal answers "Failed to parse app_id from request" for a value that
-  // isn't an app id at all; say which variable and what shape is expected
-  // instead of forwarding a message that names nothing.
-  const appIdProblem = oneSignalAppIdProblem();
   if (appIdProblem) {
     return { status: "failed", channel: "onesignal", to, error: appIdProblem };
   }
@@ -246,15 +246,17 @@ export async function sendEmail(
   text: string,
 ): Promise<EmailSendResult> {
   const attempts: string[] = [];
-  const direct = directEmailProvider();
 
-  if (direct === "onesignal") {
+  // Every configured direct provider is tried, in order — not just the first
+  // one on paper. A OneSignal app id or key that OneSignal refuses must not
+  // cost the driver their sign-in code while a working Brevo key sits unused.
+  if (oneSignalAppId() || oneSignalApiKey()) {
     const result = await sendViaOneSignal(to, subject, html, text);
     if (result.status === "sent") return result;
     attempts.push(result.error ?? "onesignal failed");
   }
 
-  if (direct === "brevo") {
+  if (process.env.BREVO_API_KEY && brevoSender()) {
     const result = await sendViaBrevo(to, subject, html, text);
     if (result.status === "sent") return result;
     attempts.push(result.error ?? "brevo failed");
@@ -266,7 +268,7 @@ export async function sendEmail(
     process.env.VLY_API_KEY;
   if (!vlyKey) {
     attempts.push(
-      direct
+      attempts.length > 0
         ? "no fallback gateway key configured"
         : "no email provider configured — set ONESIGNAL_APP_ID + ONESIGNAL_API_KEY (or BREVO_API_KEY + BREVO_SENDER_EMAIL, or VLY_INTEGRATION_KEY)",
     );
