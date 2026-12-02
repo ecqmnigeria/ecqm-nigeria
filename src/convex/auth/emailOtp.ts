@@ -210,8 +210,19 @@ async function sendVerificationRequest(
 
   // No channel delivered. Record AND throw so both the CLI (unmasked) and the
   // form (record-driven) can tell the user exactly what happened.
-  const FIX_NOTE =
-    "Admin fix set: set ONESIGNAL_APP_ID + ONESIGNAL_API_KEY (the app whose domain evcharging.pro-codesolutions.com is verified) or BREVO_API_KEY + BREVO_SENDER_EMAIL in the Convex environment — the Freebuff gateway's email endpoints only deliver to test addresses in their current mode. You can continue as a guest meanwhile.";
+  //
+  // The remedy depends on WHY everything failed. A refused app id or key is a
+  // credentials problem, but "Email sending for this app has been disabled"
+  // is OneSignal's answer when the app id and API key are both valid and
+  // OneSignal has switched the app's EMAIL CHANNEL off (their docs: the channel
+  // is disabled separately from the app, and only their support can re-enable
+  // it). Telling the admin to re-set the env vars in that case sends them in a
+  // circle, so name the actual fix instead.
+  const oneSignalEmailDisabled =
+    /email sending for this app has been disabled/i.test(summary);
+  const FIX_NOTE = oneSignalEmailDisabled
+    ? "Admin fix: OneSignal accepted the app id and API key but has switched EMAIL SENDING OFF for this app. In the OneSignal dashboard open Settings → Platforms → Email and activate (or re-enable) email, keeping evcharging.pro-codesolutions.com verified; if it already shows as active, email support@onesignal.com — only they can re-enable a channel they disabled. Meanwhile setting BREVO_API_KEY + BREVO_SENDER_EMAIL (an address verified as a sender in Brevo) on this Convex deployment makes mail fall over to Brevo automatically. You can continue as a guest meanwhile."
+    : "Admin fix set: set ONESIGNAL_APP_ID + ONESIGNAL_API_KEY (the app whose domain evcharging.pro-codesolutions.com is verified and whose email channel is enabled) or BREVO_API_KEY + BREVO_SENDER_EMAIL in the Convex environment — the Freebuff gateway's email endpoints only deliver to test addresses in their current mode. You can continue as a guest meanwhile.";
   const FAILURE_MESSAGE = `Could not email your sign-in code (${Date.now() - sendStartedAt}ms). Attempted channels: ${summary}. ${FIX_NOTE}`;
   await recordSendStatus(ctx, email, "failed", undefined, FAILURE_MESSAGE);
   throw new ConvexError(FAILURE_MESSAGE);
