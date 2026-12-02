@@ -42,16 +42,59 @@ export function brandedSender(): { name: string; address: string } {
   };
 }
 
+/**
+ * A secret pasted with the quotes or whitespace its shell/dashboard showed it
+ * in is not usable as-is: OneSignal answers "Failed to parse app_id from
+ * request" when the value is `"abc-…"` rather than `abc-…`. Strip only the
+ * wrapping quotes and surrounding space, never anything inside the value.
+ */
+function cleanSecret(value: string | undefined): string | null {
+  const raw = value?.trim();
+  if (!raw) return null;
+  const quoted = /^(['"`])([\s\S]*)\1$/.exec(raw);
+  const cleaned = (quoted ? quoted[2] : raw).trim();
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+/** OneSignal app ids are UUIDs; anything else is rejected by the API. */
+const ONESIGNAL_APP_ID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** OneSignal app id (the app that owns the verified sending domain). */
 export function oneSignalAppId(): string | null {
-  const id = process.env.ONESIGNAL_APP_ID?.trim();
-  return id && id.length > 0 ? id : null;
+  return cleanSecret(process.env.ONESIGNAL_APP_ID);
 }
 
 /** OneSignal REST API key — server-side only, never sent to the browser. */
 export function oneSignalApiKey(): string | null {
-  const key = process.env.ONESIGNAL_API_KEY?.trim();
-  return key && key.length > 0 ? key : null;
+  return cleanSecret(process.env.ONESIGNAL_API_KEY);
+}
+
+/**
+ * Why the configured app id cannot be sent to OneSignal, or null when it can.
+ *
+ * OneSignal's own error for a bad id ("Failed to parse app_id from request")
+ * doesn't say which variable is wrong, so the transport reports this instead.
+ * The value itself is never echoed or logged — only its length.
+ */
+export function oneSignalAppIdProblem(): string | null {
+  const raw = process.env.ONESIGNAL_APP_ID;
+  if (!raw?.trim()) return null; // unset is reported as "not configured"
+  const id = cleanSecret(raw);
+  if (!id) {
+    return "ONESIGNAL_APP_ID is set but empty — copy the app id from OneSignal → Settings → Keys & IDs";
+  }
+  if (ONESIGNAL_APP_ID_RE.test(id)) return null;
+  const shape =
+    `expected the app id UUID (e.g. 12345678-90ab-cdef-1234-567890abcdef), ` +
+    `but the value set is ${id.length} characters`;
+  if (/^https?:/i.test(id)) {
+    return `ONESIGNAL_APP_ID is a dashboard URL, not an app id — ${shape}`;
+  }
+  if (/^os_v2_|\s/.test(id)) {
+    return `ONESIGNAL_APP_ID holds a OneSignal API key or has inner spaces, not an app id — ${shape}`;
+  }
+  return `ONESIGNAL_APP_ID is malformed — ${shape}`;
 }
 
 /**

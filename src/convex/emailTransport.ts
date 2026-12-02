@@ -28,6 +28,7 @@ import {
   directEmailProvider,
   oneSignalApiKey,
   oneSignalAppId,
+  oneSignalAppIdProblem,
   oneSignalReplyTo,
   oneSignalSender,
 } from "./emailConfig";
@@ -107,6 +108,13 @@ export async function sendViaOneSignal(
       error:
         "OneSignal is not configured — set ONESIGNAL_APP_ID and ONESIGNAL_API_KEY on this Convex deployment",
     };
+  }
+  // OneSignal answers "Failed to parse app_id from request" for a value that
+  // isn't an app id at all; say which variable and what shape is expected
+  // instead of forwarding a message that names nothing.
+  const appIdProblem = oneSignalAppIdProblem();
+  if (appIdProblem) {
+    return { status: "failed", channel: "onesignal", to, error: appIdProblem };
   }
 
   const sender = brandedSender();

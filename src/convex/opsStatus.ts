@@ -1,7 +1,11 @@
 import { internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { todayKey } from "./util";
-import { emailFromAddress, emailProviderLabel } from "./emailConfig";
+import {
+  emailFromAddress,
+  emailProviderLabel,
+  oneSignalAppIdProblem,
+} from "./emailConfig";
 
 /**
  * Read-only snapshot behind the public GET /api/ops/status diagnostic (http.ts).
@@ -136,7 +140,10 @@ export const build = internalQuery({
       // The address drivers actually see: OneSignal's branded sender on the
       // verified domain, else the fallback provider's sender.
       fromAddress: emailFromAddress(),
-      error: null as string | null,
+      // A configured-but-unusable app id is the one failure this panel can
+      // name before a send is attempted.
+      error:
+        emailProvider === "onesignal" ? oneSignalAppIdProblem() : null,
     };
 
     return {
