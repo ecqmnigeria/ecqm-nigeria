@@ -73,7 +73,7 @@ const convex = new ConvexReactClient(CONVEX_URL);
 // when a driver enabled notifications, so installs were not offered.
 if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch((err) =>
-    console.warn("[ECQM] service worker registration failed:", err),
+    console.warn("[Pro-Code Solutions] service worker registration failed:", err),
   );
 }
 

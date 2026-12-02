@@ -113,7 +113,7 @@ const momoCallback = httpAction(async (ctx, req) => {
 });
 
 const momoCallbackPing = httpAction(async () =>
-  new Response(JSON.stringify({ ok: true, service: "ECQM MoMo callback" }), {
+  new Response(JSON.stringify({ ok: true, service: "Pro-Code Solutions MoMo callback" }), {
     status: 200,
     headers: { "content-type": "application/json; charset=utf-8" },
   }),

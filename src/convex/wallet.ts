@@ -280,7 +280,7 @@ export const startTopUp = mutation({
       .first();
     if (other && other.userId !== userId) {
       throw new Error(
-        "That mobile money number is already linked to another ECQM account. One number can only fund one account.",
+        "That mobile money number is already linked to another Pro-Code Solutions account. One number can only fund one account.",
       );
     }
 
@@ -363,7 +363,7 @@ export const settleTopUp = internalMutation({
         .first();
       if (other && other.userId !== intent.userId) {
         throw new Error(
-          "That mobile money number is already linked to another ECQM account.",
+          "That mobile money number is already linked to another Pro-Code Solutions account.",
         );
       }
       await ctx.db.patch(wallet._id, {

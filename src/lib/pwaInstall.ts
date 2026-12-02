@@ -1,5 +1,5 @@
 /**
- * PWA install support for ECQM.
+ * PWA install support for Pro-Code Solutions.
  *
  * - Android/desktop Chrome & Edge (and Samsung Internet) show the native
  *   install prompt via `beforeinstallprompt`; we capture it so a button can

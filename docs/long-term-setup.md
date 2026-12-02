@@ -1,6 +1,6 @@
-# MTN ECQM — Long-Term External Setup Guide (plain English)
+# Pro-Code Solutions EV Charging — Long-Term External Setup Guide (plain English)
 
-This is the step-by-step for moving MTN ECQM onto infrastructure you own —
+This is the step-by-step for moving Pro-Code Solutions EV Charging onto infrastructure you own —
 with your own domain, your own email branding, and a database that never
 "loses" deployments. Numbers verified Oct 2026; re-check prices before you
 commit.
@@ -87,7 +87,7 @@ Convex domains + daily backups; Resend Pro ~$20/mo if >100 emails/day.
      them to verify.
    - In the app's channel chain (`src/convex/auth/emailOtp.ts`, `notify.ts`),
      Resend uses their simple API with
-     `from: "MTN Nigeria ECQM <ecqm@notify.yourdomain>"` — I do this for you
+     `from: "Pro-Code Solutions EV Charging <ecqm@notify.yourdomain>"` — I do this for you
      as a branding code change when we do the migration.
    - `_dmarc` TXT record: start `p=none; rua=mailto:you@yourdomain` and
      tighten later.
@@ -98,7 +98,7 @@ Convex domains + daily backups; Resend Pro ~$20/mo if >100 emails/day.
    convex import` into the new one). Or start clean — user accounts are
    cheap to recreate (same 6-digit code flow).
 8. **Update your app's auth provider**: if you use any OAuth (currently no
-   external ones in ECQM), add the new domain to allowed callbacks.
+   external ones in Pro-Code Solutions), add the new domain to allowed callbacks.
 
 ### What I didn't choose and why
 

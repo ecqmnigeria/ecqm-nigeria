@@ -1,4 +1,4 @@
-# n8n Workflows for MTN ECQM
+# n8n Workflows for Pro-Code Solutions EV Charging
 
 The app fires every notification event as a JSON **POST to `{N8N_WEBHOOK_BASE_URL}/{event}`**.
 Each event has a ready-made n8n workflow you can import in seconds.
@@ -12,16 +12,16 @@ source stays in `n8n/templates/` + `n8n/build-workflows.ts`.
 
 | # | File | Webhook path | Fired when |
 |---|------|--------------|------------|
-| 01 | `ECQM_01_welcome.json` | `/welcome` | First profile save → onboarding email |
-| 02 | `ECQM_02_booking-confirmed.json` | `/booking-confirmed` | Slot booked or driver joins queue |
-| 03 | `ECQM_03_your-turn.json` | `/your-turn` | Bay freed → next driver promoted |
-| 04 | `ECQM_04_charging-started.json` | `/charging-started` | Driver confirms "I've started charging" |
-| 05 | `ECQM_05_ten-minute-warning.json` | `/ten-minute-warning` | 10 minutes left in session |
-| 06 | `ECQM_06_ev-fully-charged.json` | `/ev-fully-charged` | Session complete → grace window starts |
-| 07 | `ECQM_07_driver-escalation.json` | `/driver-escalation` | Grace expired → final reminder to driver |
-| 08 | `ECQM_08_queue-update.json` | `/queue-update` | Driver's queue position changed |
-| 09 | `ECQM_09_booking-cancelled.json` | `/booking-cancelled` | Booking cancelled (driver or admin) |
-| 10 | `ECQM_10_admin-escalation.json` | `/admin-escalation` | Driver overstayed → ops alert to facilities |
+| 01 | `Pro-Code Solutions_01_welcome.json` | `/welcome` | First profile save → onboarding email |
+| 02 | `Pro-Code Solutions_02_booking-confirmed.json` | `/booking-confirmed` | Slot booked or driver joins queue |
+| 03 | `Pro-Code Solutions_03_your-turn.json` | `/your-turn` | Bay freed → next driver promoted |
+| 04 | `Pro-Code Solutions_04_charging-started.json` | `/charging-started` | Driver confirms "I've started charging" |
+| 05 | `Pro-Code Solutions_05_ten-minute-warning.json` | `/ten-minute-warning` | 10 minutes left in session |
+| 06 | `Pro-Code Solutions_06_ev-fully-charged.json` | `/ev-fully-charged` | Session complete → grace window starts |
+| 07 | `Pro-Code Solutions_07_driver-escalation.json` | `/driver-escalation` | Grace expired → final reminder to driver |
+| 08 | `Pro-Code Solutions_08_queue-update.json` | `/queue-update` | Driver's queue position changed |
+| 09 | `Pro-Code Solutions_09_booking-cancelled.json` | `/booking-cancelled` | Booking cancelled (driver or admin) |
+| 10 | `Pro-Code Solutions_10_admin-escalation.json` | `/admin-escalation` | Driver overstayed → ops alert to facilities |
 
 > **Links in every email:** CTA buttons deep-link to `/dashboard?tab=…`, the
 > **Help Center** button opens `/help`, and the legal pages live at `/privacy`
@@ -34,18 +34,18 @@ source stays in `n8n/templates/` + `n8n/build-workflows.ts`.
    (or download it).
 2. In n8n: **Workflows → ⋯ (top-right) → Import from File** — or drag the JSON
    onto an empty canvas (Ctrl/Cmd+V with the JSON copied also works). Repeat for each file.
-3. Each workflow is **ECQM Event (Webhook) → Verify Secret → Send Gmail**:
+3. Each workflow is **Pro-Code Solutions Event (Webhook) → Verify Secret → Send Gmail**:
    - **Send Gmail** node: connect your **Gmail credential** (OAuth2 — n8n walks
      you through "Sign in with Google"; a regular Gmail account can send ~500
      emails/day, Google Workspace ~2,000). The nodes ship with the credential
-     name "Gmail account (ECQM)" — create your Gmail credential with that
+     name "Gmail account (Pro-Code Solutions)" — create your Gmail credential with that
      name, or pick your own in each node.
-   - Sender name shows as **ECQM EV Charging**; emails come from your Gmail
+   - Sender name shows as **Pro-Code Solutions EV Charging**; emails come from your Gmail
      account's address (Gmail always sends from the connected account).
    - **Verify Secret** node: replace the empty `EXPECTED_SECRET = ''` with your
      `N8N_WEBHOOK_SECRET` value (or leave it empty to skip the check).
-   - **Admin Escalation** only: recipient is `{{ $json.admin_email || "facilities@mtn.com" }}`
-     — change `facilities@mtn.com` to your real ops mailbox.
+   - **Admin Escalation** only: recipient is `{{ $json.admin_email || "support@evcharging.pro-codesolutions.com" }}`
+     — change `support@evcharging.pro-codesolutions.com` to your real ops mailbox.
 4. **Save** each workflow, then toggle it **Active**. n8n returns 404 for
    inactive production webhooks, so this step is mandatory.
 
@@ -66,7 +66,7 @@ curl -X POST https://n8n.yourcompany.com/webhook/ev-fully-charged \
     "event_type":"ev_fully_charged",
     "user":{"id":"test","email":"you@mtn.com","push_subscription":null},
     "user_name":"Test Driver","user_email":"you@mtn.com",
-    "message":"Test from ECQM",
+    "message":"Test from Pro-Code Solutions",
     "station":"Bay 1","graceMinutes":"10","grace_minutes":"10",
     "timestamp":"2026-09-28T13:00:00Z","secret":"YOUR_SECRET"
   }'
@@ -130,7 +130,7 @@ the `APP_URL` variable.
 1. Session end → **Charging Time Up** (reminder 1) — the `/ev-fully-charged` workflow
 2. Grace expires → **Final Reminder** to driver (reminder 2) — `/driver-escalation`
 3. Still not moved → **Ops Alert** to facilities — `/admin-escalation`
-   (recipient `{{ $json.admin_email || "facilities@mtn.com" }}`)
+   (recipient `{{ $json.admin_email || "support@evcharging.pro-codesolutions.com" }}`)
 
 ## Verify the app → n8n connection
 

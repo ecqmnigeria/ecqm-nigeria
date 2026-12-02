@@ -24,11 +24,11 @@ export const channelStatus = query({
     await requireUserId(ctx);
     const dbKeys = await ctx.db.query("pushKeys").first();
     // Notification email is sent through the deployment's OWN provider first
-    // (SendByte, then Brevo) and only falls back to the shared VLY gateway —
+    // (OneSignal, then Brevo) and only falls back to the shared VLY gateway —
     // which runs in testing mode and delivers to whitelisted test addresses
     // only. Report the transport that will actually carry the mail, so
     // "Active" here never means "accepted by a gateway that drops it", and
-    // "Not configured" never hides a configured SendByte key.
+    // "Not configured" never hides a configured OneSignal key.
     const emailProvider = emailProviderLabel();
     return {
       n8n: Boolean(process.env.N8N_WEBHOOK_BASE_URL),

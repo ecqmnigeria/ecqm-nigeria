@@ -1,9 +1,9 @@
 /**
- * ECQM-branded email templates (ECQM) — one full HTML document per
+ * Pro-Code Solutions EV Charging branded email templates — one full HTML document per
  * notification type, with {{token}} placeholders filled at send time.
  *
  * Used two ways:
- *  - The admin template panel ("Insert ECQM branded template") copies a
+ *  - The admin template panel ("Insert Pro-Code Solutions branded template") copies a
  *    template's HTML into the editor, so the admin can tweak and save it as
  *    the per-type custom template.
  *  - The {{token}} syntax is the same one `interpolateTemplate` fills at
@@ -17,13 +17,13 @@
  * runtime (notifications.ts) and "use node" files.
  */
 
-export const APP_URL_FALLBACK = "https://mtnnigeriaevqueuemanager.freebuff.app";
+export const APP_URL_FALLBACK = "https://evcharging.pro-codesolutions.com";
 
 /** Branded subject line per notification type. */
 export function brandedSubject(type: string): string {
   switch (type) {
     case "welcome":
-      return "Welcome to ECQM EV Charging";
+      return "Welcome to Pro-Code Solutions EV Charging";
     case "booking_confirmed":
       return "Booking confirmed · {{when}}";
     case "your_turn":
@@ -63,7 +63,7 @@ interface BrandCopy {
 
 const BRAND: Record<string, BrandCopy> = {
   welcome: {
-    eyebrow: "ECQM Nigeria EV Charging System",
+    eyebrow: "Pro-Code Solutions EV Charging System",
     heroIcon: "🎉",
     heroTitle: "Welcome Aboard!",
     heroSubtitle: "Your account is ready to go",
@@ -154,7 +154,7 @@ const BRAND: Record<string, BrandCopy> = {
     heroBg: "#FFCC00",
   },
   default: {
-    eyebrow: "ECQM Nigeria EV Charging System",
+    eyebrow: "Pro-Code Solutions EV Charging System",
     heroIcon: "⚡",
     heroTitle: "{{title}}",
     heroSubtitle: "",
@@ -291,7 +291,7 @@ function bodyCopy(type: string): string {
         <b>6 stations · 12 charging guns</b> — you can charge at any of them:
       </p>
       <div style="margin:0 0 26px;background:#fafafa;border:1px solid #eeeeee;border-radius:12px;padding:16px 22px;">
-        <p style="margin:0 0 6px;font-size:14px;color:#1a1a1a;"><b>Riyom</b> — GOP/ECQM Plaza (Guns A &amp; B)</p>
+        <p style="margin:0 0 6px;font-size:14px;color:#1a1a1a;"><b>Riyom</b> — GOP Plaza (Guns A &amp; B)</p>
         <p style="margin:0 0 6px;font-size:14px;color:#1a1a1a;"><b>Gurara</b> &amp; <b>Mambilla</b> — Car park, 2nd Floor</p>
         <p style="margin:0;font-size:14px;color:#1a1a1a;"><b>Dabengwa</b>, <b>Ikogosi</b> &amp; <b>Kajuru</b> — Car park, 3rd Floor</p>
       </div>
@@ -304,7 +304,7 @@ function bodyCopy(type: string): string {
     case "booking_confirmed":
       return `
       <p style="margin:0 0 22px;font-size:15px;color:#5f6368;line-height:1.7;">
-        Once you're plugged in, open ECQM EV Charging and confirm
+        Once you're plugged in, open Pro-Code Solutions EV Charging and confirm
         <b>"I've started charging"</b> to begin your session timer.
       </p>`;
     case "your_turn":
@@ -409,7 +409,7 @@ function ctaFor(type: string): { label: string; path: string } | null {
     case "admin_escalation":
       return { label: "Open Station Control", path: "/dashboard?tab=live" };
     default:
-      return { label: "Open ECQM EV Charging", path: "/dashboard" };
+      return { label: "Open Pro-Code Solutions EV Charging", path: "/dashboard" };
   }
 }
 
@@ -508,7 +508,7 @@ export function brandedTemplate(
           <td style="padding-bottom:6px;">
             <svg width="52" height="52" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="display:block;">
               <circle cx="50" cy="50" r="48" fill="#FFCC00"/>
-              <text x="50" y="60" font-family="Arial,sans-serif" font-size="22" font-weight="700" fill="#000000" text-anchor="middle">ECQM</text>
+              <text x="50" y="60" font-family="Arial,sans-serif" font-size="22" font-weight="700" fill="#000000" text-anchor="middle">PCS</text>
             </svg>
           </td>
         </tr>
@@ -542,12 +542,12 @@ ${ctaBlock}
     <!-- Footer -->
     <div class="ecqm-footer" style="background:#fafafa;padding:30px 40px 32px;text-align:center;border-top:1px solid #eeeeee;">
       <p style="margin:0 0 4px;font-size:14px;color:#5f6368;">Thanks,</p>
-      <p style="margin:0 0 18px;font-size:14px;font-weight:700;color:#000000;">ECQM Nigeria EV Charging Team</p>
+      <p style="margin:0 0 18px;font-size:14px;font-weight:700;color:#000000;">Pro-Code Solutions EV Charging Team</p>
       <p style="margin:0 0 14px;font-size:12px;color:#8a8f98;">
         <a href="${appUrl}/help" style="color:#8a8f98;text-decoration:none;">Help Center</a> ·
-        <a href="mailto:facilities@mtn.com" style="color:#8a8f98;text-decoration:none;">Contact Support</a>
+        <a href="mailto:support@evcharging.pro-codesolutions.com" style="color:#8a8f98;text-decoration:none;">Contact Support</a>
       </p>
-      <p style="margin:0;font-size:11px;color:#b0b3b8;">© ${new Date().getFullYear()} ECQM Nigeria. All rights reserved.</p>
+      <p style="margin:0;font-size:11px;color:#b0b3b8;">© ${new Date().getFullYear()} Pro-Code Solutions. All rights reserved.</p>
     </div>
 
   </div>

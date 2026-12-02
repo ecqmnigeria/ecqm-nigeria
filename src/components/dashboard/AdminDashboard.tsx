@@ -173,7 +173,7 @@ type DeliveryDetail = {
   status: string;
   error?: string;
   // Email channel: recorded by notify.sendEmail so admins can see WHO got the
-  // message, WHICH provider carried it (sendbyte / brevo / vly-gateway) and
+  // message, WHICH provider carried it (onesignal / brevo / vly-gateway) and
   // the provider message id when delivery needs tracing.
   to?: string;
   messageId?: string;
@@ -1839,7 +1839,7 @@ function NotificationTemplatePanel() {
   const deleteTemplate = useMutation(api.notifications.adminDeleteEmailTemplate);
   const saved = useQuery(api.notifications.listEmailTemplates);
   const [type, setType] = useState<string>(DEFAULT_TEMPLATE_TYPE);
-  // ECQM branded template (subject + full HTML body, with {{token}}
+  // Pro-Code Solutions branded template (subject + full HTML body, with {{token}}
   // placeholders) for the selected type. Computed client-side from the
   // shared template module — always available, no query needed.
   const branded = useMemo(
@@ -1927,7 +1927,7 @@ function NotificationTemplatePanel() {
         </CardTitle>
         <p className="text-sm text-muted-foreground">
           Override the subject and body the app sends for any notification type. Your
-          values replace the built-in ECQM template for that type only, until you
+          values replace the built-in Pro-Code Solutions template for that type only, until you
           delete them. Emails are sent by the built-in template whenever the matching
           n8n workflow does not handle the event.
         </p>
@@ -1963,12 +1963,12 @@ function NotificationTemplatePanel() {
           <Switch checked={custom} onCheckedChange={onChangeCustom} />
         </div>
 
-        {/* ECQM branded template insert — always visible so it's discoverable,
+        {/* Pro-Code Solutions branded template insert — always visible so it's discoverable,
             even before the custom-template editor is switched on. */}
         <div className="rounded-lg border border-border/60 bg-muted/30 p-3">
-          <p className="text-sm font-medium">ECQM branded template</p>
+          <p className="text-sm font-medium">Pro-Code Solutions branded template</p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Fills the editor with the modern ECQM-branded HTML email (yellow hero,
+            Fills the editor with the modern Pro-Code Solutions-branded HTML email (yellow hero,
             black header, detail table, CTA button) for the selected notification
             type, with live {' {{token}} '}placeholders filled at send time. Then
             flip "Use custom template" on and save to make it the active template
@@ -1983,11 +1983,11 @@ function NotificationTemplatePanel() {
               setSubject(branded.subject);
               setBody(branded.body);
               toast.success(
-                `ECQM branded template for ${type.replace(/_/g, " ")} inserted — review and save.`,
+                `Pro-Code Solutions branded template for ${type.replace(/_/g, " ")} inserted — review and save.`,
               );
             }}
           >
-            Insert ECQM branded template
+            Insert Pro-Code Solutions branded template
           </Button>
         </div>
 
@@ -2127,13 +2127,13 @@ function PushDeliveryPanel() {
       key: "email",
       label: "Email",
       hint:
-        status?.emailProvider === "sendbyte"
-          ? "Branded transactional email via SendByte"
+        status?.emailProvider === "onesignal"
+          ? "Branded transactional email via OneSignal"
           : status?.emailProvider === "brevo"
             ? "Branded transactional email via Brevo"
             : status?.emailProvider === "vly-gateway"
-              ? "VLY gateway only — testing mode delivers to whitelisted test addresses; set SENDBYTE_API_KEY + SENDBYTE_SENDER_EMAIL for real inboxes"
-              : "No email provider configured — set SENDBYTE_API_KEY + SENDBYTE_SENDER_EMAIL",
+              ? "VLY gateway only — testing mode delivers to whitelisted test addresses; set ONESIGNAL_APP_ID + ONESIGNAL_API_KEY for real inboxes"
+              : "No email provider configured — set ONESIGNAL_APP_ID + ONESIGNAL_API_KEY",
       ok: status?.email ?? false,
     },
     {
@@ -2338,7 +2338,7 @@ function PushDeliveryPanel() {
                     {emailFailed && (
                       <p className="mt-1 text-destructive">
                         Email failed — check the error above (commonly no
-                        SENDBYTE/BREVO key, an unverified sender domain, or no
+                        ONESIGNAL/BREVO key, an unverified sender domain, or no
                         email address on the account).
                       </p>
                     )}

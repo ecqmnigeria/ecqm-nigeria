@@ -1,4 +1,4 @@
-/* ECQM service worker — Web Push notification handler. */
+/* Pro-Code Solutions service worker — Web Push notification handler. */
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -16,7 +16,7 @@ self.addEventListener("fetch", () => {
 });
 
 self.addEventListener("push", (event) => {
-  let data = { title: "ECQM EV Charging", body: "" };
+  let data = { title: "Pro-Code Solutions EV Charging", body: "" };
   try {
     if (event.data) {
       const parsed = event.data.json();

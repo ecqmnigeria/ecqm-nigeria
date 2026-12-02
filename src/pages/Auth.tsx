@@ -59,7 +59,7 @@ async function checkOtpSendStatus(email: string) {
     const client = new ConvexHttpClient(CONVEX_URL);
     return await client.query(api.otpSendStatus.latest, { email });
   } catch (error) {
-    console.warn("[ECQM] otpSendStatus lookup failed:", error);
+    console.warn("[Pro-Code Solutions] otpSendStatus lookup failed:", error);
     return null;
   }
 }
@@ -227,7 +227,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
         <div className="flex items-center justify-center h-full flex-col">
         <Card className="min-w-[350px] pb-0 border shadow-md">
           {step === "signIn" ? (
-            <>              <CardHeader className="text-center">              <div className="flex justify-center">                    <button                      type="button"                      onClick={() => navigate("/")}                      className="flex size-14 items-center justify-center rounded-xl bg-primary text-primary-foreground glow-lime-sm mb-4 mt-4 cursor-pointer"                      aria-label="Back to home"                    >                      <Zap className="size-7" strokeWidth={2.5} />                    </button>                  </div>                <CardTitle className="text-xl">Welcome to ECQM EV Charging</CardTitle>                <CardDescription>                  Sign in with your email — book a slot or join the queue in seconds                </CardDescription>              </CardHeader>
+            <>              <CardHeader className="text-center">              <div className="flex justify-center">                    <button                      type="button"                      onClick={() => navigate("/")}                      className="flex size-14 items-center justify-center rounded-xl bg-primary text-primary-foreground glow-lime-sm mb-4 mt-4 cursor-pointer"                      aria-label="Back to home"                    >                      <Zap className="size-7" strokeWidth={2.5} />                    </button>                  </div>                <CardTitle className="text-xl">Welcome to Pro-Code Solutions EV Charging</CardTitle>                <CardDescription>                  Sign in with your email — book a slot or join the queue in seconds                </CardDescription>              </CardHeader>
               <form onSubmit={handleEmailSubmit}>
                 <CardContent>
                   
@@ -371,7 +371,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
           )}
 
           <div className="py-4 px-6 text-xs text-center text-muted-foreground bg-muted border-t rounded-b-lg">
-            ECQM · EV Charging Queue Manager
+            Pro-Code Solutions · EV Charging Queue Manager
           </div>
         </Card>
         </div>

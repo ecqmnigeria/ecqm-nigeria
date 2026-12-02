@@ -55,7 +55,7 @@ export async function buildSlots(
   ctx: QueryCtx | MutationCtx,
   dateKey: string,
 ): Promise<SlotInfo[]> {
-  // The station only operates Monday–Friday (ECQM schedule).
+  // The station only operates Monday–Friday (Pro-Code Solutions schedule).
   if (!isWeekday(dateKey)) return [];
   const settings = await getSettingsOrDefault(ctx);
   const stations = await ctx.db.query("chargingStations").collect();
@@ -365,7 +365,7 @@ export async function promoteNextAtStation(
     bookingId: next._id,
     type: "your_turn",
     title: "It's your turn to charge!",
-    message: `The charging gun you booked — ${gunLabel(bay)} — is now free. Move your EV, plug in, then confirm "I've started charging" in ECQM.`,
+    message: `The charging gun you booked — ${gunLabel(bay)} — is now free. Move your EV, plug in, then confirm "I've started charging" in the app.`,
     payload: {
       station: gunLabel(bay),
       location: bay.location ?? "",
@@ -440,7 +440,7 @@ export async function promoteNextInQueue(
     bookingId: next._id,
     type: "your_turn",
     title: "It's your turn to charge!",
-    message: `A charging gun is ready at ${gunLabel(freeBay)}. Move your EV, plug in, then confirm "I've started charging" in ECQM.`,
+    message: `A charging gun is ready at ${gunLabel(freeBay)}. Move your EV, plug in, then confirm "I've started charging" in the app.`,
     payload: {
       station: gunLabel(freeBay),
       location: freeBay.location ?? "",

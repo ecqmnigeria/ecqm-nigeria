@@ -42,7 +42,7 @@ export const NO_SHOW_GRACE_MINUTES = 15;
 export const READY_WARNING_MINUTES = 10;
 /**
  * How long before a queued driver's projected turn we remind them
- * (ECQM · "10 minutes to your turn" queue reminder).
+ * (Pro-Code Solutions · "10 minutes to your turn" queue reminder).
  */
 export const TURN_SOON_MINUTES = 10;
 /** Reminder window before a slot starts. */
@@ -176,7 +176,7 @@ export function isValidDateKey(s: string): boolean {
 }
 
 /**
- * The station operates Monday–Friday only (ECQM schedule). Saturday/Sunday
+ * The station operates Monday–Friday only (Pro-Code Solutions schedule). Saturday/Sunday
  * date keys produce an empty slot grid and are rejected on booking.
  */
 export function isWeekday(dateKey: string): boolean {

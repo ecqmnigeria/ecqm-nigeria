@@ -4,7 +4,6 @@ import { action } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { emailShell } from "./emailTemplates";
-import { directEmailProvider } from "./emailConfig";
 import { sendEmail } from "./emailTransport";
 import type { EmailSendResult } from "./emailTransport";
 
@@ -15,14 +14,11 @@ import type { EmailSendResult } from "./emailTransport";
  * initializer"). An explicit type keeps the action's contract stable either
  * way.
  */
-type TestEmailResult = EmailSendResult & {
-  to: string;
-  provider: ReturnType<typeof directEmailProvider>;
-};
+type TestEmailResult = EmailSendResult & { to: string };
 
 /**
  * Admin: send a real test email through the SAME transport notification mail
- * uses (SendByte → Brevo → VLY gateway) and report exactly what the provider
+ * uses (OneSignal → Brevo → VLY gateway) and report exactly what the provider
  * answered.
  *
  * This exists because "the email didn't arrive" cannot be diagnosed from the
@@ -47,20 +43,17 @@ export const sendTestEmail = action({
       );
     }
 
-    const subject = "ECQM email delivery test";
+    const subject = "Pro-Code Solutions email delivery test";
     const html = emailShell(
       "Email delivery test",
-      `<p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">This is a test notification from ECQM EV Charging.</p>
+      `<p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">This is a test notification from Pro-Code Solutions EV Charging.</p>
        <p style="margin:0;color:#6b7280;font-size:13px;">If it reached your inbox, charging, wallet and queue notifications are being delivered through the same provider.</p>`,
     );
     const text =
-      "ECQM email delivery test — if this reached your inbox, notification email is being delivered.";
+      "Pro-Code Solutions email delivery test — if this reached your inbox, notification email is being delivered.";
 
     const result = await sendEmail(target, subject, html, text);
-    return {
-      to: target,
-      provider: directEmailProvider(),
-      ...result,
-    };
+    // `channel` already names the transport that actually answered.
+    return { to: target, ...result };
   },
 });

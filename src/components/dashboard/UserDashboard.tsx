@@ -1310,7 +1310,7 @@ function ProfileForm({
     try {
       await saveProfile({ name, phone, vehicleReg });
       toast.success(
-        required ? "Profile saved — welcome to ECQM EV Charging!" : "Profile updated.",
+        required ? "Profile saved — welcome to Pro-Code Solutions EV Charging!" : "Profile updated.",
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Save failed.");
@@ -1373,7 +1373,7 @@ function ProfileForm({
                   Forgot password / new sign-in code
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  ECQM uses passwordless sign-in — there's no password to reset. If you're
+                  Pro-Code Solutions uses passwordless sign-in — there's no password to reset. If you're
                   locked out or want to sign in on a new device, we'll email you a fresh
                   6-digit code (valid for 15 minutes).
                 </p>
@@ -1437,7 +1437,7 @@ function NotificationPrefsCard() {
           Notification preferences
         </CardTitle>
         <p className="text-sm text-muted-foreground">
-          Choose how ECQM reaches you — your settings are independent of everyone else's
+          Choose how Pro-Code Solutions reaches you — your settings are independent of everyone else's
           and of the station-wide defaults.
         </p>
       </CardHeader>

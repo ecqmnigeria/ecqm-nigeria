@@ -1,21 +1,24 @@
 "use node";
 
 /**
- * Transactional email transport for ECQM.
+ * Transactional email transport for Pro-Code Solutions EV Charging.
  *
- * Used by every notification dispatch (notify.ts) and by the admin
- * "send test email" action (emailTest.ts), so there is exactly ONE definition of
- * who sends ECQM mail and in what order:
+ * Used by every notification dispatch (notify.ts), the sign-in code path
+ * (auth/emailOtp.ts reaches it through the emailSend action, because the auth
+ * runtime cannot import a Node module) and the admin "send test email" action
+ * (emailTest.ts), so there is exactly ONE definition of who sends our mail and
+ * in what order:
  *
- *   SendByte  →  Brevo  →  shared VLY gateway
+ *   OneSignal  →  Brevo  →  shared VLY gateway
  *
- * The first two are providers this deployment controls with its OWN verified
- * sender. The VLY gateway is the last resort only: it runs in testing mode and
- * delivers to whitelisted test addresses, so it must never be the only path
- * notification email takes.
+ * OneSignal is primary: it owns the verified evcharging.pro-codesolutions.com
+ * sending domain, so it is the only channel that carries the branded From
+ * address. Brevo is the alternate. The VLY gateway is the last resort only: it
+ * runs in testing mode and delivers to whitelisted test addresses, so it must
+ * never be the only path notification email takes.
  *
  * Failures are returned, never thrown, together with the provider's own error
- * code/message and request id — an "email didn't arrive" report must be
+ * code/message and message id — an "email didn't arrive" report must be
  * answerable from the admin delivery panel alone.
  */
 
@@ -23,13 +26,15 @@ import {
   brandedSender,
   brevoSender,
   directEmailProvider,
-  sendbyteReplyTo,
-  sendbyteSender,
+  oneSignalApiKey,
+  oneSignalAppId,
+  oneSignalReplyTo,
+  oneSignalSender,
 } from "./emailConfig";
 
 export type EmailSendResult = {
   status: "sent" | "failed";
-  /** Transport that delivered (or last tried): sendbyte | brevo | vly-gateway. */
+  /** Transport that delivered (or last tried): onesignal | brevo | vly-gateway. */
   channel?: string;
   error?: string;
   to?: string;
@@ -43,115 +48,125 @@ function transportError(err: unknown): string {
   return "unknown email error";
 }
 
-type SendByteBody = {
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+type OneSignalBody = {
   id?: string;
-  status?: string;
-  sandbox?: boolean;
-  error?:
-    | string
-    | { code?: string; message?: string; docs_url?: string };
+  external_id?: string;
+  recipients?: number;
+  errors?: string[] | string | { code?: string; message?: string; title?: string };
 };
 
-/** What each SendByte error code means for the operator, in plain language. */
-const SENDBYTE_HINTS: Record<string, string> = {
-  authentication_error:
-    "the SendByte API key is missing, revoked or malformed — regenerate it and update SENDBYTE_API_KEY",
-  authorization_error: "the SendByte key lacks the email-send scope",
-  domain_not_verified:
-    "the sending domain is not verified in SendByte — verify it in the dashboard (a live sk_live_ key cannot send from an unverified domain, and free mailboxes such as gmail.com cannot be verified)",
-  quota_exceeded:
-    "the SendByte plan quota is used up and no overage path is active — top up or upgrade in the SendByte dashboard",
-  payment_required:
-    "SendByte paused live sending after two unpaid overage invoices — settle one on the Billing page",
-  suppressed_recipient:
-    "this recipient is on the SendByte suppression list (earlier bounce/complaint) — remove them there",
-  rate_limit_exceeded:
-    "SendByte rate limit hit (120/min per key) — retry shortly",
-  validation_error: "SendByte rejected a field in the request",
-};
-
-function describeSendByteFailure(
-  status: number,
-  body: SendByteBody,
-  requestId: string | null,
-): string {
-  const err = body.error;
-  const code = typeof err === "object" && err !== null ? err.code : undefined;
-  const message = typeof err === "string" ? err : err?.message;
-  const parts = [`SendByte HTTP ${status}`];
-  if (code) parts.push(code);
-  if (message) parts.push(message);
-  if (code && SENDBYTE_HINTS[code]) parts.push(SENDBYTE_HINTS[code]);
-  if (requestId) parts.push(`request ${requestId}`);
+/** Turn OneSignal's error payload into one actionable sentence. */
+function describeOneSignalFailure(status: number, body: OneSignalBody): string {
+  const parts = [`OneSignal HTTP ${status}`];
+  const err = body.errors;
+  if (Array.isArray(err)) {
+    parts.push(err.join("; "));
+  } else if (typeof err === "string") {
+    parts.push(err);
+  } else if (err && typeof err === "object") {
+    if (err.code) parts.push(err.code);
+    const detail = err.message ?? err.title;
+    if (detail) parts.push(detail);
+  }
+  if (parts.length === 1) parts.push("the request was rejected");
   return parts.join(" — ");
 }
 
 /**
- * SendByte — POST /v1/emails.
+ * OneSignal email — POST /notifications?c=email.
  *
- * 201 → `{ id, status: "queued", sandbox }`. `sandbox: true` means an sk_test_
- * key was used: the full pipeline runs but NOTHING reaches a real inbox, so it
- * is reported as a failure (never as delivered).
- * Errors → `{ error: { code, message, docs_url } }` plus `x-request-id`; both
- * are folded into the returned error so the operator can act on it.
+ * OneSignal has NO plain-text part: `email_body` is the whole message. A send
+ * counts as delivered only when the response carries a message id — a 200
+ * whose body has no id (or `recipients: 0`) means nothing was queued, so it is
+ * reported as a failure rather than a false success.
+ *
+ * `include_unsubscribed` is always on: sign-in codes, overstay escalations and
+ * wallet receipts are account-critical, not marketing, so a driver who once
+ * unsubscribed must still receive them.
  */
-export async function sendViaSendByte(
+export async function sendViaOneSignal(
   to: string,
   subject: string,
   html: string,
   text: string,
 ): Promise<EmailSendResult> {
+  const appId = oneSignalAppId();
+  const apiKey = oneSignalApiKey();
+  if (!appId || !apiKey) {
+    return {
+      status: "failed",
+      channel: "onesignal",
+      to,
+      error:
+        "OneSignal is not configured — set ONESIGNAL_APP_ID and ONESIGNAL_API_KEY on this Convex deployment",
+    };
+  }
+
   const sender = brandedSender();
   try {
-    const res = await fetch("https://api.sendbyte.africa/v1/emails", {
+    const res = await fetch("https://api.onesignal.com/notifications?c=email", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${process.env.SENDBYTE_API_KEY}`,
+        Authorization: `Key ${apiKey}`,
         "Content-Type": "application/json",
+        Accept: "application/json",
       },
       body: JSON.stringify({
-        from: `${sender.name} <${sendbyteSender()}>`,
-        to: [to],
-        subject,
-        html,
-        text,
-        // A reply goes to the support inbox when SENDBYTE_REPLY_TO is set;
-        // otherwise the From address receives it, as before.
-        ...(sendbyteReplyTo() ? { reply_to: sendbyteReplyTo() } : {}),
+        app_id: appId,
+        email_to: [to],
+        email_subject: subject,
+        email_body: html || `<p>${escapeHtml(text)}</p>`,
+        // The branded identity, sent with every message so the inbox shows
+        // "Pro-Code Solutions EV Charging <support@evcharging.pro-codesolutions.com>".
+        email_from_name: sender.name,
+        email_from_address: oneSignalSender(),
+        email_reply_to_address: oneSignalReplyTo(),
+        include_unsubscribed: true,
       }),
-      signal: AbortSignal.timeout(10_000),
+      // OneSignal's own API can take longer than a plain provider; 20 s leaves
+      // room without stalling the dispatch for minutes.
+      signal: AbortSignal.timeout(20_000),
     });
-    const body = (await res.json().catch(() => ({}))) as SendByteBody;
-    const requestId = res.headers.get("x-request-id");
-    if (res.ok && body.sandbox !== true) {
+    const body = (await res.json().catch(() => ({}))) as OneSignalBody;
+
+    if (res.ok && typeof body.id === "string" && body.id.length > 0) {
       return {
         status: "sent",
-        channel: "sendbyte",
+        channel: "onesignal",
         to,
-        ...(body.id ? { messageId: String(body.id) } : {}),
+        messageId: body.id,
       };
     }
     if (res.ok) {
       return {
         status: "failed",
-        channel: "sendbyte",
+        channel: "onesignal",
         to,
         error:
-          "SendByte sandbox key (sk_test_) — the pipeline simulated the send, nothing was delivered to a real inbox",
+          "OneSignal accepted the request but queued no message (no id returned" +
+          `${typeof body.recipients === "number" ? `, recipients: ${body.recipients}` : ""}) — ` +
+          "check the app's email configuration and the recipient address",
       };
     }
     return {
       status: "failed",
-      channel: "sendbyte",
+      channel: "onesignal",
       to,
-      error: describeSendByteFailure(res.status, body, requestId),
+      error: describeOneSignalFailure(res.status, body),
     };
   } catch (err) {
     return {
       status: "failed",
-      channel: "sendbyte",
+      channel: "onesignal",
       to,
-      error: `SendByte ${transportError(err)}`,
+      error: `OneSignal ${transportError(err)}`,
     };
   }
 }
@@ -212,7 +227,7 @@ export async function sendViaBrevo(
 /**
  * Send one transactional email (best-effort — never throws).
  *
- * Order: SendByte → Brevo → VLY gateway. Every attempt's failure is collected,
+ * Order: OneSignal → Brevo → VLY gateway. Every attempt's failure is collected,
  * so a total failure names each provider and its reason instead of a generic
  * "provider rejected the message".
  */
@@ -225,10 +240,10 @@ export async function sendEmail(
   const attempts: string[] = [];
   const direct = directEmailProvider();
 
-  if (direct === "sendbyte") {
-    const result = await sendViaSendByte(to, subject, html, text);
+  if (direct === "onesignal") {
+    const result = await sendViaOneSignal(to, subject, html, text);
     if (result.status === "sent") return result;
-    attempts.push(result.error ?? "sendbyte failed");
+    attempts.push(result.error ?? "onesignal failed");
   }
 
   if (direct === "brevo") {
@@ -245,7 +260,7 @@ export async function sendEmail(
     attempts.push(
       direct
         ? "no fallback gateway key configured"
-        : "no email provider configured — set SENDBYTE_API_KEY + SENDBYTE_SENDER_EMAIL (or BREVO_API_KEY + BREVO_SENDER_EMAIL, or VLY_INTEGRATION_KEY)",
+        : "no email provider configured — set ONESIGNAL_APP_ID + ONESIGNAL_API_KEY (or BREVO_API_KEY + BREVO_SENDER_EMAIL, or VLY_INTEGRATION_KEY)",
     );
     return { status: "failed", error: attempts.join("; "), to };
   }

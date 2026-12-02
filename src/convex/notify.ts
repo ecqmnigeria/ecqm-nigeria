@@ -12,7 +12,7 @@ import { sendEmail } from "./emailTransport";
  * Circuit breaker for the n8n host. When the webhook host is down (DNS gone,
  * 404s, connection refused) every notification would otherwise wait on the
  * 5-second axios timeout before falling back to the built-in email — delaying
- * time-critical alerts like ECQM 06/08/12. After one failure we skip n8n for a
+ * time-critical alerts like Pro-Code Solutions 06/08/12. After one failure we skip n8n for a
  * short window and deliver straight through the fallback; the host is retried
  * automatically once the window passes.
  */
@@ -20,7 +20,7 @@ let n8nDownUntil = 0;
 const N8N_CIRCUIT_OPEN_MS = 60_000;
 
 /**
- * Webhook path for each notification type that has an ECQM n8n workflow.
+ * Webhook path for each notification type that has a Pro-Code Solutions n8n workflow.
  * Types NOT in this map (wallet_funded, payment_update) have no workflow, so
  * they are never posted: the old code fell back to `${base}/${event}`, which
  * n8n answers with 404 — and that 404 tripped the circuit breaker below,
@@ -74,7 +74,7 @@ async function callN8n(
     const status = axios.isAxiosError(err)
       ? (err.response?.status ?? "no response")
       : "request error";
-    console.warn(`[ECQM] n8n webhook ${url} failed (${status})`);
+    console.warn(`[Pro-Code Solutions] n8n webhook ${url} failed (${status})`);
     // Trip the breaker so the next notifications skip the dead host and go
     // straight to the built-in email channel.
     n8nDownUntil = Date.now() + N8N_CIRCUIT_OPEN_MS;
@@ -110,7 +110,7 @@ async function sendPush(
 
 /**
  * Email template for one notification type: the admin-editable DB row when a
- * row exists (falls back to the built-in ECQM template), plus the snake_case
+ * row exists (falls back to the built-in Pro-Code Solutions template), plus the snake_case
  * fields the template's {{ $json.* }} placeholders need.
  *
  * Implemented as an internal query so that `dispatch` (an action, whose ctx
@@ -222,14 +222,14 @@ export const dispatch = internalAction({
       // (prod URL, no trailing slash).
       app_url: process.env.APP_URL ?? null,
       message: args.message,
-      // snake_case aliases matching the ECQM email templates:
+      // snake_case aliases matching the Pro-Code Solutions email templates:
       grace_minutes: extra.graceMinutes,
       charge_minutes: extra.chargeMinutes,
       queue_position: extra.queuePosition,
       end_time: extra.endTime,
       completed_at: extra.completedAt,
       vehicle_reg: extra.vehicleReg,
-      // ECQM 12 (turn-soon) carries camelCase fields; the template reads the
+      // Pro-Code Solutions 12 (turn-soon) carries camelCase fields; the template reads the
       // snake_case names, so map them explicitly (they previously rendered as
       // the literal "10"/blank).
       turn_minutes: extra.turnMinutes,
@@ -281,7 +281,7 @@ export const dispatch = internalAction({
     // answered 2xx: a 2xx only proves the workflow fired, not that its Send
     // Email node delivered anything. Treating that as "already mailed" silently
     // dropped every admin-configured notification. The notification path now
-    // uses the SAME transport as the sign-in OTP code — SendByte first (then
+    // uses the SAME transport as the sign-in OTP code — OneSignal first (then
     // Brevo, then the VLY gateway) — so anything that reaches a driver's inbox
     // with an OTP also reaches it with a charging/wallet/booking alert.
     //

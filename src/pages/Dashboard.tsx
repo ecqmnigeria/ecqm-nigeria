@@ -92,7 +92,7 @@ export default function Dashboard() {
 
   return (
     <DashboardShell
-      title={isAdmin ? "ECQM · Station control" : "ECQM · Charge booking"}
+      title={isAdmin ? "Pro-Code Solutions · Station control" : "Pro-Code Solutions · Charge booking"}
       subtitle={
         isAdmin
           ? displayName

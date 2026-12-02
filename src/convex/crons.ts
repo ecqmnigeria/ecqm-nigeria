@@ -6,7 +6,7 @@ const crons = cronJobs();
 /**
  * The sweep is the lifecycle engine: auto-completes sessions, sends the
  * 10-minute warning, escalates overstays and reclaims the bay, and drives
- * ECQM 03 your-turn / 08 queue-update / 12 turn-soon.
+ * Pro-Code Solutions 03 your-turn / 08 queue-update / 12 turn-soon.
  *
  * Every one of those timing promises is minute-scale, so the sweep runs every
  * 30 SECONDS — the tightest interval Convex allows — instead of the previous

@@ -15,6 +15,18 @@ export const envSchema: EnvDefinition = {
   N8N_WEBHOOK_SECRET: v.optional(v.string()),
   EVENT_FROM: v.optional(v.string()),
   EVENT_FROM_NAME: v.optional(v.string()),
+  // Primary transactional email provider. OneSignal owns the verified
+  // evcharging.pro-codesolutions.com sending domain; the branded sender name
+  // and address are sent with every message (email_from_name /
+  // email_from_address), so they need no separate variables.
+  ONESIGNAL_APP_ID: v.optional(v.string()),
+  ONESIGNAL_API_KEY: v.optional(v.string()),
+  // Optional overrides for the OneSignal sender/reply-to addresses.
+  ONESIGNAL_FROM_ADDRESS: v.optional(v.string()),
+  ONESIGNAL_REPLY_TO: v.optional(v.string()),
+  // Fallback provider, used only if OneSignal is not configured.
+  BREVO_API_KEY: v.optional(v.string()),
+  BREVO_SENDER_EMAIL: v.optional(v.string()),
   APP_URL: v.optional(v.string()),
   TRACKING_ID: v.optional(v.string()),
 };
