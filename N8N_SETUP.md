@@ -1,4 +1,4 @@
-# n8n Email Setup for MTN ECQM
+# n8n Email Setup for MTN Pro-Code Solutions
 
 > **TL;DR:** Ready-to-import workflow JSONs for all 10 events live in
 > [`n8n/workflows/`](n8n/workflows/) in the project file tree (open it in the
@@ -131,7 +131,7 @@ curl -X POST https://n8n.yourcompany.com/webhook/ev-fully-charged \
   -d '{
     "event_type":"ev_fully_charged",
     "user":{"id":"test","email":"you@mtn.com","push_subscription":null},
-    "message":"Test from ECQM",
+    "message":"Test from Pro-Code Solutions",
     "station":"Bay 1","graceMinutes":"10",
     "timestamp":"2026-09-25T13:00:00Z","secret":"YOUR_SECRET"
   }'

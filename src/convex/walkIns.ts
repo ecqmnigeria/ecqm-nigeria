@@ -3,6 +3,7 @@ import { Id } from "./_generated/dataModel";
 import { query, mutation } from "./_generated/server";
 import { ensureSettings, requireUserId, requireAdminId } from "./helpers";
 import {
+  clampSessionMinutes,
   combineTs,
   estimateSessionCoins,
   fmtTime,
@@ -158,18 +159,21 @@ export const checkIn = mutation({
     // Operating hours: a walk-in session has to fit a full charge before the
     // station closes, same as a booked slot.
     const settings = await ensureSettings(ctx);
-    const sessionMs = settings.slotDurationMinutes * 60_000;
+    // A walk-in session is the same length a booked session would run: a
+    // settings row written before the current floor must not open a shorter one.
+    const sessionMinutes = clampSessionMinutes(settings.slotDurationMinutes);
+    const sessionMs = sessionMinutes * 60_000;
     const open = combineTs(today, settings.openingTime);
     const close = combineTs(today, settings.closingTime);
     if (now < open || now + sessionMs > close) {
       throw new Error(
-        `Walk-in charging runs ${settings.openingTime}–${settings.closingTime} and a session needs ${Math.round(sessionMs / 60_000)} minutes. Come back during operating hours.`,
+        `Walk-in charging runs ${settings.openingTime}–${settings.closingTime} and a session needs ${sessionMinutes} minutes. Come back during operating hours.`,
       );
     }
 
     // Pay-as-you-go: the wallet covers one full session before the bay opens.
     const pricing = pricingFrom(settings);
-    const neededCoins = estimateSessionCoins(pricing, settings.slotDurationMinutes);
+    const neededCoins = estimateSessionCoins(pricing, sessionMinutes);
     const wallet = await getWallet(ctx, userId);
     if ((wallet?.coins ?? 0) < neededCoins) {
       throw new Error(
@@ -207,7 +211,7 @@ export const checkIn = mutation({
         station: gunLabel(station),
         location: station.location ?? "",
         endTime: fmtTime(slotEndTime),
-        chargeMinutes: String(settings.slotDurationMinutes),
+        chargeMinutes: String(sessionMinutes),
         coinsCharged: String(neededCoins),
       },
     });

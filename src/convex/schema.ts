@@ -39,7 +39,7 @@ export type BookingStatus = Infer<typeof bookingStatusValidator>;
  * Dashboard's email-template editor imports it so admins can only override
  * templates for types that will really fire.
  *
- * Note "almost_done" is the ECQM 05/06 ten-minute "charging time up" warning;
+ * Note "almost_done" is the Pro-Code Solutions 05/06 ten-minute "charging time up" warning;
  * there is no separate `charging_time_up` type.
  */
 export const NOTIFICATION_TYPES = [
@@ -329,7 +329,7 @@ const schema = defineSchema(
     }).index("by_user", ["userId"]),
 
     // Per-notification-type email templates. Admin-editable and persistent
-    // (like the n8n workflows), with the built-in ECQM template as the
+    // (like the n8n workflows), with the built-in Pro-Code Solutions template as the
     // runtime fallback when the row is empty.
     emailTemplates: defineTable({
       notificationType: v.string(),

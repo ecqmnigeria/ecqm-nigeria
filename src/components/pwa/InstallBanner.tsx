@@ -93,7 +93,7 @@ export function InstallBanner({ compact = false }: { compact?: boolean }) {
   const handleInstall = async () => {
     const result = await promptInstall();
     if (result === "accepted") {
-      toast.success("Installing ECQM — check your home screen.");
+      toast.success("Installing Pro-Code Solutions — check your home screen.");
       dismiss();
     } else if (result === "dismissed") {
       // User cancelled the native dialog. Deliberately NOT recording a
@@ -109,7 +109,7 @@ export function InstallBanner({ compact = false }: { compact?: boolean }) {
       // doing nothing.
       toast.info(
         embedded
-          ? "Install works on the live ECQM domain — this preview runs in an embedded frame, where browsers never offer the native install dialog."
+          ? "Install works on the live Pro-Code Solutions domain — this preview runs in an embedded frame, where browsers never offer the native install dialog."
           : "Install isn't ready right now — refresh the page, it will be available again in a moment.",
       );
     }
@@ -144,7 +144,7 @@ export function InstallBanner({ compact = false }: { compact?: boolean }) {
             )}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">Get the ECQM app</p>
+            <p className="text-sm font-semibold">Get the Pro-Code Solutions app</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
               One tap to install — full-screen app with push notifications.
             </p>
@@ -181,7 +181,7 @@ export function InstallBanner({ compact = false }: { compact?: boolean }) {
             <Smartphone className="size-5 text-foreground/70" />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">Want ECQM as an iPhone app?</p>
+            <p className="text-sm font-semibold">Want Pro-Code Solutions as an iPhone app?</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
               In Safari, tap <Share2 className="inline size-3" /> <b>Share</b>
               → <b>Add to Home Screen</b>. It then opens full-screen and can
@@ -207,7 +207,7 @@ export function InstallBanner({ compact = false }: { compact?: boolean }) {
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold">Get the ECQM app</p>
+          <p className="text-sm font-semibold">Get the Pro-Code Solutions app</p>
           <p className="mt-0.5 text-xs text-muted-foreground">
             One tap to install — full-screen app with push notifications.
           </p>

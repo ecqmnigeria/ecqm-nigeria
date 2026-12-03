@@ -13,7 +13,12 @@ import {
   requireUserId,
   getSettingsOrDefault,
 } from "./helpers";
-import { estimateSessionCoins, pricingFrom, round2 } from "./util";
+import {
+  clampSessionMinutes,
+  estimateSessionCoins,
+  pricingFrom,
+  round2,
+} from "./util";
 import { notifyUser } from "./bookingCore";
 
 /**
@@ -193,6 +198,9 @@ export const myWallet = query({
     const wallet = await getWallet(ctx, userId);
     const settings = await getSettingsOrDefault(ctx);
     const pricing = pricingFrom(settings);
+    // The session the wallet quotes is the length a start would actually use,
+    // so a settings row predating the current floor can't under-report the cost.
+    const sessionMinutes = clampSessionMinutes(settings.slotDurationMinutes);
     const transactions = await ctx.db
       .query("walletTransactions")
       .withIndex("by_user_created", (q) => q.eq("userId", userId))
@@ -208,8 +216,8 @@ export const myWallet = query({
       coinsPerKwh: pricing.coinsPerKwh,
       chargerPowerKw: pricing.chargerPowerKw,
       overtimeCoinsPerMinute: pricing.overtimeCoinsPerMinute,
-      sessionMinutes: settings.slotDurationMinutes,
-      sessionCoins: estimateSessionCoins(pricing, settings.slotDurationMinutes),
+      sessionMinutes,
+      sessionCoins: estimateSessionCoins(pricing, sessionMinutes),
       // Whether the automatic MoMo collection API is wired on this deployment.
       // The wallet screen never tells the driver about deployment plumbing —
       // bank transfer is always offered as the fallback.
@@ -272,7 +280,7 @@ export const startTopUp = mutation({
       .first();
     if (other && other.userId !== userId) {
       throw new Error(
-        "That mobile money number is already linked to another ECQM account. One number can only fund one account.",
+        "That mobile money number is already linked to another Pro-Code Solutions account. One number can only fund one account.",
       );
     }
 
@@ -355,7 +363,7 @@ export const settleTopUp = internalMutation({
         .first();
       if (other && other.userId !== intent.userId) {
         throw new Error(
-          "That mobile money number is already linked to another ECQM account.",
+          "That mobile money number is already linked to another Pro-Code Solutions account.",
         );
       }
       await ctx.db.patch(wallet._id, {

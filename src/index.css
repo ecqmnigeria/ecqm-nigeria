@@ -4,7 +4,7 @@
 @custom-variant dark (&:is(.dark *));
 
 /* Brand typeface — MTNBrighterSans, self-hosted (served from /fonts).
-   Weight mapping mirrors ECQM's own CSS: Bold→600, ExtraBold→700, so
+   Weight mapping mirrors Pro-Code Solutions' own CSS: Bold→600, ExtraBold→700, so
    Tailwind's font-bold renders ExtraBold per the brandguide. */
 @font-face {
   font-family: "MTNBrighterSans";
@@ -76,7 +76,7 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
-/* CHANGE VALUES FOR THEME — ECQM · gold + ink + warm canvas */
+/* CHANGE VALUES FOR THEME — Pro-Code Solutions · gold + ink + warm canvas */
 :root {
   --radius: 0.75rem;
   --background: #161309;
@@ -163,7 +163,7 @@
   }
 }
 
-/* ---- ECQM brand utilities (gold glow, grid, pulse) ---- */
+/* ---- Pro-Code Solutions brand utilities (gold glow, grid, pulse) ---- */
 @layer utilities {
   .glow-lime {
     box-shadow:

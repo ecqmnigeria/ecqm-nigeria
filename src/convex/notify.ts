@@ -5,48 +5,68 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import webpush from "web-push";
 import axios from "axios";
-import { emailShell, emailTemplate } from "./emailTemplates";
+import { sendEmail } from "./emailTransport";
+
 
 /**
  * Circuit breaker for the n8n host. When the webhook host is down (DNS gone,
  * 404s, connection refused) every notification would otherwise wait on the
  * 5-second axios timeout before falling back to the built-in email — delaying
- * time-critical alerts like ECQM 06/08/12. After one failure we skip n8n for a
+ * time-critical alerts like Pro-Code Solutions 06/08/12. After one failure we skip n8n for a
  * short window and deliver straight through the fallback; the host is retried
  * automatically once the window passes.
  */
 let n8nDownUntil = 0;
 const N8N_CIRCUIT_OPEN_MS = 60_000;
 
-/** Fire an n8n workflow webhook (best-effort — never throws). */
-async function callN8n(event: string, payload: Record<string, unknown>): Promise<boolean> {
+/**
+ * Webhook path for each notification type that has a Pro-Code Solutions n8n workflow.
+ * Types NOT in this map (wallet_funded, payment_update) have no workflow, so
+ * they are never posted: the old code fell back to `${base}/${event}`, which
+ * n8n answers with 404 — and that 404 tripped the circuit breaker below,
+ * suppressing n8n (and with it the only email channel some deployments have)
+ * for every unrelated event in the next minute, charging_started included.
+ */
+const N8N_PATHS: Record<string, string> = {
+  ev_fully_charged: "ev-fully-charged",
+  your_turn: "your-turn",
+  booking_confirmed: "booking-confirmed",
+  charging_started: "charging-started",
+  reminder: "slot-reminder",
+  cancelled: "booking-cancelled",
+  queue_update: "queue-update",
+  almost_done: "ten-minute-warning",
+  admin_escalation: "admin-escalation",
+  driver_escalation: "driver-escalation",
+  turn_soon: "turn-soon",
+  welcome: "welcome",
+  login_code: "login-code",
+};
+
+/**
+ * Fire an n8n workflow webhook (best-effort — never throws).
+ *
+ * "sent" means n8n ACCEPTED the webhook (2xx). It does not prove the
+ * workflow's mail node delivered anything, so it is never treated as email
+ * delivery when this deployment has its own transactional provider.
+ */
+async function callN8n(
+  event: string,
+  payload: Record<string, unknown>,
+): Promise<"sent" | "failed" | "skipped"> {
   const base = process.env.N8N_WEBHOOK_BASE_URL;
-  if (!base) return false;
+  const path = N8N_PATHS[event];
+  if (!base || !path) return "skipped";
   // Circuit open → don't even try; the caller falls back to built-in email.
-  if (Date.now() < n8nDownUntil) return false;
-  const urls: Record<string, string> = {
-    ev_fully_charged: `${base}/ev-fully-charged`,
-    your_turn: `${base}/your-turn`,
-    booking_confirmed: `${base}/booking-confirmed`,
-    charging_started: `${base}/charging-started`,
-    reminder: `${base}/slot-reminder`,
-    cancelled: `${base}/booking-cancelled`,
-    queue_update: `${base}/queue-update`,
-    almost_done: `${base}/ten-minute-warning`,
-    admin_escalation: `${base}/admin-escalation`,
-    driver_escalation: `${base}/driver-escalation`,
-    turn_soon: `${base}/turn-soon`,
-    welcome: `${base}/welcome`,
-    login_code: `${base}/login-code`,
-  };
-  const url = urls[event] ?? `${base}/${event}`;
+  if (Date.now() < n8nDownUntil) return "skipped";
+  const url = `${base.replace(/\/+$/, "")}/${path}`;
   try {
     await axios.post(
       url,
       { ...payload, secret: process.env.N8N_WEBHOOK_SECRET },
       { timeout: 5000 },
     );
-    return true;
+    return "sent";
   } catch (err) {
     // Surface WHY the workflow didn't run (404 = inactive/not imported,
     // non-2xx = n8n error, no response = n8n down / wrong base URL) so
@@ -54,11 +74,11 @@ async function callN8n(event: string, payload: Record<string, unknown>): Promise
     const status = axios.isAxiosError(err)
       ? (err.response?.status ?? "no response")
       : "request error";
-    console.warn(`[ECQM] n8n webhook ${url} failed (${status})`);
+    console.warn(`[Pro-Code Solutions] n8n webhook ${url} failed (${status})`);
     // Trip the breaker so the next notifications skip the dead host and go
     // straight to the built-in email channel.
     n8nDownUntil = Date.now() + N8N_CIRCUIT_OPEN_MS;
-    return false;
+    return "failed";
   }
 }
 
@@ -89,65 +109,8 @@ async function sendPush(
 }
 
 /**
- * Send a transactional email through the VLY integration (best-effort).
- * Failures are reported (not thrown) so admins can see why delivery failed.
- */
-async function sendEmail(
-  to: string,
-  subject: string,
-  html: string,
-  text: string,
-): Promise<{
-  status: "sent" | "failed";
-  error?: string;
-  to?: string;
-  messageId?: string;
-}> {
-  if (!process.env.VLY_INTEGRATION_KEY && !process.env.VLY_EMAIL_API_KEY && !process.env.VLY_API_KEY) {
-    return { status: "failed", error: "no VLY integration key configured", to };
-  }
-  try {
-    const { vly } = await import("../lib/vly-integrations");
-    // Branded sender: the human-facing name recipients see next to the
-    // envelope address. EVENT_FROM_NAME defaults to the app name; EVENT_FROM
-    // is your verified sending domain (kept as the raw envelope address).
-    // Any legacy "MTN" naming left in the environment is scrubbed here so the
-    // sender always reads ECQM, whatever EVENT_FROM_NAME was set to.
-    const configuredName = (process.env.EVENT_FROM_NAME ?? "").trim();
-    const senderName =
-      configuredName && !/mtn/i.test(configuredName)
-        ? configuredName
-        : "ECQM EV Charging";
-    const sender = `${senderName} <${process.env.EVENT_FROM ?? "noreply@ecqmevqueuemanager.freebuff.app"}>`;
-    const result = await vly.email.send({ to, subject, html, text, from: sender });
-    // The gateway reports sent/queued/failed. Accepted-and-in-flight
-    // (sent/queued) counts as sent from our side; only a provider rejection
-    // is a failure, surfaced verbatim (e.g. unverified sender domain) so the
-    // admin delivery panel shows WHY mail didn't drop.
-    if (result.success && result.data?.status !== "failed") {
-      return {
-        status: "sent",
-        to,
-        ...(result.data?.id ? { messageId: result.data.id } : {}),
-      };
-    }
-    return {
-      status: "failed",
-      error: result.data?.error ?? result.error ?? "provider rejected the message",
-      to,
-    };
-  } catch (err) {
-    return {
-      status: "failed",
-      error: err instanceof Error ? err.message : "unknown email error",
-      to,
-    };
-  }
-}
-
-/**
  * Email template for one notification type: the admin-editable DB row when a
- * row exists (falls back to the built-in ECQM template), plus the snake_case
+ * row exists (falls back to the built-in Pro-Code Solutions template), plus the snake_case
  * fields the template's {{ $json.* }} placeholders need.
  *
  * Implemented as an internal query so that `dispatch` (an action, whose ctx
@@ -217,6 +180,7 @@ export const dispatch = internalAction({
       error?: string;
       to?: string;
       messageId?: string;
+      via?: string;
     }[] = [];
 
     // Resolve VAPID keys: env override first, then self-provisioned DB keys.
@@ -258,14 +222,14 @@ export const dispatch = internalAction({
       // (prod URL, no trailing slash).
       app_url: process.env.APP_URL ?? null,
       message: args.message,
-      // snake_case aliases matching the ECQM email templates:
+      // snake_case aliases matching the Pro-Code Solutions email templates:
       grace_minutes: extra.graceMinutes,
       charge_minutes: extra.chargeMinutes,
       queue_position: extra.queuePosition,
       end_time: extra.endTime,
       completed_at: extra.completedAt,
       vehicle_reg: extra.vehicleReg,
-      // ECQM 12 (turn-soon) carries camelCase fields; the template reads the
+      // Pro-Code Solutions 12 (turn-soon) carries camelCase fields; the template reads the
       // snake_case names, so map them explicitly (they previously rendered as
       // the literal "10"/blank).
       turn_minutes: extra.turnMinutes,
@@ -276,18 +240,25 @@ export const dispatch = internalAction({
       timestamp: new Date().toISOString(),
     };
 
-    // 1. n8n workflow webhook (primary automation channel)
-    const n8nOk = await callN8n(args.type, eventPayload);
+    // 1. n8n workflow webhook (automation channel)
+    const n8nState = await callN8n(args.type, eventPayload);
     results.push({
       channel: "n8n",
-      status: n8nOk ? "sent" : "skipped",
-      ...(n8nOk
-        ? {}
-        : {
-            error: process.env.N8N_WEBHOOK_BASE_URL
-              ? "webhook call failed"
-              : "N8N_WEBHOOK_BASE_URL not set",
-          }),
+      status:
+        n8nState === "sent"
+          ? "sent"
+          : n8nState === "failed"
+            ? "failed"
+            : "skipped",
+      ...(n8nState === "failed"
+        ? { error: "webhook call failed" }
+        : n8nState === "skipped"
+          ? {
+              error: !process.env.N8N_WEBHOOK_BASE_URL
+                ? "N8N_WEBHOOK_BASE_URL not set"
+                : `no n8n workflow for ${args.type} — delivered by the built-in email channel`,
+            }
+          : {}),
     });
 
     // 2. Web Push
@@ -304,48 +275,58 @@ export const dispatch = internalAction({
       results.push({ channel: "push", status: "skipped" });
     }
 
-    // 3. Email — branded per-event template.
-    // n8n is the primary email channel (ECQM email workflows). The built-in
-    // branded template is the DURABLE FALLBACK: it is used whenever the n8n
-    // webhook did not succeed — not only when n8n is unconfigured, but also
-    // when the n8n host is unreachable, the workflow isn't imported/Active, or
-    // its path doesn't match. Previously a configured-but-broken
-    // N8N_WEBHOOK_BASE_URL silently swallowed every alert (ECQM 06/08/12
-    // included); now the same event always produces exactly one email.
+    // 3. Email — branded per-event template, always sent by this deployment.
+    //
+    // Email is NOT delegated to n8n and is never skipped because a webhook
+    // answered 2xx: a 2xx only proves the workflow fired, not that its Send
+    // Email node delivered anything. Treating that as "already mailed" silently
+    // dropped every admin-configured notification. The notification path now
+    // uses the SAME transport as the sign-in OTP code — SendByte first (then
+    // Brevo, then the VLY gateway) — so anything that reaches a driver's inbox
+    // with an OTP also reaches it with a charging/wallet/booking alert.
+    //
+    // If an n8n workflow also mails the driver, remove its Send Email node: this
+    // side is the source of truth for transactional mail.
+    //
     // Admin-editable per-type templates live in emailTemplates (see admin
     // template panel); when a row exists we render from it instead of the
-    // built-in, and we re-read it at send time so an in-memory edit is
-    // reflected in the queued dispatch.
+    // built-in, and we re-read it at send time so an edit is reflected in the
+    // queued dispatch.
     if (args.emailEnabled && args.email) {
-      if (n8nOk) {
-        results.push({
-          channel: "email",
-          status: "skipped",
-          error: "handled by n8n workflow",
-        });
-      } else {
-        const tpl = await ctx.runQuery(internal.notifications.loadEmailTemplate, {
-          type: args.type,
-          extra,
-        });
-        // loadEmailTemplate returns either the built-in template wrapped in
-        // the shared branded shell, or a full-HTML custom document (e.g. an
-        // ECQM branded template inserted in the admin editor) already fully
-        // assembled — send whichever as-is, never double-wrap.
-        const html = tpl.fullHtml ? tpl.body : emailShell(tpl.subject, tpl.body);
-        const email = await sendEmail(args.email, tpl.subject, html, args.message);
-        results.push({
-          channel: "email",
-          status: email.status,
-          // Record WHO got it (and the provider message id when known) so the
-          // admin delivery panel can answer "was it sent, and to where?".
-          ...(email.to ? { to: email.to } : {}),
-          ...(email.messageId ? { messageId: email.messageId } : {}),
-          ...(email.error ? { error: email.error } : {}),
-        });
-      }
+      const tpl = await ctx.runQuery(internal.notifications.loadEmailTemplate, {
+        type: args.type,
+        extra,
+        // Only include when present — Convex args must not carry explicit
+        // `undefined` for optional fields.
+        ...(args.bookingId !== undefined ? { bookingId: args.bookingId } : {}),
+      });
+      // loadEmailTemplate always returns a COMPLETE HTML document — the
+      // built-in template already wrapped in the shared branded shell, or
+      // the admin's full-HTML document as-is — so it is sent verbatim.
+      // (Wrapping it again nested a whole document inside another one.)
+      const email = await sendEmail(args.email, tpl.subject, tpl.body, args.message);
+      results.push({
+        channel: "email",
+        status: email.status,
+        // Record WHO got it, WHICH provider delivered, and the provider
+        // message id, so the admin delivery panel can answer "was it sent,
+        // and to where?" — and tell a real provider apart from the test-mode
+        // gateway.
+        ...(email.to ? { to: email.to } : {}),
+        ...(email.channel ? { via: email.channel } : {}),
+        ...(email.messageId ? { messageId: email.messageId } : {}),
+        ...(email.error ? { error: email.error } : {}),
+      });
     } else {
-      results.push({ channel: "email", status: "skipped" });
+      results.push({
+        channel: "email",
+        status: "skipped",
+        // A missing address or a switched-off preference used to look exactly
+        // like "email handled elsewhere" in the delivery log.
+        error: args.email
+          ? "email notifications are turned off"
+          : "no email address on file for this account",
+      });
     }
 
     const anySent = results.some((r) => r.status === "sent");

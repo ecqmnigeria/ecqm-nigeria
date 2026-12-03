@@ -1,4 +1,4 @@
-# MTN ECQM — Deployment & Testing Guide
+# Pro-Code Solutions EV Charging — Deployment & Testing Guide
 
 Three parts: **(1)** hosting on a custom domain, **(2)** self-hosting with no
 Freebuff infrastructure, **(3)** functional test plan (requirements +

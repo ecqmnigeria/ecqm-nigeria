@@ -68,8 +68,8 @@ export const saveProfile = mutation({
     if (samePhone) {
       throw new Error(
         samePhone.deletedAt !== undefined
-          ? `The number ${displayMsisdn(phoneKey)} belongs to a closed ECQM account. Contact the operator before registering again.`
-          : `The number ${displayMsisdn(phoneKey)} is already registered to another ECQM account. One phone number can only be used on one account.`,
+          ? `The number ${displayMsisdn(phoneKey)} belongs to a closed Pro-Code Solutions account. Contact the operator before registering again.`
+          : `The number ${displayMsisdn(phoneKey)} is already registered to another Pro-Code Solutions account. One phone number can only be used on one account.`,
       );
     }
     // Same mailbox, different spelling: dots and +tags don't make a new
@@ -86,7 +86,7 @@ export const saveProfile = mutation({
       : undefined;
     if (sameEmail) {
       throw new Error(
-        "An ECQM account already exists for this email address. One driver, one account — sign in with that address instead.",
+        "A Pro-Code Solutions account already exists for this email address. One driver, one account — sign in with that address instead.",
       );
     }
     const sameVehicle = others.find(
@@ -95,8 +95,8 @@ export const saveProfile = mutation({
     if (sameVehicle) {
       throw new Error(
         sameVehicle.deletedAt !== undefined
-          ? `Vehicle ${vehicleReg} is linked to a closed ECQM account. Contact the operator before registering it again.`
-          : `Vehicle ${vehicleReg} is already registered to another ECQM account.`,
+          ? `Vehicle ${vehicleReg} is linked to a closed Pro-Code Solutions account. Contact the operator before registering it again.`
+          : `Vehicle ${vehicleReg} is already registered to another Pro-Code Solutions account.`,
       );
     }
 
@@ -113,7 +113,7 @@ export const saveProfile = mutation({
       await notifyUser(ctx, {
         userId,
         type: "welcome",
-        title: "Welcome to ECQM EV Charging",
+        title: "Welcome to Pro-Code Solutions EV Charging",
         message: `Welcome aboard, ${name}! Your charging account is ready.`,
         payload: {
           name,

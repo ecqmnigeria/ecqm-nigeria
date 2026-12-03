@@ -9,7 +9,6 @@ import {
   BellOff,
   BellRing,
   CalendarClock,
-  Car,
   CheckCircle2,
   Clock,
   Coins,
@@ -19,7 +18,6 @@ import {
   Loader2,
   LogIn,
   MapPin,
-  Phone,
   Save,
   Upload,
   User,
@@ -28,6 +26,13 @@ import {
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import {
+  CHARGE_SESSION_MINUTES,
+  MAX_DRIVER_SESSION_MINUTES,
+  MIN_DRIVER_SESSION_MINUTES,
+  clampSessionMinutes,
+  sessionLengths,
+} from "@/convex/util";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -55,15 +60,6 @@ import {
   fmtTime,
   useNow,
 } from "./useDayKey";
-
-type Slot = {
-  startTs: number;
-  endTs: number;
-  label: string;
-  booked: number;
-  capacity: number;
-  status: "available" | "full" | "past" | "maintenance";
-};
 
 type MyToday = {
   _id: string;
@@ -169,6 +165,16 @@ type WalletInfo = {
   }[];
 };
 
+/** Coins the backend will hold for a session of `minutes`, per the pricing in
+ * the wallet snapshot (rounded up, never free). */
+function sessionCoinCost(
+  pricing: Pick<WalletInfo, "chargerPowerKw" | "coinsPerKwh">,
+  minutes: number,
+): number {
+  const kwh = pricing.chargerPowerKw * (Math.max(1, minutes) / 60);
+  return Math.max(1, Math.ceil(kwh * pricing.coinsPerKwh));
+}
+
 function money(amount: number, currency: string): string {
   try {
     return new Intl.NumberFormat("en-NG", {
@@ -195,7 +201,6 @@ export function UserDashboard({
   tab?: string;
   onTabChange?: (id: string) => void;
 } = {}) {
-  const client = useConvex();
   const [internalTab, setInternalTab] = useState("charge");
   const tab = controlledTab ?? internalTab;
   const setTab = onTabChange ?? setInternalTab;
@@ -283,16 +288,48 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
   const [selectedGun, setSelectedGun] = useState<string | null>(null);
   const [pendingSlot, setPendingSlot] = useState<number | null>(null);
   // Session length the driver picked for their next charge (null = admin's
-  // default). Capped at one hour by the backend.
+  // default). Floored at 20 minutes and capped at one hour by the backend.
   const [sessionMinutes, setSessionMinutes] = useState<number | null>(null);
-  const chosenMinutes =
-    sessionMinutes ?? settings?.slotDurationMinutes ?? 45;
-  // Shown as a friendly in-app popup when a driver tries to start a session
-  // their wallet can't pay for: never surface the raw server error.
+  // The admin's configured length, clamped by the same helper the server uses,
+  // so the highlighted default can never be a length startCharging would reject.
+  const defaultMinutes = clampSessionMinutes(
+    settings?.slotDurationMinutes ?? CHARGE_SESSION_MINUTES,
+  );
+  const chosenMinutes = sessionMinutes ?? defaultMinutes;
+  // One friendly money popup for both refusals: booking needs some coins in the
+  // wallet, starting a session needs a full session's worth. Never surface the
+  // raw server error.
   const [coinShort, setCoinShort] = useState<{
-    needed: number | null;
-    balance: number | null;
+    context: "book" | "start";
+    needed: number;
+    balance: number;
+    // Length of the session being paid for, so the popup can price the exact
+    // charge time the driver chose instead of the admin's default.
+    minutes?: number;
   } | null>(null);
+
+  /**
+   * Open the money popup. A refusal for the session length the driver chose
+   * carries the exact numbers ("needs N charge coins and you have M");
+   * otherwise the live wallet query is the best estimate.
+   */
+  const showCoinShort = (
+    context: "book" | "start",
+    message?: string,
+    priced?: { needed: number; balance: number; minutes: number },
+  ) => {
+    const nums = message?.match(/needs (\d+) charge coins and you have (\d+)/);
+    setCoinShort({
+      context,
+      needed: nums
+        ? Number(nums[1])
+        : (priced?.needed ?? wallet?.sessionCoins ?? 0),
+      balance: nums
+        ? Number(nums[2])
+        : (priced?.balance ?? wallet?.coins ?? 0),
+      minutes: priced?.minutes,
+    });
+  };
 
   // Past-slot handling: a window whose start time has already passed is no
   // longer bookable and shows as "Passed". Computed against the live clock
@@ -321,6 +358,10 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
   // business, or all in maintenance) — no window can be booked at all.
   const operatorClosed =
     (allSlots ?? []).length > 0 && (allSlots ?? []).every((s) => s.capacity === 0);
+  // Charge coins are the entry ticket to a gun and a slot. Shown on the picker
+  // itself, not just after a failed tap; an undefined wallet is still loading,
+  // so the notice never flashes before the balance is known.
+  const cannotBook = wallet !== undefined && wallet.coins <= 0;
 
   // Station operates Monday–Friday only — skip weekends in the day picker.
   const next7Days = useMemo(() => {
@@ -337,6 +378,14 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
     queue?.find((q) => q.bookingId === myToday?._id)?.position ?? myToday?.queuePosition ?? null;
 
   const handleBook = async (slotStart: number) => {
+    // A gun and slot are only reserved for a wallet that already holds coins.
+    // The server enforces the same rule; this just explains it before the
+    // round trip. While the wallet is still loading the server has the last
+    // word.
+    if (cannotBook) {
+      showCoinShort("book");
+      return;
+    }
     setPendingSlot(slotStart);
     try {
       const chosen = selectedGun
@@ -363,7 +412,14 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
         );
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Booking failed.");
+      const message = e instanceof Error ? e.message : "";
+      // Wallet drained between the query and the tap — same popup, not a raw
+      // error.
+      if (/charge coins/i.test(message)) {
+        showCoinShort("book");
+        return;
+      }
+      toast.error(message || "Booking failed.");
     } finally {
       setPendingSlot(null);
     }
@@ -388,18 +444,19 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
   };
 
   /** Coins the backend will hold for a session of `minutes`. */
-  const estimateCoins = (minutes: number): number => {
-    if (!wallet) return 0;
-    const kwh = wallet.chargerPowerKw * (Math.max(1, minutes) / 60);
-    return Math.max(1, Math.ceil(kwh * wallet.coinsPerKwh));
-  };
+  const estimateCoins = (minutes: number): number =>
+    wallet ? sessionCoinCost(wallet, minutes) : 0;
 
   const handleStart = async (minutes: number) => {
     const needed = estimateCoins(minutes);
     // The wallet query already knows the balance, so the common case is
     // caught here — the popup explains it instead of the server throwing.
     if (wallet && wallet.coins < needed) {
-      setCoinShort({ needed, balance: wallet.coins });
+      showCoinShort("start", undefined, {
+        needed,
+        balance: wallet.coins,
+        minutes,
+      });
       return;
     }
     try {
@@ -412,10 +469,10 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
       // Pricing can change between the query and the tap, so a refusal from
       // the server still becomes the same friendly popup, with its numbers.
       if (/charge coins and you have/i.test(message)) {
-        const nums = message.match(/needs (\d+) charge coins and you have (\d+)/);
-        setCoinShort({
-          needed: nums ? Number(nums[1]) : (wallet?.sessionCoins ?? null),
-          balance: nums ? Number(nums[2]) : (wallet?.coins ?? null),
+        showCoinShort("start", message, {
+          needed,
+          balance: wallet?.coins ?? 0,
+          minutes,
         });
         return;
       }
@@ -472,8 +529,37 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
     else toast.error(result.reason);
   };
 
-  // Is my bay ready (turn confirmed, waiting for driver to start)?
-  const isMyTurn = myToday?.status === "confirmed" && !myToday.isQueued && myToday.stationName !== null && myToday.chargingStartedAt === null;
+  // Copy for the money popup, picked once so the dialog itself has no branches.
+  const coinCopy = !coinShort
+    ? null
+    : coinShort.context === "book"
+      ? {
+          title: "You don't have any charge coins yet",
+          action: "Buy / top up coins",
+          body: (
+            <>
+              Charge coins pay for charging, so a gun and time slot can only be
+              reserved once your wallet has some.{" "}
+              {coinShort.needed > 0
+                ? `${coinShort.needed} coins covers one session. `
+                : ""}
+              Top up in the Wallet tab, then pick your slot.
+            </>
+          ),
+        }
+      : {
+          title: "You need a few more charge coins",
+          action: "Top up my wallet",
+          body: (
+            <>
+              Your wallet holds{" "}
+              <strong>{coinShort.balance} charge coins</strong> and a{" "}
+              {coinShort.minutes ? `${coinShort.minutes}-minute` : "full"} session
+              costs {coinShort.needed}. Top up in your wallet and your charging
+              gun stays yours — you don't need to book again.
+            </>
+          ),
+        };
 
   return (
     <div className="space-y-6">
@@ -507,7 +593,7 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
         <StatCard
           icon={<Clock className="size-4" />}
           label="Charge time per driver"
-          value={settings ? `${settings.slotDurationMinutes} min` : "…"}
+          value={settings ? `${defaultMinutes} min` : "…"}
         />
       </div>
 
@@ -534,6 +620,29 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
           <CardTitle className="text-base">Pick a slot · {fmtDateKey(dateKey)}</CardTitle>
         </CardHeader>
         <CardContent>
+          {cannotBook && (
+            <div className="mb-4 flex flex-col gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-2">
+                <Coins className="mt-0.5 size-4 shrink-0 text-primary" />
+                <p className="text-sm">
+                  <span className="font-medium">
+                    Charge coins needed to book.
+                  </span>{" "}
+                  <span className="text-muted-foreground">
+                    Top up your wallet to reserve a gun and a time slot.
+                  </span>
+                </p>
+              </div>
+              <Button
+                size="sm"
+                className="shrink-0 cursor-pointer gap-2"
+                onClick={openWalletCard}
+              >
+                <Wallet className="size-4" />
+                Top up wallet
+              </Button>
+            </div>
+          )}
           {allSlots === undefined ? (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
               {Array.from({ length: 12 }).map((_, i) => (
@@ -678,7 +787,7 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
               <p className="text-sm text-muted-foreground">
                 You have no booking today. Pick a slot above — every driver gets{" "}
                 {settings
-                  ? `${settings.slotDurationMinutes} minutes`
+                  ? `${defaultMinutes} minutes`
                   : "the operator's configured session length"}
                 .
               </p>
@@ -689,7 +798,7 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
               myQueuePos={myQueuePos}
               now={now}
               chargeMinutes={chosenMinutes}
-              defaultMinutes={settings?.slotDurationMinutes ?? 45}
+              defaultMinutes={defaultMinutes}
               chosenMinutes={chosenMinutes}
               onChooseMinutes={setSessionMinutes}
               wallet={wallet}
@@ -723,39 +832,29 @@ function ChargePanel({ onOpenWallet }: { onOpenWallet: () => void }) {
       {/* Pay-as-you-go wallet summary — the full wallet lives in its own tab. */}
       <WalletSummary wallet={wallet} onOpen={onOpenWallet} />
 
-      {/* Relatable explanation when a driver can't pay for a session yet. */}
+      {/* Friendly explanation when the wallet can't book or start a session. */}
       <AlertDialog
-        open={coinShort !== null}
+        open={coinCopy !== null}
         onOpenChange={(open) => {
           if (!open) setCoinShort(null);
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2">
-              <Coins className="size-5 text-primary" />
-              You need a few more charge coins
+            <AlertDialogTitle>
+              {/* Inline, not a flex row: the dialog header centres its text on
+                  mobile, and a flex sibling would strand the icon at the far
+                  left of the centred, wrapped title. */}
+              <Coins className="mr-2 inline size-5 align-middle text-primary" />
+              {coinCopy?.title}
             </AlertDialogTitle>
-            <AlertDialogDescription>
-              {coinShort &&
-              coinShort.needed !== null &&
-              coinShort.balance !== null ? (
-                <>
-                  Your wallet holds <strong>{coinShort.balance} charge coins</strong> and
-                  one session costs {coinShort.needed}. Top up in your wallet and your
-                  charging gun stays yours — you don't need to book again.
-                </>
-              ) : (
-                <>
-                  Your wallet doesn't have enough charge coins for a session yet. Top up
-                  below, then tap “I've started charging” again.
-                </>
-              )}
-            </AlertDialogDescription>
+            <AlertDialogDescription>{coinCopy?.body}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Not now</AlertDialogCancel>
-            <AlertDialogAction onClick={openWalletCard}>Top up my wallet</AlertDialogAction>
+            <AlertDialogAction onClick={openWalletCard}>
+              {coinCopy?.action}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -888,44 +987,27 @@ function SessionCard({
           <div className="mt-4 rounded-lg border border-border/60 bg-background/40 p-3">
             <p className="text-sm font-medium">How long do you want to charge?</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Pick any length up to 1 hour. The admin's default is highlighted.
+              Pick any length from {MIN_DRIVER_SESSION_MINUTES} to{" "}
+              {MAX_DRIVER_SESSION_MINUTES} minutes. The admin's default is
+              highlighted.
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {Array.from(new Set([15, defaultMinutes, 45, 60]))
-                .filter((m) => m >= 5 && m <= 60)
-                .sort((a, b) => a - b)
-                .map((m) => (
-                  <Button
-                    key={m}
-                    size="sm"
-                    variant={chosenMinutes === m ? "default" : "outline"}
-                    onClick={() => onChooseMinutes(m)}
-                  >
-                    {m} min{m === defaultMinutes ? " · default" : ""}
-                  </Button>
-                ))}
+              {sessionLengths().map((m) => (
+                <Button
+                  key={m}
+                  size="sm"
+                  variant={chosenMinutes === m ? "default" : "outline"}
+                  onClick={() => onChooseMinutes(m)}
+                >
+                  {m} min{m === defaultMinutes ? " · default" : ""}
+                </Button>
+              ))}
             </div>
             {wallet && (
               <p className="mt-2 text-xs text-muted-foreground">
                 Balance {wallet.coins} coins · {chosenMinutes} min uses about{" "}
-                {Math.max(
-                  1,
-                  Math.ceil(
-                    wallet.chargerPowerKw *
-                      (chosenMinutes / 60) *
-                      wallet.coinsPerKwh,
-                  ),
-                )}{" "}
-                coins.
-                {wallet.coins <
-                Math.max(
-                  1,
-                  Math.ceil(
-                    wallet.chargerPowerKw *
-                      (chosenMinutes / 60) *
-                      wallet.coinsPerKwh,
-                  ),
-                )
+                {sessionCoinCost(wallet, chosenMinutes)} coins.
+                {wallet.coins < sessionCoinCost(wallet, chosenMinutes)
                   ? " Top up in the Wallet tab before you start."
                   : ""}
               </p>
@@ -1006,12 +1088,23 @@ function SessionCard({
               </span>
             )}
           </div>
-          <p className="mt-3 text-sm text-muted-foreground">
-            Please move your EV now — grace ends {fmtTime(myToday.graceDeadline)} (
-            {fmtCountdown(myToday.graceDeadline, now)} left). Miss it and overtime starts
-            at {wallet?.overtimeCoinsPerMinute ?? 0} coins per minute, taken from your
-            wallet until it runs out and then added to your account balance.
-          </p>
+          {/* Once the move window is over the countdown is stale — the
+              overtime card below is the only thing the driver should see. */}
+          {codeRequired || now >= myToday.graceDeadline ? (
+            <p className="mt-3 text-sm text-muted-foreground">
+              Your EV is still past the move window, so overtime is running at{" "}
+              {wallet?.overtimeCoinsPerMinute ?? 0} coins per minute — taken from your
+              wallet until it runs out and then added to your account balance. Move the
+              EV to stop it.
+            </p>
+          ) : (
+            <p className="mt-3 text-sm text-muted-foreground">
+              Please move your EV now — grace ends {fmtTime(myToday.graceDeadline)} (
+              {fmtCountdown(myToday.graceDeadline, now)} left). Miss it and overtime starts
+              at {wallet?.overtimeCoinsPerMinute ?? 0} coins per minute, taken from your
+              wallet until it runs out and then added to your account balance.
+            </p>
+          )}
           {(myToday.energyKwh !== null || myToday.coinsCharged !== null) && (
             <p className="mt-1 text-xs text-muted-foreground">
               This session: {myToday.energyKwh ?? 0} kWh · {myToday.coinsCharged ?? 0}{" "}
@@ -1217,7 +1310,7 @@ function ProfileForm({
     try {
       await saveProfile({ name, phone, vehicleReg });
       toast.success(
-        required ? "Profile saved — welcome to ECQM EV Charging!" : "Profile updated.",
+        required ? "Profile saved — welcome to Pro-Code Solutions EV Charging!" : "Profile updated.",
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Save failed.");
@@ -1280,7 +1373,7 @@ function ProfileForm({
                   Forgot password / new sign-in code
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  ECQM uses passwordless sign-in — there's no password to reset. If you're
+                  Pro-Code Solutions uses passwordless sign-in — there's no password to reset. If you're
                   locked out or want to sign in on a new device, we'll email you a fresh
                   6-digit code (valid for 15 minutes).
                 </p>
@@ -1344,7 +1437,7 @@ function NotificationPrefsCard() {
           Notification preferences
         </CardTitle>
         <p className="text-sm text-muted-foreground">
-          Choose how ECQM reaches you — your settings are independent of everyone else's
+          Choose how Pro-Code Solutions reaches you — your settings are independent of everyone else's
           and of the station-wide defaults.
         </p>
       </CardHeader>

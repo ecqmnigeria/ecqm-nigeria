@@ -13,6 +13,7 @@ import {
   isWeekday,
   gunLabel,
   fmtTime,
+  slotGridMinutes,
 } from "./util";
 import { ensureSettings, getSettingsOrDefault } from "./helpers";
 
@@ -54,7 +55,7 @@ export async function buildSlots(
   ctx: QueryCtx | MutationCtx,
   dateKey: string,
 ): Promise<SlotInfo[]> {
-  // The station only operates Monday–Friday (ECQM schedule).
+  // The station only operates Monday–Friday (Pro-Code Solutions schedule).
   if (!isWeekday(dateKey)) return [];
   const settings = await getSettingsOrDefault(ctx);
   const stations = await ctx.db.query("chargingStations").collect();
@@ -337,7 +338,7 @@ export async function promoteNextAtStation(
   if (!next) return false;
 
   const settings = await ensureSettings(ctx);
-  const sessionMs = settings.slotDurationMinutes * 60_000;
+  const sessionMs = slotGridMinutes(settings.slotDurationMinutes) * 60_000;
   const startTs = next.slotStartTime ?? now;
   const endTs = Math.max(next.slotEndTime ?? now, now + sessionMs);
 
@@ -364,11 +365,11 @@ export async function promoteNextAtStation(
     bookingId: next._id,
     type: "your_turn",
     title: "It's your turn to charge!",
-    message: `The charging gun you booked — ${gunLabel(bay)} — is now free. Move your EV, plug in, then confirm "I've started charging" in ECQM.`,
+    message: `The charging gun you booked — ${gunLabel(bay)} — is now free. Move your EV, plug in, then confirm "I've started charging" in the app.`,
     payload: {
       station: gunLabel(bay),
       location: bay.location ?? "",
-      chargeMinutes: settings.slotDurationMinutes,
+      chargeMinutes: slotGridMinutes(settings.slotDurationMinutes),
     },
   });
 
@@ -414,7 +415,7 @@ export async function promoteNextInQueue(
   if (!next) return false;
 
   const settings = await ensureSettings(ctx);
-  const sessionMs = settings.slotDurationMinutes * 60_000;
+  const sessionMs = slotGridMinutes(settings.slotDurationMinutes) * 60_000;
   const startTs = next.slotStartTime ?? now;
   const endTs = Math.max(next.slotEndTime ?? now, now + sessionMs);
 
@@ -439,11 +440,11 @@ export async function promoteNextInQueue(
     bookingId: next._id,
     type: "your_turn",
     title: "It's your turn to charge!",
-    message: `A charging gun is ready at ${gunLabel(freeBay)}. Move your EV, plug in, then confirm "I've started charging" in ECQM.`,
+    message: `A charging gun is ready at ${gunLabel(freeBay)}. Move your EV, plug in, then confirm "I've started charging" in the app.`,
     payload: {
       station: gunLabel(freeBay),
       location: freeBay.location ?? "",
-      chargeMinutes: settings.slotDurationMinutes,
+      chargeMinutes: slotGridMinutes(settings.slotDurationMinutes),
     },
   });
 
@@ -509,7 +510,9 @@ export function validateSlotWindow(
   dateKey: string,
   startTs: number,
 ): { startTs: number; endTs: number } {
-  const duration = settings.slotDurationMinutes * 60_000;
+  // The same length generateSlots lays the day out with, so every window the
+  // picker offers is a window this validation accepts.
+  const duration = slotGridMinutes(settings.slotDurationMinutes) * 60_000;
   const open = combineTs(dateKey, settings.openingTime);
   const close = combineTs(dateKey, settings.closingTime);
   if (startTs < open || startTs + duration > close) {
@@ -517,7 +520,10 @@ export function validateSlotWindow(
       `Slot must fall within business hours (${settings.openingTime}–${settings.closingTime}).`,
     );
   }
-  if (startTs % duration !== 0) {
+  // Slots are laid out from opening time (see generateSlots), so alignment is
+  // measured from there — not from the Unix epoch, which only coincides when
+  // the configured length happens to divide the day's UTC offset evenly.
+  if ((startTs - open) % duration !== 0) {
     throw new Error("Slot start must align with the configured slot grid.");
   }
   return { startTs, endTs: startTs + duration };
@@ -741,7 +747,7 @@ export async function createBooking(
     payload: queuedGunDoc
       ? {
           when: dateKey,
-          chargeMinutes: String(settings.slotDurationMinutes),
+          chargeMinutes: String(slotGridMinutes(settings.slotDurationMinutes)),
           station: gunLabel(queuedGunDoc),
           location: queuedGunDoc.location ?? "the station premises",
           queuePosition: String(queuePosition ?? 1),
@@ -750,11 +756,11 @@ export async function createBooking(
         ? {
             queuePosition: String(queuePosition ?? 1),
             when: dateKey,
-            chargeMinutes: String(settings.slotDurationMinutes),
+            chargeMinutes: String(slotGridMinutes(settings.slotDurationMinutes)),
           }
         : {
             when: dateKey,
-            chargeMinutes: String(settings.slotDurationMinutes),
+            chargeMinutes: String(slotGridMinutes(settings.slotDurationMinutes)),
             station: stationDoc ? gunLabel(stationDoc) : "the charging gun",
             location: locationText(stationDoc),
           },

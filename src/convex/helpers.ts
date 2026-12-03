@@ -20,7 +20,7 @@ export async function requireUserId(
   const user = await ctx.db.get(userId);
   if (user?.deletedAt !== undefined) {
     throw new Error(
-      "This account has been closed. Contact the ECQM operator if you think that's a mistake.",
+      "This account has been closed. Contact the Pro-Code Solutions operator if you think that's a mistake.",
     );
   }
   return userId;

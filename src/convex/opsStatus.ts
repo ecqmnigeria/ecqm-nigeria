@@ -1,6 +1,7 @@
 import { internalQuery } from "./_generated/server";
 import { v } from "convex/values";
-import { TURN_SOON_MINUTES, GRACE_PERIOD_MINUTES, todayKey } from "./util";
+import { todayKey } from "./util";
+import { emailFromAddress, emailProviderLabel } from "./emailConfig";
 
 /**
  * Read-only snapshot behind the public GET /api/ops/status diagnostic (http.ts).
@@ -35,13 +36,12 @@ export const build = internalQuery({
       maintenance: stations.filter((s) => s.status === "maintenance").length,
     };
 
-    // ── Bay-release projection, same rule the sweep uses for ECQM 12 ──
+    // ── Bay-release projection, same rule the sweep uses for Pro-Code Solutions 12 ──
     // When could the next queued driver start? The earliest moment any
     // non-maintenance bay can accept an EV: now (free / held by a completed
     // session), or the charging session's end time.
     let nextTurnEtaMinutes = null as number | null;
     let nextTurnBlockedBy = null as string | null;
-    let projectedTurnTs: number | null = null;
     if (bays.maintenance < stations.length) {
       let earliest = Infinity;
       let blocker: { status: string; graceDeadline: number | null } | null = null;
@@ -66,7 +66,6 @@ export const build = internalQuery({
         }
       }
       if (Number.isFinite(earliest)) {
-        projectedTurnTs = earliest;
         nextTurnEtaMinutes = Math.max(0, Math.round((earliest - now) / 60_000));
         if (blocker && blocker.graceDeadline !== null && now > blocker.graceDeadline) {
           nextTurnBlockedBy = "overstay awaiting bay release/escalation";
@@ -127,11 +126,16 @@ export const build = internalQuery({
     }
 
     // ── Email gateway configuration (no secrets) ──
+    // Notification email goes through the deployment's own provider first
+    // (SendByte, then Brevo) before the testing-mode VLY gateway, so report the
+    // transport that will actually carry the mail.
+    const emailProvider = emailProviderLabel();
     const emailGateway = {
-      configured:
-        !!(process.env.VLY_INTEGRATION_KEY ?? process.env.VLY_EMAIL_API_KEY ?? process.env.VLY_API_KEY),
-      fromAddress: process.env.EVENT_FROM ?? null,
-      error: null as string | null,
+      configured: emailProvider !== null,
+      provider: emailProvider,
+      // The address drivers actually see: SendByte's sender on the verified
+      // domain, else the fallback provider's sender.
+      fromAddress: emailFromAddress(),
     };
 
     return {

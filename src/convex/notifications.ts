@@ -4,9 +4,24 @@ import { Id, Doc } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { emailShell, emailTemplate, interpolateTemplate } from "./emailTemplates";
 import { brandedSubject, brandedTemplate, APP_URL_FALLBACK } from "./brandedTemplates";
+import { hasLegacyBrand, rebrandBrandText } from "./brandMigration";
 import { requireAdminId, requireUserId, getSettingsOrDefault } from "./helpers";
 import { notificationTypeValidator, ROLES } from "./schema";
 import { fmtHm12, fmtTime } from "./util";
+
+/** The signed-in caller's email address (used by the admin test-send action). */
+export const callerEmail = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    try {
+      const userId = await requireUserId(ctx);
+      const user = await ctx.db.get(userId);
+      return user?.email ?? null;
+    } catch {
+      return null;
+    }
+  },
+});
 
 /** Whether the calling session is an admin (action-side authorization). */
 export const callerIsAdmin = internalQuery({
@@ -28,7 +43,7 @@ export const callerIsAdmin = internalQuery({
  * escalation ever being stamped. Used by the async dispatch to drop those.
  *
  * IMPORTANT: a bay release that happens WITH an escalation stamp — the
- * sweep's stage-2 (ECQM 10) releases the bay and stamps escalationSentAt in
+ * sweep's stage-2 (Pro-Code Solutions 10) releases the bay and stamps escalationSentAt in
  * the same transaction — is NOT superseded. The earlier version of this
  * guard returned true merely because releasedAt was set, which silently
  * cancelled the sweep's own admin_escalation dispatch every single time
@@ -87,6 +102,11 @@ export const getDbPushKeys = internalQuery({
  * subject and body are interpolated with the live event payload at send
  * time. A full HTML document (starting with <html or <!doctype) is returned
  * as `fullHtml` so notify.dispatch can send it without the shared shell.
+ *
+ * A row saved before the Pro-Code Solutions rebrand would otherwise keep
+ * sending ECQM copy forever, so its subject/body are rewritten onto the
+ * current brand as they are read (see brandMigration.rebrandBrandText).
+ * `migrateEmailTemplateBrands` applies the same rule to the stored rows.
  */
 export const loadEmailTemplate = internalQuery({
   args: {
@@ -130,8 +150,14 @@ export const loadEmailTemplate = internalQuery({
       .withIndex("by_type", (q) => q.eq("notificationType", args.type))
       .first();
     if (row && (row.subject || row.body)) {
-      const subject = interpolateTemplate(row.subject, extra);
-      const body = interpolateTemplate(row.body, extra);
+      const subject = interpolateTemplate(
+        hasLegacyBrand(row.subject) ? rebrandBrandText(row.subject) : row.subject,
+        extra,
+      );
+      const body = interpolateTemplate(
+        hasLegacyBrand(row.body) ? rebrandBrandText(row.body) : row.body,
+        extra,
+      );
       const isFullDoc = /^\s*(<!doctype|<html)/i.test(body);
       return { subject, body: isFullDoc ? body : emailShell(subject, body), fullHtml: isFullDoc };
     }
@@ -145,8 +171,8 @@ export const loadEmailTemplate = internalQuery({
 });
 
 /**
- * Admin: the ECQM branded template (subject + full HTML body) for one
- * notification type, for the "Insert ECQM branded template" button in the
+ * Admin: the Pro-Code Solutions branded template (subject + full HTML body) for one
+ * notification type, for the "Insert Pro-Code Solutions branded template" button in the
  * admin template editor. Tokens are left un-interpolated so the saved
  * template renders live values at send time.
  */
@@ -218,10 +244,15 @@ export const logNotification = internalMutation({
       .query("userNotificationPrefs")
       .withIndex("by_user", (q) => q.eq("userId", args.userId))
       .unique();
+    // `!== false` (not a raw read): a settings row written before these
+    // columns existed has them undefined, and passing `undefined` into the
+    // dispatch action's required `emailEnabled: v.boolean()` made Convex reject
+    // the scheduled call — every notification then silently delivered nothing
+    // at all (no email, no push) while still appearing in the in-app bell.
     const emailEnabled = prefs
       ? prefs.emailEnabled
-      : settings.emailNotifications;
-    const pushEnabled = prefs ? prefs.pushEnabled : settings.pushNotifications;
+      : settings.emailNotifications !== false;
+    const pushEnabled = prefs ? prefs.pushEnabled : settings.pushNotifications !== false;
 
     await ctx.scheduler.runAfter(0, internal.notify.dispatch, {
       logId,
@@ -295,10 +326,13 @@ export const listEmailTemplates = query({
   handler: async (ctx) => {
     await requireAdminId(ctx);
     const rows = await ctx.db.query("emailTemplates").collect();
+    // Show what will actually be sent: a row saved before the rebrand is
+    // displayed with the Pro-Code Solutions brand, exactly as loadEmailTemplate
+    // rewrites it on the way out.
     return rows.map((r) => ({
       notificationType: r.notificationType,
-      subject: r.subject,
-      body: r.body,
+      subject: hasLegacyBrand(r.subject) ? rebrandBrandText(r.subject) : r.subject,
+      body: hasLegacyBrand(r.body) ? rebrandBrandText(r.body) : r.body,
     }));
   },
 });
@@ -335,7 +369,55 @@ export const adminSaveEmailTemplate = mutation({
   },
 });
 
-/** Admin: drop the saved template so the built-in ECQM one is used again. */
+/**
+ * One-shot, idempotent brand migration for admin-saved templates.
+ *
+ * Rewrites every saved subject/body onto the Pro-Code Solutions brand (the
+ * same rule `loadEmailTemplate` applies at read time) and stores the result,
+ * so the admin editor shows the migrated copy instead of the old ECQM text.
+ * A second run finds nothing to change and reports zero.
+ *
+ * `clear` (default false) deletes the saved rows instead, which makes every
+ * notification fall back to the built-in Pro-Code Solutions templates — use it
+ * when the saved copy is too old to salvage.
+ *
+ * Run it once per deployment:
+ *   npx convex run notifications:migrateEmailTemplateBrands '{}'
+ *   npx convex run notifications:migrateEmailTemplateBrands '{"clear":true}'
+ */
+export const migrateEmailTemplateBrands = internalMutation({
+  args: { clear: v.optional(v.boolean()) },
+  handler: async (ctx, args) => {
+    const rows = await ctx.db.query("emailTemplates").collect();
+    let migrated = 0;
+    let removed = 0;
+    let unchanged = 0;
+
+    for (const row of rows) {
+      if (args.clear === true) {
+        await ctx.db.delete(row._id);
+        removed++;
+        continue;
+      }
+      const subject = row.subject ?? "";
+      const body = row.body ?? "";
+      if (!hasLegacyBrand(subject) && !hasLegacyBrand(body)) {
+        unchanged++;
+        continue;
+      }
+      await ctx.db.patch(row._id, {
+        subject: rebrandBrandText(subject),
+        body: rebrandBrandText(body),
+        updatedAt: Date.now(),
+      });
+      migrated++;
+    }
+
+    return { migrated, removed, unchanged };
+  },
+});
+
+/** Admin: drop the saved template so the built-in Pro-Code Solutions one is used again. */
 export const adminDeleteEmailTemplate = mutation({
   args: { notificationType: v.string() },
   handler: async (ctx, args) => {

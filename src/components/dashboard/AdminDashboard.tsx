@@ -173,9 +173,11 @@ type DeliveryDetail = {
   status: string;
   error?: string;
   // Email channel: recorded by notify.sendEmail so admins can see WHO got the
-  // message and the provider message id when delivery needs tracing.
+  // message, WHICH provider carried it (sendbyte / brevo / vly-gateway) and
+  // the provider message id when delivery needs tracing.
   to?: string;
   messageId?: string;
+  via?: string;
 };
 type NotificationLogRow = {
   _id: string;
@@ -1531,7 +1533,7 @@ function SettingsPanel({
           <Field label="Slot duration (minutes)">
             <Input
               type="number"
-              min={10}
+              min={20}
               max={240}
               value={s.slotDurationMinutes}
               onChange={(e) =>
@@ -1837,7 +1839,7 @@ function NotificationTemplatePanel() {
   const deleteTemplate = useMutation(api.notifications.adminDeleteEmailTemplate);
   const saved = useQuery(api.notifications.listEmailTemplates);
   const [type, setType] = useState<string>(DEFAULT_TEMPLATE_TYPE);
-  // ECQM branded template (subject + full HTML body, with {{token}}
+  // Pro-Code Solutions branded template (subject + full HTML body, with {{token}}
   // placeholders) for the selected type. Computed client-side from the
   // shared template module — always available, no query needed.
   const branded = useMemo(
@@ -1925,7 +1927,7 @@ function NotificationTemplatePanel() {
         </CardTitle>
         <p className="text-sm text-muted-foreground">
           Override the subject and body the app sends for any notification type. Your
-          values replace the built-in ECQM template for that type only, until you
+          values replace the built-in Pro-Code Solutions template for that type only, until you
           delete them. Emails are sent by the built-in template whenever the matching
           n8n workflow does not handle the event.
         </p>
@@ -1961,12 +1963,12 @@ function NotificationTemplatePanel() {
           <Switch checked={custom} onCheckedChange={onChangeCustom} />
         </div>
 
-        {/* ECQM branded template insert — always visible so it's discoverable,
+        {/* Pro-Code Solutions branded template insert — always visible so it's discoverable,
             even before the custom-template editor is switched on. */}
         <div className="rounded-lg border border-border/60 bg-muted/30 p-3">
-          <p className="text-sm font-medium">ECQM branded template</p>
+          <p className="text-sm font-medium">Pro-Code Solutions branded template</p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Fills the editor with the modern ECQM-branded HTML email (yellow hero,
+            Fills the editor with the modern Pro-Code Solutions-branded HTML email (yellow hero,
             black header, detail table, CTA button) for the selected notification
             type, with live {' {{token}} '}placeholders filled at send time. Then
             flip "Use custom template" on and save to make it the active template
@@ -1981,11 +1983,11 @@ function NotificationTemplatePanel() {
               setSubject(branded.subject);
               setBody(branded.body);
               toast.success(
-                `ECQM branded template for ${type.replace(/_/g, " ")} inserted — review and save.`,
+                `Pro-Code Solutions branded template for ${type.replace(/_/g, " ")} inserted — review and save.`,
               );
             }}
           >
-            Insert ECQM branded template
+            Insert Pro-Code Solutions branded template
           </Button>
         </div>
 
@@ -2037,11 +2039,16 @@ function PushDeliveryPanel() {
   const status = useQuery(api.pushConfig.channelStatus);
   const ensureKeys = useAction(api.vapidAdmin.ensureKeys);
   const checkWebhooks = useAction(api.n8nHealth.checkWebhooks);
+  const sendTestEmail = useAction(api.emailTest.sendTestEmail);
   const recent = useQuery(api.notifications.allHistory, { limit: 12 }) as
     | NotificationLogRow[]
     | undefined;
   const [working, setWorking] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<
+    { ok: boolean; text: string } | null
+  >(null);
   const [health, setHealth] = useState<{
     baseConfigured: boolean;
     results: {
@@ -2071,6 +2078,34 @@ function PushDeliveryPanel() {
     }
   };
 
+  const runTestEmail = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await sendTestEmail({});
+      setTestResult(
+        res.status === "sent"
+          ? {
+              ok: true,
+              text: `Delivered via ${res.channel ?? "unknown provider"} to ${res.to}${
+                res.messageId ? ` (id ${res.messageId})` : ""
+              }.`,
+            }
+          : {
+              ok: false,
+              text: res.error ?? "The provider rejected the test email.",
+            },
+      );
+    } catch (e) {
+      setTestResult({
+        ok: false,
+        text: e instanceof Error ? e.message : "Test send failed.",
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
+
   const provision = async () => {
     setWorking(true);
     try {
@@ -2091,7 +2126,14 @@ function PushDeliveryPanel() {
     {
       key: "email",
       label: "Email",
-      hint: "Branded transactional email for every event",
+      hint:
+        status?.emailProvider === "sendbyte"
+          ? "Branded transactional email via SendByte"
+          : status?.emailProvider === "brevo"
+            ? "Branded transactional email via Brevo"
+            : status?.emailProvider === "vly-gateway"
+              ? "VLY gateway only — testing mode delivers to whitelisted test addresses; set SENDBYTE_API_KEY + SENDBYTE_SENDER_EMAIL for real inboxes"
+              : "No email provider configured — set SENDBYTE_API_KEY + SENDBYTE_SENDER_EMAIL",
       ok: status?.email ?? false,
     },
     {
@@ -2140,6 +2182,34 @@ function PushDeliveryPanel() {
             </Badge>
           </div>
         ))}
+        {status?.email && (
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
+            <div>
+              <p className="text-sm font-medium">Test email delivery</p>
+              <p className="text-xs text-muted-foreground">
+                Sends a real email through the configured provider and reports
+                exactly what it answered.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={testing}
+              onClick={runTestEmail}
+            >
+              {testing ? "Sending…" : "Send test"}
+            </Button>
+          </div>
+        )}
+        {testResult && (
+          <p
+            className={
+              testResult.ok ? "text-xs text-emerald-400" : "text-xs text-destructive"
+            }
+          >
+            {testResult.text}
+          </p>
+        )}
         {!status?.push && (
           <Button onClick={provision} disabled={working} className="glow-lime-sm">
             {working ? "Generating…" : "Enable Web Push (generate keys)"}
@@ -2255,6 +2325,8 @@ function PushDeliveryPanel() {
                           .map(
                             (d) =>
                               `${d.channel}: ${d.status}${
+                                d.channel === "email" && d.via ? ` via ${d.via}` : ""
+                              }${
                                 d.status !== "sent" && d.error
                                   ? ` (${d.error})`
                                   : ""
@@ -2265,8 +2337,9 @@ function PushDeliveryPanel() {
                     )}
                     {emailFailed && (
                       <p className="mt-1 text-destructive">
-                        Email failed — check the error above (commonly a missing
-                        VLY integration key or an unverified sender domain).
+                        Email failed — check the error above (commonly no
+                        SENDBYTE/BREVO key, an unverified sender domain, or no
+                        email address on the account).
                       </p>
                     )}
                   </div>

@@ -6,6 +6,25 @@ export const GRACE_PERIOD_MINUTES = 10;
 /** Hard ceiling on a driver-chosen session length ("max 1 hour"). */
 export const MAX_DRIVER_SESSION_MINUTES = 60;
 
+/** Shortest charge a driver may pick — a shorter gun hold isn't worth a bay. */
+export const MIN_DRIVER_SESSION_MINUTES = 20;
+
+/** Grid the driver's session-length chips step on (20, 25, … 60 minutes). */
+export const SESSION_STEP_MINUTES = 5;
+
+/** Every length a driver may pick, in ascending order. */
+export function sessionLengths(): number[] {
+  const lengths: number[] = [];
+  for (
+    let m = MIN_DRIVER_SESSION_MINUTES;
+    m <= MAX_DRIVER_SESSION_MINUTES;
+    m += SESSION_STEP_MINUTES
+  ) {
+    lengths.push(m);
+  }
+  return lengths;
+}
+
 /**
  * After a session's end time, this short window still lets the driver mark the
  * EV as moved themselves. Past it, the gun is in overtime and only a move code
@@ -23,7 +42,7 @@ export const NO_SHOW_GRACE_MINUTES = 15;
 export const READY_WARNING_MINUTES = 10;
 /**
  * How long before a queued driver's projected turn we remind them
- * (ECQM · "10 minutes to your turn" queue reminder).
+ * (Pro-Code Solutions · "10 minutes to your turn" queue reminder).
  */
 export const TURN_SOON_MINUTES = 10;
 /** Reminder window before a slot starts. */
@@ -114,6 +133,30 @@ export function estimateSessionCoins(
   return Math.max(1, Math.ceil(kwh * pricing.coinsPerKwh));
 }
 
+/**
+ * The driver-facing session length for a settings row: pulled onto the
+ * 5-minute grid sessions run on, and clamped to
+ * [MIN_DRIVER_SESSION_MINUTES, MAX_DRIVER_SESSION_MINUTES]. Rows written before
+ * the current floor (or with an off-grid length) are repaired here, so no start
+ * path can open a session below it.
+ */
+export function clampSessionMinutes(minutes: number): number {
+  return Math.min(
+    MAX_DRIVER_SESSION_MINUTES,
+    Math.max(MIN_DRIVER_SESSION_MINUTES, Math.round(minutes / 5) * 5),
+  );
+}
+
+/**
+ * Length of one bookable slot window: the station's configured duration as-is
+ * (an operator may legitimately run longer slots), but never below the driver
+ * session floor. Slot generation and booking validation must both read this —
+ * when they disagree, the picker offers starts the booking mutation rejects.
+ */
+export function slotGridMinutes(slotDurationMinutes: number): number {
+  return Math.max(MIN_DRIVER_SESSION_MINUTES, slotDurationMinutes);
+}
+
 /** Two-decimal round for kWh figures. */
 export function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -133,7 +176,7 @@ export function isValidDateKey(s: string): boolean {
 }
 
 /**
- * The station operates Monday–Friday only (ECQM schedule). Saturday/Sunday
+ * The station operates Monday–Friday only (Pro-Code Solutions schedule). Saturday/Sunday
  * date keys produce an empty slot grid and are rejected on booking.
  */
 export function isWeekday(dateKey: string): boolean {
@@ -207,7 +250,7 @@ export function generateSlots(
   dateKey: string,
 ): SlotWindow[] {
   const slots: SlotWindow[] = [];
-  const duration = Math.max(5, slotDurationMinutes) * 60_000;
+  const duration = slotGridMinutes(slotDurationMinutes) * 60_000;
   const open = combineTs(dateKey, openingTime);
   const close = combineTs(dateKey, closingTime);
   if (!Number.isFinite(open) || !Number.isFinite(close) || close <= open) {

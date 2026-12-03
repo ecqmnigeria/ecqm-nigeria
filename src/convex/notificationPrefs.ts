@@ -19,8 +19,9 @@ export const myPrefs = query({
     }
     const settings = await getSettingsOrDefault(ctx);
     return {
-      email: settings.emailNotifications,
-      push: settings.pushNotifications,
+      // A legacy settings row may predate these columns; absent means on.
+      email: settings.emailNotifications !== false,
+      push: settings.pushNotifications !== false,
       custom: false,
     };
   },
@@ -49,8 +50,8 @@ export const updateMine = mutation({
     const settings = await getSettingsOrDefault(ctx);
     await ctx.db.insert("userNotificationPrefs", {
       userId,
-      emailEnabled: args.email ?? settings.emailNotifications,
-      pushEnabled: args.push ?? settings.pushNotifications,
+      emailEnabled: args.email ?? settings.emailNotifications !== false,
+      pushEnabled: args.push ?? settings.pushNotifications !== false,
       updatedAt: Date.now(),
     });
     return { ok: true };

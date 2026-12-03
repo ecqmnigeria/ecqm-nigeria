@@ -23,7 +23,7 @@
 // ============================================================
 
 /** Served by the deployed site (production / preview builds). */
-const PROD_CONVEX_URL = "https://honorable-poodle-984.convex.cloud";
+const PROD_CONVEX_URL = "https://patient-fennec-747.convex.cloud";
 
 /** Receives `npx convex dev` pushes. Must match CONVEX_DEPLOYMENT in .env.local. */
 const LOCAL_DEV_CONVEX_URL = "https://patient-fennec-747.convex.cloud";

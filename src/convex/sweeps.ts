@@ -42,16 +42,16 @@ const ESCALATION_WINDOW_MS = 12 * 3_600_000;
  *     (in-app + email) and start the 10-minute move-EV grace window.
  *  2. Send the "10 minutes left" heads-up to the charging driver.
  *  3. Staged escalation for a driver who didn't move their EV:
- *     +10 min after completion → final reminder to the driver (ECQM 07),
+ *     +10 min after completion → final reminder to the driver (Pro-Code Solutions 07),
  *     +20 min (another 10 minutes later) → bay released, queue advanced
- *     (ECQM 08) and ops escalated (ECQM 10).
+ *     (Pro-Code Solutions 08) and ops escalated (Pro-Code Solutions 10).
  *  4. Auto-start session timer check is driver-driven; queued drivers whose day
  *     has ended are cancelled.
  *  5. No-show reclaim: a promoted driver who never confirms "I've started
  *     charging" within NO_SHOW_GRACE_MINUTES loses the bay and the queue
  *     advances (prevents a stalled "Your Turn" from freezing the station).
  *  6. "10 minutes to your turn" reminders: queued drivers whose projected
- *     turn is within the window get a one-time heads-up (ECQM 12).
+ *     turn is within the window get a one-time heads-up (Pro-Code Solutions 12).
  *  7. Trashed users past the retention window are purged permanently.
  */
 export const sweep = internalMutation({
@@ -238,10 +238,10 @@ export const sweep = internalMutation({
 
     // 3. Staged move-EV escalation for completed sessions:
     //    +10 min after completion (grace expiry), EV still in the bay → one
-    //    final reminder to the driver (ECQM 07).
+    //    final reminder to the driver (Pro-Code Solutions 07).
     //    +20 min (another 10 minutes later), still no move → bay handed back,
-    //    queue advanced (ECQM 08 for the waiting drivers) and ops escalated
-    //    (ECQM 10). A driver (or admin) who marks the EV as moved at any
+    //    queue advanced (Pro-Code Solutions 08 for the waiting drivers) and ops escalated
+    //    (Pro-Code Solutions 10). A driver (or admin) who marks the EV as moved at any
     //    point before that stamps releasedAt and stops the clock.
     const completed = await ctx.db
       .query("bookings")
@@ -658,7 +658,7 @@ export const sweep = internalMutation({
           // EV is moved or the sweep force-releases the bay 10 minutes after
           // the grace expires. Fire the heads-up once the grace has lapsed,
           // i.e. inside the 10-minute window before the projected turn
-          // materialises — ECQM 12's exact timing. This closes the
+          // materialises — Pro-Code Solutions 12's exact timing. This closes the
           // historical miss where a stalled bay kept every projection at 0
           // and turn-soon never fired while the queue sat silently.
           if (stations.some((s) => s.status === "available")) continue;
@@ -714,7 +714,7 @@ export const sweep = internalMutation({
 
     // 7. Self-heal: an "occupied" bay with no live booking behind it freezes
     // the queue permanently — promotion only ever uses "available" bays, so
-    // every downstream event (ECQM 03 your-turn, 08 queue-update, 12 turn-soon)
+    // every downstream event (Pro-Code Solutions 03 your-turn, 08 queue-update, 12 turn-soon)
     // stops firing. Free any bay whose owner is gone, closed, released, or
     // from a past day.
     for (const s of stations) {
@@ -756,7 +756,7 @@ export const sweep = internalMutation({
     if (actions.length > 0) {
       // Visible in the Convex dashboard → Functions → Logs: every lifecycle
       // step the sweep took, so "did it run?" is always answerable.
-      console.log(`[ECQM sweep] ${actions.length} action(s): ${actions.join(", ")}`);
+      console.log(`[Pro-Code Solutions sweep] ${actions.length} action(s): ${actions.join(", ")}`);
     }
 
     // Stamp the heartbeat LAST — /api/ops/status reads it to prove the
@@ -842,14 +842,14 @@ export const sweep = internalMutation({
         email: user.email ?? null,
         userName: user.name ?? null,
         type: l.notificationType,
-        title: typeof payload.title === "string" ? payload.title : "ECQM notification",
+        title: typeof payload.title === "string" ? payload.title : "Pro-Code Solutions notification",
         message: typeof payload.message === "string" ? payload.message : "",
         payload: payload,
         pushSubscription: sub
           ? { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth }
           : null,
-        emailEnabled: prefs ? prefs.emailEnabled : settingsRow2.emailNotifications,
-        pushEnabled: prefs ? prefs.pushEnabled : settingsRow2.pushNotifications,
+        emailEnabled: prefs ? prefs.emailEnabled : settingsRow2.emailNotifications !== false,
+        pushEnabled: prefs ? prefs.pushEnabled : settingsRow2.pushNotifications !== false,
         removeSubscription: true,
       });
     }

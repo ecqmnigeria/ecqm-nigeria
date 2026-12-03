@@ -15,11 +15,10 @@ const CONTENT: Record<
       <>
         <Section title="1. Who we are">
           <p>
-            The ECQM Nigeria EV Charging Queue Manager ("ECQM", "the Service") is
-            operated by ECQM Nigeria Communications Plc ("ECQM Nigeria", "we",
-            "us") to manage bookings for electric-vehicle charging bays at ECQM
-            facilities. You can reach the programme team at{" "}
-            <a href="mailto:facilities@mtn.com">facilities@mtn.com</a>.
+            The Pro-Code Solutions EV Charging Queue Manager ("the Service") is
+            operated by Pro-Code Solutions ("we", "us") to manage bookings for
+            electric-vehicle charging bays at the station. You can reach the programme team at{" "}
+            <a href="mailto:support@pro-codesolutions.com">support@pro-codesolutions.com</a>.
           </p>
         </Section>
         <Section title="2. Information we collect">
@@ -81,7 +80,7 @@ const CONTENT: Record<
         <Section title="5. Sharing & processors">
           Your data is stored on our managed application infrastructure
           (database and hosting providers) and email notifications are delivered
-          through ECQM's automation tooling. Service providers process data only
+          through Pro-Code Solutions' automation tooling. Service providers process data only
           on our instructions and under confidentiality obligations. Data may be
           disclosed where required by law or to protect the safety of people and
           property.
@@ -94,19 +93,19 @@ const CONTENT: Record<
         <Section title="7. Security">
           We use passwordless email one-time codes, encrypted transport (HTTPS),
           signed webhook payloads and access controls restricted to authorised
-          ECQM staff. No system is perfectly secure, but we design the Service to
+          Pro-Code Solutions staff. No system is perfectly secure, but we design the Service to
           minimise the personal data we hold.
         </Section>
         <Section title="8. Your rights">
           You may request access, correction, deletion, restriction or a portable
           copy of your personal data, and you may object to processing. Contact{" "}
-          <a href="mailto:facilities@mtn.com">facilities@mtn.com</a> to exercise
+          <a href="mailto:support@pro-codesolutions.com">support@pro-codesolutions.com</a> to exercise
           any right; we respond within the timeframe required by applicable law.
           You also have the right to lodge a complaint with the Nigeria Data
           Protection Commission or your local supervisory authority.
         </Section>
         <Section title="9. Children">
-          The Service is intended for ECQM staff and authorised adult drivers. We
+          The Service is intended for Pro-Code Solutions staff and authorised adult drivers. We
           do not knowingly collect data from children.
         </Section>
         <Section title="10. Changes">
@@ -122,10 +121,10 @@ const CONTENT: Record<
     body: (
       <>
         <Section title="1. Agreement">
-          These Terms govern your use of the ECQM Nigeria EV Charging Queue
-          Manager ("ECQM"). By creating an account or booking a slot you accept
-          these Terms. The Service is provided by ECQM Nigeria Communications
-          Plc for authorised drivers of electric vehicles.
+          These Terms govern your use of the Pro-Code Solutions EV Charging Queue
+          Manager ("Pro-Code Solutions"). By creating an account or booking a slot you accept
+          these Terms. The Service is provided by Pro-Code Solutions for
+          authorised drivers of electric vehicles.
         </Section>
         <Section title="2. Accounts">
           You sign in with a passwordless email code, or as a guest for
@@ -175,7 +174,7 @@ const CONTENT: Record<
         </Section>
         <Section title="7. Liability">
           The Service is provided "as is". To the maximum extent permitted by
-          law, ECQM Nigeria is not liable for indirect or consequential loss
+          law, Pro-Code Solutions is not liable for indirect or consequential loss
           arising from your use of the Service, including missed appointments
           caused by network outages. Nothing in these Terms limits liability
           that cannot be limited under Nigerian law.
@@ -199,7 +198,7 @@ const CONTENT: Record<
   },
   help: {
     title: "Help Center",
-    updated: "ECQM Nigeria EV Charging Queue Manager",
+    updated: "Pro-Code Solutions EV Charging",
     body: (
       <>
         <Section title="Getting started">
@@ -250,7 +249,7 @@ const CONTENT: Record<
         <Section title="Contact support">
           <p>
             Email{" "}
-            <a href="mailto:facilities@mtn.com">facilities@mtn.com</a> or reach
+            <a href="mailto:support@pro-codesolutions.com">support@pro-codesolutions.com</a> or reach
             the facilities team on the internal extension posted at the station.
             Escalations about overstays are sent to facilities automatically.
           </p>
@@ -294,7 +293,7 @@ export default function LegalPage({ kind }: { kind: LegalKind }) {
               <BatteryCharging className="size-4 text-black" />
             </span>
             <span className="text-sm font-semibold text-white">
-              ECQM EV Charging
+              Pro-Code Solutions EV Charging
             </span>
           </span>
         </div>
@@ -323,7 +322,7 @@ export default function LegalPage({ kind }: { kind: LegalKind }) {
 
       <footer className="border-t border-border/60 py-6">
         <div className="mx-auto w-full max-w-4xl px-4 text-center text-xs text-muted-foreground sm:px-6">
-          © 2026 ECQM Nigeria Communications Plc · EV Charging Queue Manager
+          © 2026 Pro-Code Solutions · EV Charging
         </div>
       </footer>
     </motion.div>

@@ -148,7 +148,7 @@ export const proofUploadUrl = mutation({
 });
 
 /**
- * The driver says "I transferred money to the ECQM MoMo account" and attaches
+ * The driver says "I transferred money to the Pro-Code Solutions MoMo account" and attaches
  * the receipt. Nothing is credited here — the request lands in the admin's
  * payments queue for review.
  */
@@ -410,8 +410,8 @@ export const requestTopUp = action({
         currency: cfg.currency,
         externalId: intent.reference,
         payer: { partyIdType: "MSISDN", partyId: intent.msisdn },
-        payerMessage: `ECQM ${intent.coins} charge coins`,
-        payeeNote: `ECQM wallet top-up ${intent.reference}`,
+        payerMessage: `Pro-Code Solutions ${intent.coins} charge coins`,
+        payeeNote: `Pro-Code Solutions wallet top-up ${intent.reference}`,
       }),
     });
 

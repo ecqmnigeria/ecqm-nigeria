@@ -304,7 +304,7 @@ export const adminMarkCharged = mutation({
 /**
  * Admin: mark the user's EV as moved for a completed session (idempotent).
  * Stamps releasedAt — the driver's "I've moved my EV" button disappears on
- * their dashboard, the bay is freed and the queue advances (ECQM 08).
+ * their dashboard, the bay is freed and the queue advances (Pro-Code Solutions 08).
  */
 export const adminClearBay = mutation({
   args: { bookingId: v.id("bookings") },
@@ -358,7 +358,7 @@ export const adminIssueMoveCode = mutation({
       bookingId: booking._id,
       type: "driver_escalation",
       title: "Your move code is ready",
-      message: `Your move code for ${station ? gunLabel(station) : "your charging gun"} is ready. Collect it from the station operator at the desk, then enter it in ECQM to confirm your EV is moved and stop overtime.`,
+      message: `Your move code for ${station ? gunLabel(station) : "your charging gun"} is ready. Collect it from the station operator at the desk, then enter it in Pro-Code Solutions to confirm your EV is moved and stop overtime.`,
       payload: {
         station: station ? gunLabel(station) : "the charging gun",
         location: station?.location ?? "the station premises",
@@ -428,7 +428,7 @@ export const adminForceStart = mutation({
     const settingsRow = await ctx.db.query("businessSettings").first();
     const sessionMs = (settingsRow?.slotDurationMinutes ?? 45) * 60_000;
     // The session runs for the configured duration from the force-start
-    // moment — the sweep completes it (ECQM 06 · Charging Time Up) at this
+    // moment — the sweep completes it (Pro-Code Solutions 06 · Charging Time Up) at this
     // end time, whatever slot duration the admin has configured.
     await ctx.db.patch(booking._id, {
       status: "charging",

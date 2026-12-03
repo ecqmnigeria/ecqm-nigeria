@@ -1,7 +1,7 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { requireAdminId, requireUserId, getSettingsOrDefault, ensureSettings } from "./helpers";
-import { pricingFrom } from "./util";
+import { MIN_DRIVER_SESSION_MINUTES, pricingFrom } from "./util";
 
 /**
  * Get business settings (any signed-in user). Pricing fields are always
@@ -66,8 +66,16 @@ export const update = mutation({
       patch.closingTime = args.closingTime;
     }
     if (args.slotDurationMinutes !== undefined) {
-      if (args.slotDurationMinutes < 10 || args.slotDurationMinutes > 240) {
-        throw new Error("Slot duration must be between 10 and 240 minutes.");
+      // The slot length is also the default session length, and no driver may
+      // charge for less than MIN_DRIVER_SESSION_MINUTES — a shorter grid would
+      // create windows nobody could ever use.
+      if (
+        args.slotDurationMinutes < MIN_DRIVER_SESSION_MINUTES ||
+        args.slotDurationMinutes > 240
+      ) {
+        throw new Error(
+          `Slot duration must be between ${MIN_DRIVER_SESSION_MINUTES} and 240 minutes.`,
+        );
       }
       patch.slotDurationMinutes = args.slotDurationMinutes;
     }

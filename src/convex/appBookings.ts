@@ -1,12 +1,14 @@
 import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
-import { query, mutation } from "./_generated/server";
+import { query, mutation, type MutationCtx } from "./_generated/server";
 import { ensureSettings, requireUserId } from "./helpers";
 import {
+  clampSessionMinutes,
   estimateSessionCoins,
   fmtTime,
   gunLabel,
   MAX_DRIVER_SESSION_MINUTES,
+  MIN_DRIVER_SESSION_MINUTES,
   MOVE_CODE_AFTER_MINUTES,
   pricingFrom,
   todayKey,
@@ -15,7 +17,6 @@ import { chargeSessionEnergy, getWallet } from "./wallet";
 import {
   buildSlots,
   createBooking,
-  getQueue,
   notifyUser,
   promoteNextInQueue,
   releaseStation,
@@ -282,11 +283,31 @@ export const stations = query({
 
 /* ---------------- Mutations ---------------- */
 
+/**
+ * Booking-time pay-as-you-go gate: a gun and a time slot are only reserved for
+ * a wallet that holds charge coins. Deliberately "some coins", not a full
+ * session's worth — the exact cost depends on the length the driver picks when
+ * they start, and startCharging is where that is settled. The picker explains
+ * the same rule up front; this is the check that actually holds.
+ */
+async function requireWalletToBook(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+): Promise<void> {
+  const balance = (await getWallet(ctx, userId))?.coins ?? 0;
+  if (balance <= 0) {
+    throw new Error(
+      "Top up your wallet first — charge coins pay for charging, so a gun and time slot can only be reserved once your wallet has some. Buy coins in the wallet tab, then book your slot again.",
+    );
+  }
+}
+
 /** Book a slot window — the system assigns a free charging gun. */
 export const bookSlot = mutation({
   args: { date: v.string(), slotStart: v.number() },
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
+    await requireWalletToBook(ctx, userId);
     return await createBooking(ctx, {
       userId,
       dateKey: args.date,
@@ -313,6 +334,7 @@ export const bookAtStation = mutation({
   },
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
+    await requireWalletToBook(ctx, userId);
     return await createBooking(ctx, {
       userId,
       dateKey: args.date,
@@ -436,18 +458,20 @@ export const startCharging = mutation({
     const settings = await ensureSettings(ctx);
     const pricing = pricingFrom(settings);
     // Session length: the driver's choice when given, otherwise the admin's
-    // configured default — never more than one hour.
+    // configured default, clamped by the same helper every start path uses so a
+    // short or off-grid configured length can't make a plain "I've started
+    // charging" fail.
     const sessionMinutes =
       args.minutes === undefined
-        ? settings.slotDurationMinutes
+        ? clampSessionMinutes(settings.slotDurationMinutes)
         : Math.round(args.minutes);
     if (
       !Number.isFinite(sessionMinutes) ||
-      sessionMinutes < 5 ||
+      sessionMinutes < MIN_DRIVER_SESSION_MINUTES ||
       sessionMinutes > MAX_DRIVER_SESSION_MINUTES
     ) {
       throw new Error(
-        `Choose a charge time between 5 minutes and ${MAX_DRIVER_SESSION_MINUTES} minutes.`,
+        `Choose a charge time between ${MIN_DRIVER_SESSION_MINUTES} and ${MAX_DRIVER_SESSION_MINUTES} minutes.`,
       );
     }
     const neededCoins = estimateSessionCoins(pricing, sessionMinutes);

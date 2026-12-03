@@ -1,5 +1,5 @@
 /**
- * Built-in ECQM ECQM email templates.
+ * Built-in email templates for Pro-Code Solutions EV Charging.
  *
  * Deliberately a standalone module with no Node-only imports: `notify.ts` runs
  * in the Node runtime (it needs `web-push` and `axios`) and is marked
@@ -8,8 +8,8 @@
  * for the admin template editor, so it imports from here instead.
  */
 
-const ECQM_YELLOW = "#ffcc00";
-const ECQM_INK = "#111111";
+const PC_YELLOW = "#ffcc00";
+const PC_INK = "#111111";
 
 /** Tokens that carry a duration value; interpolation appends the unit. */
 const DURATION_TOKENS = new Set([
@@ -94,7 +94,7 @@ export function interpolateTemplate(
   });
 }
 
-/** Branded email shell for all ECQM ECQM notifications. */
+/** Branded email shell for all Pro-Code Solutions EV Charging notifications. */
 export function emailShell(title: string, bodyHtml: string): string {
   return `<!doctype html>
 <html>
@@ -108,7 +108,7 @@ export function emailShell(title: string, bodyHtml: string): string {
   /*
    * Dark-mode adaptation: light design stays in the inline styles (good
    * enough everywhere), clients that honor prefers-color-scheme re-map the
-   * neutrals below. The yellow ECQM badge and the black header band keep
+   * neutrals below. The yellow Pro-Code Solutions badge and the black header band keep
    * their own colors (inline styles win for spans, deliberately).
    */
   @media (prefers-color-scheme: dark) {
@@ -125,9 +125,9 @@ export function emailShell(title: string, bodyHtml: string): string {
       <tr><td align="center">
         <table class="ecqm-card" role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
           <tr>
-            <td style="background:${ECQM_INK};padding:20px 28px;">
-              <span style="display:inline-block;width:34px;height:34px;line-height:34px;text-align:center;border-radius:8px;background:${ECQM_YELLOW};color:#000000;font-size:15px;font-weight:800;">ECQM</span>
-              <span style="color:#ffffff;font-size:16px;font-weight:700;margin-left:8px;vertical-align:middle;">ECQM EV Charging</span>
+            <td style="background:${PC_INK};padding:20px 28px;">
+              <span style="display:inline-block;width:34px;height:34px;line-height:34px;text-align:center;border-radius:8px;background:${PC_YELLOW};color:#000000;font-size:15px;font-weight:800;">PCS</span>
+              <span style="color:#ffffff;font-size:16px;font-weight:700;margin-left:8px;vertical-align:middle;">Pro-Code Solutions EV Charging</span>
             </td>
           </tr>
           <tr>
@@ -138,7 +138,7 @@ export function emailShell(title: string, bodyHtml: string): string {
           </tr>
           <tr>
             <td class="ecqm-foot" style="padding:16px 28px;background:#f4f5f2;color:#6b7280;font-size:12px;">
-              You're receiving this because you have an ECQM EV Charging (ECQM) account.
+              You're receiving this because you have a Pro-Code Solutions EV Charging account.
             </td>
           </tr>
         </table>
@@ -166,11 +166,11 @@ export function emailTemplate(type: string, title: string, message: string, extr
   switch (type) {
     case "welcome":
       return {
-        subject: `Welcome to ECQM EV Charging, ${p("name") || "driver"}!`,
+        subject: `Welcome to Pro-Code Solutions EV Charging, ${p("name") || "driver"}!`,
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your account is ready. Charging now runs on <b>6 stations · 12 charging guns</b>:</p>
           <ul style="margin:0 0 12px;padding-left:20px;color:#374151;font-size:14px;line-height:1.8;">
-            <li><b>Riyom</b> — GOP/ECQM Plaza (Guns A &amp; B)</li>
+            <li><b>Riyom</b> — GOP Plaza (Guns A &amp; B)</li>
             <li><b>Gurara</b> &amp; <b>Mambilla</b> — Car park, 2nd Floor</li>
             <li><b>Dabengwa</b>, <b>Ikogosi</b> &amp; <b>Kajuru</b> — Car park, 3rd Floor</li>
           </ul>
@@ -196,14 +196,14 @@ export function emailTemplate(type: string, title: string, message: string, extr
             ${p("location") ? `<tr><td style="padding:6px 0;color:#6b7280;">Location</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("location")}</td></tr>` : ""}
             <tr><td style="padding:6px 0;color:#6b7280;">Queue position</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("queuePosition") || "—"}</td></tr>
           </table>
-          <p style="margin:14px 0 0;color:#6b7280;font-size:13px;">Once you're plugged in, open ECQM EV Charging (ECQM) and confirm “I've started charging” to begin your session timer.</p>`,
+          <p style="margin:14px 0 0;color:#6b7280;font-size:13px;">Once you're plugged in, open Pro-Code Solutions EV Charging and confirm “I've started charging” to begin your session timer.</p>`,
       };
     case "your_turn":
       return {
         subject: `It's your turn — plug in now`,
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">A charging gun is ready for you at ${p("station") || "the station"}${p("location") ? ` (${p("location")})` : ""}.</p>
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your EV now</b>, plug in, then confirm “I've started charging” in ECQM to start your ${mins("chargeMinutes", 45)} session.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your EV now</b>, plug in, then confirm “I've started charging” in the app to start your ${mins("chargeMinutes", 45)} session.</p>
           <p style="margin:0;color:#6b7280;font-size:13px;">Your session timer only starts after you confirm — but don't linger, other drivers are waiting.</p>`,
       };
     case "charging_started":
@@ -227,7 +227,7 @@ export function emailTemplate(type: string, title: string, message: string, extr
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at ${p("station") || "the station"}${p("location") ? ` (${p("location")})` : ""} is <b>fully charged</b>.</p>
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>Move your vehicle within ${mins("graceMinutes", 10)}.</b> After that grace period, overtime is billed to your wallet for every minute the EV still blocks the gun, and the operator is alerted.</p>
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Tap “I've moved my EV” in ECQM EV Charging once done. Past the first minute after your session ends, the app asks for a move code — the operator at the station gives it to you, and entering it stops overtime immediately.</p>`,
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Tap “I've moved my EV” in Pro-Code Solutions EV Charging once done. Past the first minute after your session ends, the app asks for a move code — the operator at the station gives it to you, and entering it stops overtime immediately.</p>`,
       }
     case "admin_escalation":
       return {
@@ -241,14 +241,14 @@ export function emailTemplate(type: string, title: string, message: string, extr
           <p style="margin:14px 0 0;color:#6b7280;font-size:13px;">The grace period has expired. Contact the driver or arrange a tow/move.</p>`,
       };
     case "driver_escalation":
-      // Parity with the ECQM 07 n8n workflow email: final branded move-or-else
-      // reminder before the admin escalation (ECQM 10) fires.
+      // Parity with the Pro-Code Solutions 07 n8n workflow email: final branded move-or-else
+      // reminder before the admin escalation (Pro-Code Solutions 10) fires.
       return {
         subject: `🚨 Final reminder — please move your vehicle now`,
         body: `
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at <b>${p("station") || "the station"}${p("location") ? ` (${p("location")})` : ""}</b> finished charging and has now been in the gun for <b>${mins("graceMinutes", 10)}</b> past the move window.</p>
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>This is the final reminder.</b> The vehicle has not been marked as moved, so overtime keeps being added to your account every minute until it is.</p>
-          <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Open ECQM EV Charging and tap “I've moved my EV” once the gun is clear. Past the first minute after your session ends you'll need the move code from the station operator to confirm it.</p>`,
+          <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Open Pro-Code Solutions EV Charging and tap “I've moved my EV” once the gun is clear. Past the first minute after your session ends you'll need the move code from the station operator to confirm it.</p>`,
       };
     case "cancelled":
       return {
@@ -271,13 +271,13 @@ export function emailTemplate(type: string, title: string, message: string, extr
       return {
         subject: `Wallet funded — ${p("coinsAdded") || "new"} charge coins added`,
         body: `
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Good news — your ECQM charge wallet has been credited. Your coins are ready to spend on charging.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Good news — your Pro-Code Solutions charge wallet has been credited. Your coins are ready to spend on charging.</p>
           <table style="width:100%;border-collapse:collapse;font-size:14px;color:#374151;">
             <tr><td style="padding:6px 0;color:#6b7280;">Coins added</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("coinsAdded") || "added to your wallet"}</td></tr>
             <tr><td style="padding:6px 0;color:#6b7280;">Wallet balance</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("balanceCoins") ? `${p("balanceCoins")} coins` : "updated"}</td></tr>
             ${p("debtCleared") && p("debtCleared") !== "0" ? `<tr><td style="padding:6px 0;color:#6b7280;">Outstanding balance cleared</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("debtCleared")} coins</td></tr>` : ""}
           </table>
-          <p style="margin:14px 0 0;color:#6b7280;font-size:13px;">Open ECQM EV Charging to book a slot or see your wallet activity.</p>`,
+          <p style="margin:14px 0 0;color:#6b7280;font-size:13px;">Open Pro-Code Solutions EV Charging to book a slot or see your wallet activity.</p>`,
       };
     case "payment_update":
       return {

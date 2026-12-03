@@ -5,7 +5,7 @@ import { internal } from "./_generated/api";
 import axios from "axios";
 
 /**
- * One-click health check for every ECQM n8n workflow.
+ * One-click health check for every Pro-Code Solutions n8n workflow.
  *
  * For each webhook path it POSTs a probe with a deliberately-wrong secret:
  *  - HTTP 2xx → the workflow exists and is Active (its Verify Secret step
@@ -18,18 +18,18 @@ import axios from "axios";
  */
 
 const WORKFLOWS: { path: string; name: string }[] = [
-  { path: "welcome", name: "ECQM 01 · Welcome" },
-  { path: "booking-confirmed", name: "ECQM 02 · Booking Confirmed" },
-  { path: "your-turn", name: "ECQM 03 · Your Turn" },
-  { path: "charging-started", name: "ECQM 04 · Charging Started" },
-  { path: "ten-minute-warning", name: "ECQM 05 · 10-Minute Warning" },
-  { path: "ev-fully-charged", name: "ECQM 06 · Charging Time Up" },
-  { path: "driver-escalation", name: "ECQM 07 · Final Reminder to Driver" },
-  { path: "queue-update", name: "ECQM 08 · Queue Update" },
-  { path: "booking-cancelled", name: "ECQM 09 · Booking Cancelled" },
-  { path: "admin-escalation", name: "ECQM 10 · Admin Escalation (Ops)" },
-  { path: "login-code", name: "ECQM 11 · Login Code" },
-  { path: "turn-soon", name: "ECQM 12 · 10 Minutes To Your Turn" },
+  { path: "welcome", name: "Pro-Code Solutions 01 · Welcome" },
+  { path: "booking-confirmed", name: "Pro-Code Solutions 02 · Booking Confirmed" },
+  { path: "your-turn", name: "Pro-Code Solutions 03 · Your Turn" },
+  { path: "charging-started", name: "Pro-Code Solutions 04 · Charging Started" },
+  { path: "ten-minute-warning", name: "Pro-Code Solutions 05 · 10-Minute Warning" },
+  { path: "ev-fully-charged", name: "Pro-Code Solutions 06 · Charging Time Up" },
+  { path: "driver-escalation", name: "Pro-Code Solutions 07 · Final Reminder to Driver" },
+  { path: "queue-update", name: "Pro-Code Solutions 08 · Queue Update" },
+  { path: "booking-cancelled", name: "Pro-Code Solutions 09 · Booking Cancelled" },
+  { path: "admin-escalation", name: "Pro-Code Solutions 10 · Admin Escalation (Ops)" },
+  { path: "login-code", name: "Pro-Code Solutions 11 · Login Code" },
+  { path: "turn-soon", name: "Pro-Code Solutions 12 · 10 Minutes To Your Turn" },
 ];
 
 export type WebhookCheck = {
@@ -72,7 +72,7 @@ export const checkWebhooks = action({
               health_check: true,
               // Blanks: even with secret verification disabled, the Gmail
               // node has no valid recipient, so no mail can be sent.
-              user_name: "ECQM Health Check",
+              user_name: "Pro-Code Solutions Health Check",
               user_email: " ",
               email: " ",
               admin_email: " ",
