@@ -13,5 +13,15 @@
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application"
-  }
+  },
+  // Bind the hostname evcharging.pro-codesolutions.com to this Worker as a
+  // custom domain. No zone_id is set: Cloudflare resolves the zone through
+  // the NS delegation that Cloudoon will add for the evcharging subdomain.
+  // Only effective after that delegation lands and the Worker is redeployed.
+  "routes": [
+    {
+      "pattern": "evcharging.pro-codesolutions.com",
+      "custom_domain": true
+    }
+  ]
 }
