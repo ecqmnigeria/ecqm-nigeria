@@ -198,7 +198,7 @@ const CONTENT: Record<
   },
   help: {
     title: "Help Center",
-    updated: "Pro-Code Solutions EV Charging Queue Manager",
+    updated: "Pro-Code Solutions EV Charging",
     body: (
       <>
         <Section title="Getting started">
@@ -322,7 +322,7 @@ export default function LegalPage({ kind }: { kind: LegalKind }) {
 
       <footer className="border-t border-border/60 py-6">
         <div className="mx-auto w-full max-w-4xl px-4 text-center text-xs text-muted-foreground sm:px-6">
-          © 2026 Pro-Code Solutions · EV Charging Queue Manager
+          © 2026 Pro-Code Solutions · EV Charging
         </div>
       </footer>
     </motion.div>
