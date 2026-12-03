@@ -12,7 +12,7 @@
 export const BRAND_NAME = "Pro-Code Solutions EV Charging";
 
 /** The verified sending/support address on the new domain. */
-export const SUPPORT_EMAIL = "support@evcharging.pro-codesolutions.com";
+export const SUPPORT_EMAIL = "support@pro-codesolutions.com";
 
 /**
  * A configured value that still carries the old MTN/ECQM brand is ignored:

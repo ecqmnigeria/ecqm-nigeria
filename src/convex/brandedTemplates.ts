@@ -545,7 +545,7 @@ ${ctaBlock}
       <p style="margin:0 0 18px;font-size:14px;font-weight:700;color:#000000;">Pro-Code Solutions EV Charging Team</p>
       <p style="margin:0 0 14px;font-size:12px;color:#8a8f98;">
         <a href="${appUrl}/help" style="color:#8a8f98;text-decoration:none;">Help Center</a> ·
-        <a href="mailto:support@evcharging.pro-codesolutions.com" style="color:#8a8f98;text-decoration:none;">Contact Support</a>
+        <a href="mailto:support@pro-codesolutions.com" style="color:#8a8f98;text-decoration:none;">Contact Support</a>
       </p>
       <p style="margin:0;font-size:11px;color:#b0b3b8;">© ${new Date().getFullYear()} Pro-Code Solutions. All rights reserved.</p>
     </div>

@@ -271,7 +271,7 @@ export default function Landing() {
         <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
           <div className="mx-auto grid max-w-3xl gap-4 sm:grid-cols-3">
             {[
-              { label: "Email", value: "support@evcharging.pro-codesolutions.com" },
+              { label: "Email", value: "support@pro-codesolutions.com" },
               { label: "Visit", value: "Pro-Code Solutions Head Office" },
               { label: "Internal", value: "Ext: —" },
             ].map((c) => (

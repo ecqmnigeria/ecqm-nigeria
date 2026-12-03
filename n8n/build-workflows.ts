@@ -124,7 +124,7 @@ function workflowFor(spec: Spec) {
   const html = readFileSync(join(import.meta.dir, "templates", spec.file), "utf8");
 
   const recipient = spec.adminRecipient
-    ? `={{ $json.admin_email || "support@evcharging.pro-codesolutions.com" }}`
+    ? `={{ $json.admin_email || "support@pro-codesolutions.com" }}`
     : `={{ $json.user_email }}`;
 
   const nodes = [

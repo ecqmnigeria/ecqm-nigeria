@@ -31,7 +31,7 @@
 | T4 | **Third driver** (email OTP) | `driver3@mtn.test` | Queue position 3; deep-queue propagation |
 | T5 | **Anonymous guest** | (no email) | Anonymous sign-in path, limitations (no email notifications) |
 | T6 | **Edge-case driver** | `edge@mtn.test` | late arrival, no-show, cancel edge cases; second device for push |
-| T7 (opt) | **Ops mailbox viewer** | has access to `support@evcharging.pro-codesolutions.com` inbox | Verifies Pro-Code Solutions 10 admin escalation routing |
+| T7 (opt) | **Ops mailbox viewer** | has access to `support@pro-codesolutions.com` inbox | Verifies Pro-Code Solutions 10 admin escalation routing |
 
 > **3 is the true minimum** (T1–T3) to exercise the queue; **6 covers all features**; T7 only if you can read the ops mailbox.
 

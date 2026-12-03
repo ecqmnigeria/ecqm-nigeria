@@ -18,7 +18,7 @@ const CONTENT: Record<
             The Pro-Code Solutions EV Charging Queue Manager ("the Service") is
             operated by Pro-Code Solutions ("we", "us") to manage bookings for
             electric-vehicle charging bays at the station. You can reach the programme team at{" "}
-            <a href="mailto:support@evcharging.pro-codesolutions.com">support@evcharging.pro-codesolutions.com</a>.
+            <a href="mailto:support@pro-codesolutions.com">support@pro-codesolutions.com</a>.
           </p>
         </Section>
         <Section title="2. Information we collect">
@@ -99,7 +99,7 @@ const CONTENT: Record<
         <Section title="8. Your rights">
           You may request access, correction, deletion, restriction or a portable
           copy of your personal data, and you may object to processing. Contact{" "}
-          <a href="mailto:support@evcharging.pro-codesolutions.com">support@evcharging.pro-codesolutions.com</a> to exercise
+          <a href="mailto:support@pro-codesolutions.com">support@pro-codesolutions.com</a> to exercise
           any right; we respond within the timeframe required by applicable law.
           You also have the right to lodge a complaint with the Nigeria Data
           Protection Commission or your local supervisory authority.
@@ -249,7 +249,7 @@ const CONTENT: Record<
         <Section title="Contact support">
           <p>
             Email{" "}
-            <a href="mailto:support@evcharging.pro-codesolutions.com">support@evcharging.pro-codesolutions.com</a> or reach
+            <a href="mailto:support@pro-codesolutions.com">support@pro-codesolutions.com</a> or reach
             the facilities team on the internal extension posted at the station.
             Escalations about overstays are sent to facilities automatically.
           </p>

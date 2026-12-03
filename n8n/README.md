@@ -44,8 +44,8 @@ source stays in `n8n/templates/` + `n8n/build-workflows.ts`.
      account's address (Gmail always sends from the connected account).
    - **Verify Secret** node: replace the empty `EXPECTED_SECRET = ''` with your
      `N8N_WEBHOOK_SECRET` value (or leave it empty to skip the check).
-   - **Admin Escalation** only: recipient is `{{ $json.admin_email || "support@evcharging.pro-codesolutions.com" }}`
-     — change `support@evcharging.pro-codesolutions.com` to your real ops mailbox.
+   - **Admin Escalation** only: recipient is `{{ $json.admin_email || "support@pro-codesolutions.com" }}`
+     — change `support@pro-codesolutions.com` to your real ops mailbox.
 4. **Save** each workflow, then toggle it **Active**. n8n returns 404 for
    inactive production webhooks, so this step is mandatory.
 
@@ -130,7 +130,7 @@ the `APP_URL` variable.
 1. Session end → **Charging Time Up** (reminder 1) — the `/ev-fully-charged` workflow
 2. Grace expires → **Final Reminder** to driver (reminder 2) — `/driver-escalation`
 3. Still not moved → **Ops Alert** to facilities — `/admin-escalation`
-   (recipient `{{ $json.admin_email || "support@evcharging.pro-codesolutions.com" }}`)
+   (recipient `{{ $json.admin_email || "support@pro-codesolutions.com" }}`)
 
 ## Verify the app → n8n connection
 
