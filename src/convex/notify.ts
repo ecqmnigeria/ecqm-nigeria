@@ -140,6 +140,15 @@ export const dispatch = internalAction({
     removeSubscription: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
+    // At-most-once: take the claim on this log row first. A log that was
+    // already delivered (or is being delivered by another run) is dropped
+    // here, so a requeue or a re-invoked action can never mail the same
+    // notification twice.
+    const claimed = await ctx.runMutation(internal.notifications.claimDispatch, {
+      logId: args.logId,
+    });
+    if (!claimed) return;
+
     // Superseded-escalation guard: skip only a bay release that happened
     // WITHOUT an escalation stamp (the driver tapped "I've moved my EV" or
     // an admin cleared the bay before the escalation dispatched). The
@@ -240,28 +249,7 @@ export const dispatch = internalAction({
       timestamp: new Date().toISOString(),
     };
 
-    // 1. n8n workflow webhook (automation channel)
-    const n8nState = await callN8n(args.type, eventPayload);
-    results.push({
-      channel: "n8n",
-      status:
-        n8nState === "sent"
-          ? "sent"
-          : n8nState === "failed"
-            ? "failed"
-            : "skipped",
-      ...(n8nState === "failed"
-        ? { error: "webhook call failed" }
-        : n8nState === "skipped"
-          ? {
-              error: !process.env.N8N_WEBHOOK_BASE_URL
-                ? "N8N_WEBHOOK_BASE_URL not set"
-                : `no n8n workflow for ${args.type} — delivered by the built-in email channel`,
-            }
-          : {}),
-    });
-
-    // 2. Web Push
+    // 1. Web Push
     if (args.pushEnabled && args.pushSubscription) {
       const status = await sendPush(args.pushSubscription, args.title, args.message, pushKeys);
       results.push({ channel: "push", status });
@@ -275,7 +263,7 @@ export const dispatch = internalAction({
       results.push({ channel: "push", status: "skipped" });
     }
 
-    // 3. Email — branded per-event template, always sent by this deployment.
+    // 2. Email — branded per-event template, always sent by this deployment.
     //
     // Email is NOT delegated to n8n and is never skipped because a webhook
     // answered 2xx: a 2xx only proves the workflow fired, not that its Send
@@ -285,8 +273,9 @@ export const dispatch = internalAction({
     // Brevo, then the VLY gateway) — so anything that reaches a driver's inbox
     // with an OTP also reaches it with a charging/wallet/booking alert.
     //
-    // If an n8n workflow also mails the driver, remove its Send Email node: this
-    // side is the source of truth for transactional mail.
+    // This side is the source of truth for transactional mail: the n8n webhook
+    // below only fires when this transport could not deliver, so a workflow's
+    // own mail node can never add a second copy of the same notification.
     //
     // Admin-editable per-type templates live in emailTemplates (see admin
     // template panel); when a row exists we render from it instead of the
@@ -296,6 +285,8 @@ export const dispatch = internalAction({
       const tpl = await ctx.runQuery(internal.notifications.loadEmailTemplate, {
         type: args.type,
         extra,
+        title: args.title,
+        message: args.message,
         // Only include when present — Convex args must not carry explicit
         // `undefined` for optional fields.
         ...(args.bookingId !== undefined ? { bookingId: args.bookingId } : {}),
@@ -326,6 +317,49 @@ export const dispatch = internalAction({
         error: args.email
           ? "email notifications are turned off"
           : "no email address on file for this account",
+      });
+    }
+
+    // 3. n8n workflow webhook (automation channel) — a RESCUE channel only.
+    //
+    // Every n8n workflow in this repo ends in a Gmail node that mails the same
+    // recipient, so calling it alongside the built-in email delivered each
+    // notification twice (the duplicate "Final reminder" and "Admin
+    // escalation" emails). It now runs only when email was enabled for this
+    // notification but the direct transport could not deliver — then it is a
+    // second attempt at ONE message, not a second copy. A switched-off email
+    // preference is never overridden by a workflow mailing the user anyway.
+    const emailAttempted = args.emailEnabled && !!args.email;
+    const emailDelivered = results.some(
+      (r) => r.channel === "email" && r.status === "sent",
+    );
+    if (emailAttempted && !emailDelivered) {
+      const n8nState = await callN8n(args.type, eventPayload);
+      results.push({
+        channel: "n8n",
+        status:
+          n8nState === "sent"
+            ? "sent"
+            : n8nState === "failed"
+              ? "failed"
+              : "skipped",
+        ...(n8nState === "failed"
+          ? { error: "webhook call failed" }
+          : n8nState === "skipped"
+            ? {
+                error: !process.env.N8N_WEBHOOK_BASE_URL
+                  ? "N8N_WEBHOOK_BASE_URL not set"
+                  : `no n8n workflow for ${args.type}`,
+              }
+            : {}),
+      });
+    } else {
+      results.push({
+        channel: "n8n",
+        status: "skipped",
+        error: emailDelivered
+          ? "built-in email delivered — skipped so the recipient gets one copy"
+          : "email is off for this notification — not posted",
       });
     }
 

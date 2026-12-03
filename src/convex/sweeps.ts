@@ -289,23 +289,10 @@ export const sweep = internalMutation({
           });
           actions.push(`overtime:${b._id}`);
 
-          if ((b.overtimeMinutes ?? 0) === 0) {
-            // First overtime minute — tell the driver what just started.
-            await notifyUser(ctx, {
-              userId: b.userId,
-              bookingId: b._id,
-              type: "driver_escalation",
-              title: "Overtime charging has started",
-              message: `Your EV has been fully charged and parked past the move-EV deadline at ${gunText(station)}. Overtime is now ${pricing.overtimeCoinsPerMinute} charge coins per minute and comes out of your wallet — move the vehicle to stop it.`,
-              payload: {
-                station: gunText(station),
-                location: locationText(station),
-                graceMinutes: GRACE_PERIOD_MINUTES,
-                overtimeCoinsPerMinute: String(pricing.overtimeCoinsPerMinute),
-                walletCoins: String(overtimeCharge.coins),
-              },
-            });
-          }
+          // No separate "overtime has started" email: this block and the
+          // stage-1 reminder below both trigger on the same grace expiry, so
+          // the driver used to get TWO alerts in one sweep run — the final
+          // reminder already says overtime is billing and how to stop it.
           if (
             overtimeCharge.debtAdded > 0 &&
             b.debtNotifiedAt === undefined

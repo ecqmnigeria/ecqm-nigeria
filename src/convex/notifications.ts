@@ -113,6 +113,11 @@ export const loadEmailTemplate = internalQuery({
     type: v.string(),
     extra: v.any(),
     bookingId: v.optional(v.id("bookings")),
+    // The event's own headline and copy. Several events share one notification
+    // type (overtime, empty wallet, move-code ready, overstay) — the built-in
+    // template uses these so each arrives as its own email.
+    title: v.optional(v.string()),
+    message: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     // Base payload: the event's extra fields plus app_url (CTA deep links).
@@ -161,7 +166,12 @@ export const loadEmailTemplate = internalQuery({
       const isFullDoc = /^\s*(<!doctype|<html)/i.test(body);
       return { subject, body: isFullDoc ? body : emailShell(subject, body), fullHtml: isFullDoc };
     }
-    const builtIn = emailTemplate(args.type, "", "", extra);
+    const builtIn = emailTemplate(
+      args.type,
+      args.title ?? "",
+      args.message ?? "",
+      extra,
+    );
     return {
       subject: builtIn.subject,
       body: emailShell(builtIn.subject, builtIn.body),
@@ -198,6 +208,49 @@ export const saveDbPushKeys = internalMutation({
       privateKey: args.privateKey,
       createdAt: Date.now(),
     });
+  },
+});
+
+/**
+ * How long one dispatch may hold the delivery claim on its log row. A
+ * dispatch finishes in seconds (three provider timeouts at most), so a claim
+ * older than this belongs to a run that died and may be taken over by the
+ * sweep's requeue.
+ */
+const DISPATCH_LEASE_MS = 5 * 60_000;
+
+/**
+ * At-most-once delivery claim for one notification log.
+ *
+ * Dispatch is an action, and a scheduled action can be re-invoked (the sweep
+ * requeues a log that still looks pending). Without a claim, two runs of the
+ * same log each mail the recipient — the duplicate "Final reminder" /
+ * "Admin escalation" emails. The claim is stored on the log's payload so no
+ * schema column is needed, and it is a lease rather than a hard lock so a
+ * genuinely lost dispatch can still be retried.
+ */
+export const claimDispatch = internalMutation({
+  args: { logId: v.id("notificationLogs") },
+  handler: async (ctx, args) => {
+    const log = await ctx.db.get(args.logId);
+    if (!log) return false;
+    // Already delivered (or deliberately dropped) — never send again.
+    if (log.status === "sent" || log.status === "skipped") return false;
+    const payload =
+      typeof log.payload === "object" && log.payload !== null
+        ? (log.payload as Record<string, unknown>)
+        : {};
+    const claimedAt =
+      typeof payload.dispatchClaimedAt === "number"
+        ? payload.dispatchClaimedAt
+        : undefined;
+    if (claimedAt !== undefined && Date.now() - claimedAt < DISPATCH_LEASE_MS) {
+      return false;
+    }
+    await ctx.db.patch(args.logId, {
+      payload: { ...payload, dispatchClaimedAt: Date.now() },
+    });
+    return true;
   },
 });
 

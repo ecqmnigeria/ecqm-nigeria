@@ -230,9 +230,16 @@ export function emailTemplate(type: string, title: string, message: string, extr
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Tap “I've moved my EV” in Pro-Code Solutions EV Charging once done. Past the first minute after your session ends, the app asks for a move code — the operator at the station gives it to you, and entering it stops overtime immediately.</p>`,
       }
     case "admin_escalation":
+      // The overstay escalation AND the driver's move-code request share this
+      // type, so the subject and lead line come from the event itself. A single
+      // hardcoded "Overstay" subject made the ops inbox look like the same
+      // escalation had been mailed twice.
       return {
-        subject: `🚨 Overstay: ${p("userName")} — ${p("station") || "the gun"}`,        body: `
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>${p("userName")}</b> (${p("userEmail")}) has not moved their EV from ${p("station") || "the charging gun"}${p("location") ? ` (${p("location")})` : ""}.</p>
+        subject: title
+          ? `${title}: ${p("userName") || "driver"} — ${p("station") || "the gun"}`
+          : `🚨 Overstay: ${p("userName")} — ${p("station") || "the gun"}`,
+        body: `
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">${message || `<b>${p("userName")}</b> (${p("userEmail")}) has not moved their EV from ${p("station") || "the charging gun"}${p("location") ? ` (${p("location")})` : ""}.`}</p>
           <table style="width:100%;border-collapse:collapse;font-size:14px;color:#374151;">
             <tr><td style="padding:6px 0;color:#6b7280;">Vehicle reg</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("vehicleReg") || "—"}</td></tr>
             <tr><td style="padding:6px 0;color:#6b7280;">Phone</td><td style="padding:6px 0;text-align:right;font-weight:600;">${p("phone") || "—"}</td>
@@ -241,12 +248,15 @@ export function emailTemplate(type: string, title: string, message: string, extr
           <p style="margin:14px 0 0;color:#6b7280;font-size:13px;">The grace period has expired. Contact the driver or arrange a tow/move.</p>`,
       };
     case "driver_escalation":
-      // Parity with the Pro-Code Solutions 07 n8n workflow email: final branded move-or-else
-      // reminder before the admin escalation (Pro-Code Solutions 10) fires.
+      // An empty wallet, a ready move code and the final move reminder all use
+      // this event type. The subject and lead paragraph therefore come from the
+      // event, so each one arrives as its own message — a single hardcoded
+      // "Final reminder" subject made every one of them look like the same
+      // email sent again.
       return {
-        subject: `🚨 Final reminder — please move your vehicle now`,
+        subject: title || `🚨 Final reminder — please move your vehicle now`,
         body: `
-          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">Your EV at <b>${p("station") || "the station"}${p("location") ? ` (${p("location")})` : ""}</b> finished charging and has now been in the gun for <b>${mins("graceMinutes", 10)}</b> past the move window.</p>
+          <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;">${message || `Your EV at <b>${p("station") || "the station"}${p("location") ? ` (${p("location")})` : ""}</b> finished charging and has now been in the gun for <b>${mins("graceMinutes", 10)}</b> past the move window.`}</p>
           <p style="margin:0 0 12px;color:#374151;font-size:14px;line-height:1.6;"><b>This is the final reminder.</b> The vehicle has not been marked as moved, so overtime keeps being added to your account every minute until it is.</p>
           <p style="margin:0;color:#374151;font-size:14px;line-height:1.6;">Open Pro-Code Solutions EV Charging and tap “I've moved my EV” once the gun is clear. Past the first minute after your session ends you'll need the move code from the station operator to confirm it.</p>`,
       };
