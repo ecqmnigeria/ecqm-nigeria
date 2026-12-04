@@ -48,7 +48,10 @@ export function fmtHm12(hm: string): string {
 export function fmtCountdown(target: number, now: number): string {
   const diff = target - now;
   if (diff <= 0) return "now";
-  const mins = Math.floor(diff / 60_000);
+  // Round up, not down: a session that just started shows its full length
+  // (45 min, not 44) and the last partial minute reads "1 min" instead of
+  // "0 min" — a countdown only reaches zero when the session is actually over.
+  const mins = Math.ceil(diff / 60_000);
   if (mins < 60) return `${mins} min`;
   const h = Math.floor(mins / 60);
   const m = mins % 60;
