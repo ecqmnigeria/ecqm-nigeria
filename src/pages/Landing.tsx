@@ -83,16 +83,9 @@ export default function Landing() {
                 </Link>
               </Button>
             ) : (
-              <>
-                <Button asChild variant="ghost" className="hidden sm:inline-flex">
-                  <Link to="/auth">Sign in</Link>
-                </Button>
-                <Button asChild className="gap-1.5 font-semibold">
-                  <Link to="/auth">
-                    Book a Charging Slot
-                  </Link>
-                </Button>
-              </>
+              <Button asChild className="gap-1.5 font-semibold">
+                <Link to="/auth">Sign in/Sign up</Link>
+              </Button>
             )}
           </div>
         </div>
