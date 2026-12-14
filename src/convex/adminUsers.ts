@@ -4,7 +4,7 @@ import {
   requirePermission,
   requireUserId,
 } from "./helpers";
-import { PERMISSIONS, roleOf } from "./rbac";
+import { PERMISSIONS } from "./rbac";
 import { ROLES } from "./schema";
 import { USER_TRASH_RETENTION_DAYS } from "./util";
 
@@ -108,31 +108,6 @@ export const setRole = mutation({
 
     await ctx.db.patch(args.userId, { role: args.role });
     return { ok: true, previous: current, role: args.role };
-  },
-});
-
-/**
- * Count active accounts per role (admin). The Users panel uses it to show the
- * picker how many admins exist, and the server refuses the last demotion.
- */
-export const roleCounts = query({
-  args: {},
-  handler: async (ctx) => {
-    await requirePermission(ctx, PERMISSIONS.USERS_MANAGE);
-    const users = await ctx.db.query("users").collect();
-    const counts: Record<string, number> = {
-      [ROLES.ADMIN]: 0,
-      [ROLES.OPERATOR]: 0,
-      [ROLES.USER]: 0,
-    };
-    for (const u of users) {
-      if (u.deletedAt !== undefined) continue;
-      // roleOf folds the legacy "member" value into driver, so the numbers
-      // match the badges the panel shows.
-      const role = roleOf(u.role);
-      counts[role] = (counts[role] ?? 0) + 1;
-    }
-    return counts;
   },
 });
 

@@ -1171,9 +1171,10 @@ function MiniStat({ label, value }: { label: string; value: string }) {
 function UsersPanel() {
   const users = useQuery(api.adminUsers.allUsers) as AppUserRow[] | undefined;
   const trashed = useQuery(api.adminUsers.trashedUsers) as TrashedUserRow[] | undefined;
-  const roleCounts = useQuery(api.adminUsers.roleCounts) as
-    | Record<string, number>
-    | undefined;
+  // Admin count comes from the list already on the page, not a second
+  // endpoint: one less call to fail, and the picker still guards correctly if
+  // a backend deploy lags behind the front end.
+  const adminCount = (users ?? []).filter((u) => u.role === "admin").length;
   const { user: me } = useAuth();
   const setRole = useMutation(api.adminUsers.setRole);
   const [roleBusyId, setRoleBusyId] = useState<string | null>(null);
@@ -1337,7 +1338,7 @@ function UsersPanel() {
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       {u._id === me?._id
                         ? "You"
-                        : u.role === "admin" && (roleCounts?.["admin"] ?? 0) <= 1
+                        : u.role === "admin" && adminCount <= 1
                           ? "Only admin"
                           : ""}
                     </p>
@@ -1351,8 +1352,7 @@ function UsersPanel() {
                         u._id === (me?._id as string | undefined) ||
                         u.isAnonymous ||
                         roleBusyId === u._id ||
-                        (roleOf(u.role) === "admin" &&
-                          (roleCounts?.["admin"] ?? 0) <= 1)
+                        (roleOf(u.role) === "admin" && adminCount <= 1)
                       }
                     >
                       <SelectTrigger
