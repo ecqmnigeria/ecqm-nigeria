@@ -11,9 +11,11 @@ export default defineConfig({
     // Pin the client-facing Convex URL to the deployment this app is
     // actually served from. The platform's Keys/API keys UI provides
     // VITE_CONVEX_URL at build time; the fallback below is only used when
-    // the key is absent so no stale value slips in.
+    // the key is absent so no stale value slips in. The runtime URL comes from
+    // src/lib/convexUrl.ts: production -> upbeat-hornet-797, local dev ->
+    // patient-fennec-747.
     "import.meta.env.VITE_CONVEX_URL": JSON.stringify(
-      process.env.VITE_CONVEX_URL ?? "https://patient-fennec-747.convex.cloud"
+      process.env.VITE_CONVEX_URL ?? "https://upbeat-hornet-797.convex.cloud"
     )
   },
   resolve: {
