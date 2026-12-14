@@ -1306,6 +1306,9 @@ function UsersPanel() {
             No users match “{search}”.
           </p>
         ) : (
+          // Horizontal scroll keeps the Actions column (with the role picker)
+          // reachable on narrow screens instead of clipping it off the card.
+          <div className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
@@ -1382,6 +1385,7 @@ function UsersPanel() {
               ))}
             </TableBody>
           </Table>
+          </div>
         )}
       </CardContent>
 
