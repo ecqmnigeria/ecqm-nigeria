@@ -45,6 +45,7 @@ export function DashboardShell({
   activeTab,
   onTabChange,
   isAdmin = false,
+  visibleAdminTabs,
 }: {
   title: string;
   subtitle?: string;
@@ -53,10 +54,16 @@ export function DashboardShell({
   activeTab?: string;
   onTabChange?: (id: string) => void;
   isAdmin?: boolean;
+  /** Control tabs this role may open. Omitted = all of them. */
+  visibleAdminTabs?: string[];
 }) {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const unread = useQuery(api.notifications.unreadCount) ?? 0;
+  const adminTabs = visibleAdminTabs
+    ? ADMIN_TABS.filter((t) => visibleAdminTabs.includes(t.id))
+    : ADMIN_TABS;
+  const tabs = isAdmin ? adminTabs : USER_TABS;
 
   const handleSignOut = async () => {
     await signOut();
@@ -121,12 +128,10 @@ export function DashboardShell({
           <div
             className="grid"
             style={{
-              gridTemplateColumns: `repeat(${
-                (isAdmin ? ADMIN_TABS : USER_TABS).length
-              }, minmax(0, 1fr))`,
+              gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))`,
             }}
           >
-            {(isAdmin ? ADMIN_TABS : USER_TABS).map((t) => {
+            {tabs.map((t) => {
               const active = activeTab === t.id;
               return (
                 <button

@@ -1,7 +1,7 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { QueryCtx, MutationCtx } from "./_generated/server";
 import { Doc, Id } from "./_generated/dataModel";
-import { ROLES } from "./schema";
+import { can, roleOf, type Permission } from "./rbac";
 import { DEFAULT_SETTINGS } from "./util";
 
 export type AppUser = Doc<"users">;
@@ -35,23 +35,25 @@ export async function getUser(
   return user;
 }
 
-export async function requireAdminId(
+/**
+ * Gate an endpoint on one permission from rbac.ts.
+ *
+ * Returns the caller's id and role so the handler does not load the user
+ * twice. Admins hold every permission; an operator passes the day-to-day
+ * ones (stations, bookings, payments, reports) and is refused the rest.
+ */
+export async function requirePermission(
   ctx: QueryCtx | MutationCtx,
-): Promise<Id<"users">> {
+  permission: Permission,
+): Promise<{ userId: Id<"users">; role: string }> {
   const userId = await requireUserId(ctx);
   const user = await ctx.db.get(userId);
-  if (user?.role !== ROLES.ADMIN) {
-    throw new Error("Admin access required.");
+  if (!can(user?.role, permission)) {
+    throw new Error(
+      `You don't have permission to do that (${permission} required). Ask an admin to grant it.`,
+    );
   }
-  return userId;
-}
-
-export async function isAdmin(
-  ctx: QueryCtx | MutationCtx,
-  userId: Id<"users">,
-): Promise<boolean> {
-  const user = await ctx.db.get(userId);
-  return user?.role === ROLES.ADMIN;
+  return { userId, role: roleOf(user?.role) };
 }
 
 /** Settings row if it exists (query-safe: never writes). */
@@ -112,8 +114,4 @@ export async function ensureSettings(
   return row;
 }
 
-export function isRole(value: unknown): boolean {
-  return (
-    value === ROLES.ADMIN || value === ROLES.USER || value === ROLES.MEMBER
-  );
-}
+export { isRole } from "./rbac";

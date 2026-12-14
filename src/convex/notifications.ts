@@ -5,7 +5,12 @@ import { internal } from "./_generated/api";
 import { emailShell, emailTemplate, interpolateTemplate } from "./emailTemplates";
 import { brandedSubject, brandedTemplate, APP_URL_FALLBACK } from "./brandedTemplates";
 import { hasLegacyBrand, rebrandBrandText } from "./brandMigration";
-import { requireAdminId, requireUserId, getSettingsOrDefault } from "./helpers";
+import {
+  getSettingsOrDefault,
+  requirePermission,
+  requireUserId,
+} from "./helpers";
+import { PERMISSIONS } from "./rbac";
 import { notificationTypeValidator, ROLES } from "./schema";
 import { fmtHm12, fmtTime } from "./util";
 
@@ -189,7 +194,7 @@ export const loadEmailTemplate = internalQuery({
 export const adminGetBrandedTemplate = query({
   args: { notificationType: v.string() },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.NOTIFICATIONS_MANAGE);
     return {
       subject: brandedSubject(args.notificationType),
       body: brandedTemplate(args.notificationType, "", "", {}),
@@ -377,7 +382,7 @@ export const deleteEmailTemplate = internalMutation({
 export const listEmailTemplates = query({
   args: {},
   handler: async (ctx) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.NOTIFICATIONS_MANAGE);
     const rows = await ctx.db.query("emailTemplates").collect();
     // Show what will actually be sent: a row saved before the rebrand is
     // displayed with the Pro-Code Solutions brand, exactly as loadEmailTemplate
@@ -398,7 +403,7 @@ export const adminSaveEmailTemplate = mutation({
     body: v.string(),
   },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.NOTIFICATIONS_MANAGE);
     const now = Date.now();
     const row = await ctx.db
       .query("emailTemplates")
@@ -474,7 +479,7 @@ export const migrateEmailTemplateBrands = internalMutation({
 export const adminDeleteEmailTemplate = mutation({
   args: { notificationType: v.string() },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.NOTIFICATIONS_MANAGE);
     const row = await ctx.db
       .query("emailTemplates")
       .withIndex("by_type", (q) => q.eq("notificationType", args.notificationType))
@@ -563,7 +568,7 @@ export const unreadCount = query({
 export const allHistory = query({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.NOTIFICATIONS_MANAGE);
     return await ctx.db
       .query("notificationLogs")
       .withIndex("by_creation_time")

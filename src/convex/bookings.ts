@@ -1,7 +1,12 @@
 import { v } from "convex/values";
 import { query, mutation } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
-import { requireUserId, requireAdminId, ensureSettings } from "./helpers";
+import {
+  ensureSettings,
+  requirePermission,
+  requireUserId,
+} from "./helpers";
+import { PERMISSIONS } from "./rbac";
 import { GRACE_PERIOD_MINUTES, overlaps, todayKey, isValidDateKey, fmtTime, gunLabel } from "./util";
 import {
   buildSlots,
@@ -277,7 +282,7 @@ export const cancel = mutation({
 export const markCharged = mutation({
   args: { stationId: v.id("chargingStations") },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.BOOKINGS_MANAGE);
     const station = await ctx.db.get(args.stationId);
     if (!station) throw new Error("Station not found.");
     if (station.status !== "occupied" || !station.currentBookingId) {
@@ -319,7 +324,7 @@ export const markCharged = mutation({
 export const advanceQueue = mutation({
   args: { date: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.BOOKINGS_MANAGE);
     const dateKey = args.date ?? todayKey();
     const promoted = await promoteNextInQueue(ctx, dateKey, Date.now());
     if (!promoted) {

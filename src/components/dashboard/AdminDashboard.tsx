@@ -23,6 +23,13 @@ import {
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { NOTIFICATION_TYPES } from "@/convex/schema";
+import {
+  PERMISSIONS,
+  ROLE_LABELS,
+  ROLE_ORDER,
+  roleOf,
+} from "@/convex/rbac";
+import { useAuth } from "@/hooks/use-auth";
 import { brandedSubject, brandedTemplate } from "@/convex/brandedTemplates";
 import { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -190,9 +197,12 @@ type NotificationLogRow = {
 export function AdminDashboard({
   tab: controlledTab,
   onTabChange,
+  permissions,
 }: {
   tab?: string;
   onTabChange?: (id: string) => void;
+  /** Permissions from rbac.ts. Omitted = full admin access. */
+  permissions?: string[];
 } = {}) {
   const [internalTab, setInternalTab] = useState("live");
   const tab = controlledTab ?? internalTab;
@@ -204,6 +214,16 @@ export function AdminDashboard({
   // Full gun list (name/gun/location/status) for the walk-in QR panel.
   const stationList = useQuery(api.walkIns.stations);
 
+  // Mirror the server's permission checks so a role never sees a tab it would
+  // be refused on. `permissions` is undefined only for full-admin callers.
+  const allow = (permission: string) =>
+    permissions === undefined || permissions.includes(permission);
+  const canLive = allow(PERMISSIONS.BOOKINGS_MANAGE);
+  const canAnalytics = allow(PERMISSIONS.REPORTS_VIEW);
+  const canPayments = allow(PERMISSIONS.PAYMENTS_MANAGE);
+  const canUsers = allow(PERMISSIONS.USERS_MANAGE);
+  const canSettings = allow(PERMISSIONS.SETTINGS_MANAGE);
+
   return (
     <div className="space-y-6">
       {/* PWA install awareness (hidden when already installed) */}
@@ -211,50 +231,70 @@ export function AdminDashboard({
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="hidden sm:inline-flex">
-          <TabsTrigger value="live" className="gap-1.5">
-            <Activity className="size-4" /> Live ops
-          </TabsTrigger>
-          <TabsTrigger value="analytics" className="gap-1.5">
-            <BarChart3 className="size-4" /> Analytics
-          </TabsTrigger>
-          <TabsTrigger value="payments" className="gap-1.5">
-            <ReceiptText className="size-4" /> Payments
-          </TabsTrigger>
-          <TabsTrigger value="users" className="gap-1.5">
-            <Users className="size-4" /> Users
-          </TabsTrigger>
-          <TabsTrigger value="settings" className="gap-1.5">
-            <Cog className="size-4" /> Settings
-          </TabsTrigger>
+          {canLive && (
+            <TabsTrigger value="live" className="gap-1.5">
+              <Activity className="size-4" /> Live ops
+            </TabsTrigger>
+          )}
+          {canAnalytics && (
+            <TabsTrigger value="analytics" className="gap-1.5">
+              <BarChart3 className="size-4" /> Analytics
+            </TabsTrigger>
+          )}
+          {canPayments && (
+            <TabsTrigger value="payments" className="gap-1.5">
+              <ReceiptText className="size-4" /> Payments
+            </TabsTrigger>
+          )}
+          {canUsers && (
+            <TabsTrigger value="users" className="gap-1.5">
+              <Users className="size-4" /> Users
+            </TabsTrigger>
+          )}
+          {canSettings && (
+            <TabsTrigger value="settings" className="gap-1.5">
+              <Cog className="size-4" /> Settings
+            </TabsTrigger>
+          )}
         </TabsList>
 
-        <TabsContent value="live" className="mt-4 space-y-6">
-          <LiveOps overview={overview} now={now} />
-        </TabsContent>
-        <TabsContent value="analytics" className="mt-4">
-          <AnalyticsPanel />
-        </TabsContent>
-        <TabsContent value="users" className="mt-4">
-          <UsersPanel />
-        </TabsContent>
-        <TabsContent value="payments" className="mt-4">
-          <PaymentsPanel />
-        </TabsContent>
+        {canLive && (
+          <TabsContent value="live" className="mt-4 space-y-6">
+            <LiveOps overview={overview} now={now} />
+          </TabsContent>
+        )}
+        {canAnalytics && (
+          <TabsContent value="analytics" className="mt-4">
+            <AnalyticsPanel />
+          </TabsContent>
+        )}
+        {canUsers && (
+          <TabsContent value="users" className="mt-4">
+            <UsersPanel />
+          </TabsContent>
+        )}
+        {canPayments && (
+          <TabsContent value="payments" className="mt-4">
+            <PaymentsPanel />
+          </TabsContent>
+        )}
 
-        <TabsContent value="settings" className="mt-4">
-          <div className="space-y-4">
-            <AdminNotificationPrefs />            {settings && overview && (
-              <SettingsPanel
-                initial={settings}
-                currentBays={overview.stations.length}
-                stationList={stationList}
-              />
-            )}
-            <WalletAdminCard />
-            <NotificationTemplatePanel />
-            <PushDeliveryPanel />
-          </div>
-        </TabsContent>
+        {canSettings && (
+          <TabsContent value="settings" className="mt-4">
+            <div className="space-y-4">
+              <AdminNotificationPrefs />            {settings && overview && (
+                <SettingsPanel
+                  initial={settings}
+                  currentBays={overview.stations.length}
+                  stationList={stationList}
+                />
+              )}
+              <WalletAdminCard />
+              <NotificationTemplatePanel />
+              <PushDeliveryPanel />
+            </div>
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   );
@@ -1131,7 +1171,12 @@ function MiniStat({ label, value }: { label: string; value: string }) {
 function UsersPanel() {
   const users = useQuery(api.adminUsers.allUsers) as AppUserRow[] | undefined;
   const trashed = useQuery(api.adminUsers.trashedUsers) as TrashedUserRow[] | undefined;
+  const roleCounts = useQuery(api.adminUsers.roleCounts) as
+    | Record<string, number>
+    | undefined;
+  const { user: me } = useAuth();
   const setRole = useMutation(api.adminUsers.setRole);
+  const [roleBusyId, setRoleBusyId] = useState<string | null>(null);
   const deleteUser = useMutation(api.adminUsers.deleteUser);
   const restoreUser = useMutation(api.adminUsers.restoreUser);
   const deleteForever = useMutation(api.adminUsers.deleteForever);
@@ -1141,6 +1186,30 @@ function UsersPanel() {
   const [purgeTarget, setPurgeTarget] = useState<TrashedUserRow | null>(null);
   const [showTrash, setShowTrash] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  /**
+   * One call promotes and demotes: the picker sets the role the account should
+   * hold. The server refuses self-changes and the last admin's demotion, so the
+   * toast shows its message when a guard fires.
+   */
+  const changeRole = async (row: AppUserRow, nextRole: string) => {
+    if (nextRole === roleOf(row.role)) return;
+    setRoleBusyId(row._id);
+    try {
+      await setRole({ userId: row._id as Id<"users">, role: nextRole as "admin" });
+      toast.success(
+        nextRole === "admin"
+          ? "Promoted to admin."
+          : nextRole === "operator"
+            ? "Now an operator."
+            : `Role changed to ${ROLE_LABELS[roleOf(nextRole)]}.`,
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed.");
+    } finally {
+      setRoleBusyId(null);
+    }
+  };
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
@@ -1216,6 +1285,11 @@ function UsersPanel() {
             {filtered.length} of {users.length}
           </span>
         </CardTitle>
+        <p className="text-xs text-muted-foreground">
+          Admin: everything. Operator: guns, queue, walk-ins and payment proofs.
+          Member: staff driver. Driver: books and charges. Pick a role to
+          promote or demote. The last admin stays an admin.
+        </p>
         <div className="relative">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -1255,29 +1329,43 @@ function UsersPanel() {
                   </TableCell>
                   <TableCell>
                     <Badge variant={u.role === "admin" ? "default" : "outline"}>
-                      {u.role}
+                      {ROLE_LABELS[roleOf(u.role)]}
                     </Badge>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      {u._id === me?._id
+                        ? "You"
+                        : u.role === "admin" && (roleCounts?.["admin"] ?? 0) <= 1
+                          ? "Only admin"
+                          : ""}
+                    </p>
                   </TableCell>
                   <TableCell className="text-right">{u.totalBookings}</TableCell>
                   <TableCell className="text-right">
-                    {!u.isAnonymous && u.role !== "admin" && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 text-xs"
-                        onClick={() =>
-                          setRole({ userId: u._id as Id<"users">, role: "admin" })
-                            .then(() => toast.success("Promoted to admin."))
-                            .catch((e: unknown) =>
-                              toast.error(
-                                e instanceof Error ? e.message : "Failed.",
-                              ),
-                            )
-                        }
+                    <Select
+                      value={roleOf(u.role)}
+                      onValueChange={(next) => changeRole(u, next)}
+                      disabled={
+                        u._id === (me?._id as string | undefined) ||
+                        u.isAnonymous ||
+                        roleBusyId === u._id ||
+                        (roleOf(u.role) === "admin" &&
+                          (roleCounts?.["admin"] ?? 0) <= 1)
+                      }
+                    >
+                      <SelectTrigger
+                        className="ml-auto h-7 w-[8.5rem] text-xs"
+                        aria-label={`Role for ${u.name ?? u.email ?? "user"}`}
                       >
-                        Make admin
-                      </Button>
-                    )}
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {ROLE_ORDER.map((r) => (
+                          <SelectItem key={r} value={r} className="text-xs">
+                            {ROLE_LABELS[r]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                     {u.role !== "admin" && (
                       <Button
                         size="sm"

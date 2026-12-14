@@ -1,6 +1,10 @@
 import { v } from "convex/values";
 import { query, mutation } from "./_generated/server";
-import { requireAdminId, requireUserId } from "./helpers";
+import {
+  requirePermission,
+  requireUserId,
+} from "./helpers";
+import { PERMISSIONS } from "./rbac";
 import { ROLES } from "./schema";
 import { USER_TRASH_RETENTION_DAYS } from "./util";
 
@@ -8,7 +12,7 @@ import { USER_TRASH_RETENTION_DAYS } from "./util";
 export const allUsers = query({
   args: {},
   handler: async (ctx) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.USERS_MANAGE);
     const users = await ctx.db.query("users").collect();
     const bookings = await ctx.db.query("bookings").collect();
     return users
@@ -31,7 +35,7 @@ export const allUsers = query({
 export const trashedUsers = query({
   args: {},
   handler: async (ctx) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.USERS_MANAGE);
     const users = await ctx.db.query("users").collect();
     const now = Date.now();
     return users
@@ -56,17 +60,79 @@ export const trashedUsers = query({
   },
 });
 
-/** Promote or demote a user's role (admin). */
+/**
+ * Promote or demote an account's role (admin only).
+ *
+ * Promotion and demotion are the same call: pick the role the person should
+ * hold. Guards:
+ * - you cannot change your own role, so an admin can never lock themselves out;
+ * - the last admin cannot be demoted, so a site always has someone who can
+ *   manage people and setup;
+ * - trashed accounts keep their role until restored.
+ */
 export const setRole = mutation({
-  args: { userId: v.id("users"), role: v.union(v.literal("admin"), v.literal("user")) },
+  args: {
+    userId: v.id("users"),
+    role: v.union(
+      v.literal(ROLES.ADMIN),
+      v.literal(ROLES.OPERATOR),
+      v.literal(ROLES.MEMBER),
+      v.literal(ROLES.USER),
+    ),
+  },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.USERS_MANAGE);
     const me = await requireUserId(ctx);
     if (me === args.userId) {
       throw new Error("You can't change your own role.");
     }
+    const target = await ctx.db.get(args.userId);
+    if (!target) throw new Error("User not found.");
+    if (target.deletedAt !== undefined) {
+      throw new Error("Restore this account before changing its role.");
+    }
+    const current = target.role ?? ROLES.USER;
+    if (current === args.role) return { ok: true, previous: current, role: args.role };
+
+    // Demoting an admin: never leave the site with no admin.
+    if (current === ROLES.ADMIN && args.role !== ROLES.ADMIN) {
+      const users = await ctx.db.query("users").collect();
+      const admins = users.filter(
+        (u) => u.role === ROLES.ADMIN && u.deletedAt === undefined,
+      );
+      if (admins.length <= 1) {
+        throw new Error(
+          "This is the only admin. Promote another account to admin first, then demote this one.",
+        );
+      }
+    }
+
     await ctx.db.patch(args.userId, { role: args.role });
-    return { ok: true };
+    return { ok: true, previous: current, role: args.role };
+  },
+});
+
+/**
+ * Count active accounts per role (admin). The Users panel uses it to show the
+ * picker how many admins exist, and the server refuses the last demotion.
+ */
+export const roleCounts = query({
+  args: {},
+  handler: async (ctx) => {
+    await requirePermission(ctx, PERMISSIONS.USERS_MANAGE);
+    const users = await ctx.db.query("users").collect();
+    const counts: Record<string, number> = {
+      [ROLES.ADMIN]: 0,
+      [ROLES.OPERATOR]: 0,
+      [ROLES.MEMBER]: 0,
+      [ROLES.USER]: 0,
+    };
+    for (const u of users) {
+      if (u.deletedAt !== undefined) continue;
+      const role = u.role ?? ROLES.USER;
+      counts[role] = (counts[role] ?? 0) + 1;
+    }
+    return counts;
   },
 });
 
@@ -81,7 +147,7 @@ export const setRole = mutation({
 export const deleteUser = mutation({
   args: { userId: v.id("users") },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.USERS_MANAGE);
     const me = await requireUserId(ctx);
     if (me === args.userId) {
       throw new Error("You can't delete your own account.");
@@ -89,7 +155,7 @@ export const deleteUser = mutation({
     const target = await ctx.db.get(args.userId);
     if (!target) throw new Error("User not found.");
     if (target.role === "admin") {
-      throw new Error("Admins can't be deleted — demote them to a user first.");
+      throw new Error("Admins can't be deleted — demote them first.");
     }
     if (target.deletedAt !== undefined) {
       throw new Error("User is already in the trash.");
@@ -133,7 +199,7 @@ export const deleteUser = mutation({
 export const restoreUser = mutation({
   args: { userId: v.id("users") },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.USERS_MANAGE);
     const target = await ctx.db.get(args.userId);
     if (!target) throw new Error("User not found.");
     if (target.deletedAt === undefined) {
@@ -153,7 +219,7 @@ export const restoreUser = mutation({
 export const deleteForever = mutation({
   args: { userId: v.id("users"), fromTrash: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.USERS_MANAGE);
     const me = await requireUserId(ctx);
     if (me === args.userId) {
       throw new Error("You can't delete your own account.");
@@ -164,7 +230,7 @@ export const deleteForever = mutation({
       throw new Error("User is not in the trash.");
     }
     if (target.role === "admin") {
-      throw new Error("Admins can't be deleted — demote them to a user first.");
+      throw new Error("Admins can't be deleted — demote them first.");
     }
 
     // Free any bay still assigned to this user's bookings.
@@ -214,7 +280,7 @@ export const deleteForever = mutation({
 export const userBookings = query({
   args: { userId: v.id("users") },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.USERS_MANAGE);
     const rows = await ctx.db
       .query("bookings")
       .withIndex("by_user", (q) => q.eq("userId", args.userId))

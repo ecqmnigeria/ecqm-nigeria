@@ -8,7 +8,12 @@ import {
 } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { ensureSettings, requireAdminId, requireUserId } from "./helpers";
+import {
+  ensureSettings,
+  requirePermission,
+  requireUserId,
+} from "./helpers";
+import { PERMISSIONS, isStaffRole } from "./rbac";
 import { applyAdminCredit } from "./wallet";
 import { notifyUser } from "./bookingCore";
 import { dateKeyFromTs, pricingFrom, todayKey } from "./util";
@@ -191,8 +196,9 @@ export const submitTransferProof = mutation({
     });
 
     const user = await ctx.db.get(userId);
+    // Proofs need a decision from whoever runs the site: admins and operators.
     const admins = (await ctx.db.query("users").collect()).filter(
-      (u) => u.role === "admin" && u.deletedAt === undefined,
+      (u) => isStaffRole(u.role) && u.deletedAt === undefined,
     );
     for (const admin of admins) {
       await notifyUser(ctx, {
@@ -254,7 +260,7 @@ export const adminPaymentProofs = query({
     ),
   },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.PAYMENTS_MANAGE);
     const dateKey = args.date ?? todayKey();
     const status = args.status ?? "all";
     const rows = await ctx.db
@@ -314,7 +320,10 @@ export const adminReviewTransferProof = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const adminId = await requireAdminId(ctx);
+    const { userId: adminId } = await requirePermission(
+      ctx,
+      PERMISSIONS.PAYMENTS_MANAGE,
+    );
     const proof = await ctx.db.get(args.proofId);
     if (!proof) throw new Error("That payment request could not be found.");
     if (proof.status !== "pending") {

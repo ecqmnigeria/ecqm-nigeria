@@ -1,6 +1,12 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import { requireAdminId, requireUserId, getSettingsOrDefault, ensureSettings } from "./helpers";
+import {
+  ensureSettings,
+  getSettingsOrDefault,
+  requirePermission,
+  requireUserId,
+} from "./helpers";
+import { PERMISSIONS } from "./rbac";
 import { MIN_DRIVER_SESSION_MINUTES, pricingFrom } from "./util";
 
 /**
@@ -49,7 +55,7 @@ export const update = mutation({
     overtimeCoinsPerMinute: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.SETTINGS_MANAGE);
     const s = await ensureSettings(ctx);
 
     const patch: Record<string, unknown> = { updatedAt: Date.now() };

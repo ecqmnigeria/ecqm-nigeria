@@ -1,6 +1,9 @@
 import { v } from "convex/values";
 import { query } from "./_generated/server";
-import { requireAdminId } from "./helpers";
+import {
+  requirePermission,
+} from "./helpers";
+import { PERMISSIONS } from "./rbac";
 import { todayKey } from "./util";
 
 /** Aggregated operational analytics for the admin dashboard. */
@@ -11,7 +14,7 @@ export const analytics = query({
     todayOnly: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.REPORTS_VIEW);
     const days = Math.min(Math.max(args.days ?? 7, 1), 30);
     const now = Date.now();
     // Daily window: from local midnight (WAT) until now; otherwise a rolling

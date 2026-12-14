@@ -1,7 +1,12 @@
 import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { query, mutation } from "./_generated/server";
-import { ensureSettings, requireUserId, requireAdminId } from "./helpers";
+import {
+  ensureSettings,
+  requirePermission,
+  requireUserId,
+} from "./helpers";
+import { PERMISSIONS } from "./rbac";
 import {
   clampSessionMinutes,
   combineTs,
@@ -232,7 +237,7 @@ export const setAvailability = mutation({
     open: v.boolean(),
   },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.STATIONS_MANAGE);
     const station = await ctx.db.get(args.stationId);
     if (!station) throw new Error("Charging gun not found.");
     await ctx.db.patch(station._id, { adminOpen: args.open });
@@ -247,7 +252,7 @@ export const setAvailability = mutation({
 export const setAllAvailability = mutation({
   args: { open: v.boolean() },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.STATIONS_MANAGE);
     const all = await ctx.db.query("chargingStations").collect();
     let changed = 0;
     for (const s of all) {
@@ -268,7 +273,7 @@ export const setMaintenance = mutation({
     maintenance: v.boolean(),
   },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.STATIONS_MANAGE);
     const station = await ctx.db.get(args.stationId);
     if (!station) throw new Error("Charging gun not found.");
     if (args.maintenance && station.status === "occupied") {

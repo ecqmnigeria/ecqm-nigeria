@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { query, mutation, type MutationCtx } from "./_generated/server";
 import { ensureSettings, requireUserId } from "./helpers";
+import { isStaffRole } from "./rbac";
 import {
   clampSessionMinutes,
   estimateSessionCoins,
@@ -572,8 +573,9 @@ export const requestMoveCode = mutation({
     });
     const station = booking.stationId ? await ctx.db.get(booking.stationId) : null;
     const user = await ctx.db.get(userId);
+    // Move-code requests are for whoever is on the station: admins + operators.
     const admins = (await ctx.db.query("users").collect()).filter(
-      (u) => u.role === "admin" && u.deletedAt === undefined,
+      (u) => isStaffRole(u.role) && u.deletedAt === undefined,
     );
     for (const admin of admins) {
       await notifyUser(ctx, {

@@ -1,7 +1,10 @@
 
 import { v } from "convex/values";
 import { query, mutation } from "./_generated/server";
-import { requireAdminId } from "./helpers";
+import {
+  requirePermission,
+} from "./helpers";
+import { PERMISSIONS } from "./rbac";
 import { todayKey, fmtTime, gunLabel } from "./util";
 import { getGunQueue, getQueue, getWaitingDrivers, notifyUser, promoteNextAtStation, promoteNextInQueue, releaseStation, renumberQueue } from "./bookingCore";
 import { GRACE_PERIOD_MINUTES } from "./util";
@@ -11,7 +14,7 @@ import { chargeSessionEnergy } from "./wallet";
 export const dayBookings = query({
   args: { date: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.BOOKINGS_MANAGE);
     const dateKey = args.date ?? todayKey();
     const rows = await ctx.db
       .query("bookings")
@@ -60,7 +63,7 @@ export const dayBookings = query({
 export const queueDetail = query({
   args: { date: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.BOOKINGS_MANAGE);
     const dateKey = args.date ?? todayKey();
     const globalQ = await getQueue(ctx, dateKey);
     const stations = (await ctx.db.query("chargingStations").collect()).sort(
@@ -110,7 +113,7 @@ export const queueDetail = query({
 export const overview = query({
   args: {},
   handler: async (ctx) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.BOOKINGS_MANAGE);
     const today = todayKey();
     const now = Date.now();
     const stations = await ctx.db.query("chargingStations").collect();
@@ -183,7 +186,7 @@ export const overview = query({
 export const adminCancel = mutation({
   args: { bookingId: v.id("bookings") },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.BOOKINGS_MANAGE);
     const booking = await ctx.db.get(args.bookingId);
     if (!booking) throw new Error("Booking not found.");
     if (["cancelled", "completed", "no_show"].includes(booking.status)) {
@@ -247,7 +250,7 @@ export const adminCancel = mutation({
 export const adminMarkCharged = mutation({
   args: { stationId: v.id("chargingStations") },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.BOOKINGS_MANAGE);
     const station = await ctx.db.get(args.stationId);
     if (!station) throw new Error("Station not found.");
     if (station.status !== "occupied" || !station.currentBookingId) {
@@ -309,7 +312,7 @@ export const adminMarkCharged = mutation({
 export const adminClearBay = mutation({
   args: { bookingId: v.id("bookings") },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.BOOKINGS_MANAGE);
     const booking = await ctx.db.get(args.bookingId);
     if (!booking) throw new Error("Booking not found.");
     // Already marked (by the driver or a previous admin action) — no-op so
@@ -336,7 +339,7 @@ export const adminClearBay = mutation({
 export const adminIssueMoveCode = mutation({
   args: { bookingId: v.id("bookings") },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.BOOKINGS_MANAGE);
     const booking = await ctx.db.get(args.bookingId);
     if (!booking) throw new Error("Booking not found.");
     if (booking.status !== "completed" || booking.releasedAt !== undefined) {
@@ -377,7 +380,7 @@ export const adminIssueMoveCode = mutation({
 export const adminPrioritize = mutation({
   args: { bookingId: v.id("bookings") },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.BOOKINGS_MANAGE);
     const target = await ctx.db.get(args.bookingId);
     if (!target || !target.isQueued) throw new Error("Not a queued booking.");
     const dateKey = target.bookingDate;
@@ -418,7 +421,7 @@ export const adminPrioritize = mutation({
 export const adminForceStart = mutation({
   args: { bookingId: v.id("bookings") },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.BOOKINGS_MANAGE);
     const booking = await ctx.db.get(args.bookingId);
     if (!booking) throw new Error("Booking not found.");
     if (booking.status !== "confirmed" || booking.isQueued) {

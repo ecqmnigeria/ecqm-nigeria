@@ -9,10 +9,11 @@ import {
 import { Doc, Id } from "./_generated/dataModel";
 import {
   ensureSettings,
-  requireAdminId,
-  requireUserId,
   getSettingsOrDefault,
+  requirePermission,
+  requireUserId,
 } from "./helpers";
+import { PERMISSIONS } from "./rbac";
 import {
   clampSessionMinutes,
   estimateSessionCoins,
@@ -460,7 +461,7 @@ export const adminCreditWallet = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.PAYMENTS_MANAGE);
     const email = args.email.trim().toLowerCase();
     const users = await ctx.db.query("users").collect();
     const user = users.find(
@@ -567,7 +568,7 @@ export async function applyAdminCredit(
 export const adminWalletFor = query({
   args: { email: v.string() },
   handler: async (ctx, args) => {
-    await requireAdminId(ctx);
+    await requirePermission(ctx, PERMISSIONS.PAYMENTS_MANAGE);
     const email = args.email.trim().toLowerCase();
     const users = await ctx.db.query("users").collect();
     const user = users.find(

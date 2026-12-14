@@ -9,6 +9,13 @@ import { AdminDashboard } from "@/components/dashboard/AdminDashboard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Loader2 } from "lucide-react";
+import {
+  PERMISSIONS,
+  ROLE_LABELS,
+  isStaffRole,
+  permissionsFor,
+  roleOf,
+} from "@/convex/rbac";
 
 const VALID_TABS = new Set([
   "charge",
@@ -33,28 +40,32 @@ function initialTabFromUrl(): string {
 }
 
 const USER_TABS = new Set(["charge", "bookings", "wallet", "profile"]);
-const ADMIN_TABS = new Set([
-  "live",
-  "analytics",
-  "users",
-  "payments",
-  "settings",
-]);
+
+/** Which permission opens each control-dashboard tab (see convex/rbac.ts). */
+const ADMIN_TAB_PERMISSIONS: Record<string, string> = {
+  live: PERMISSIONS.BOOKINGS_MANAGE,
+  analytics: PERMISSIONS.REPORTS_VIEW,
+  users: PERMISSIONS.USERS_MANAGE,
+  payments: PERMISSIONS.PAYMENTS_MANAGE,
+  settings: PERMISSIONS.SETTINGS_MANAGE,
+};
+
+/** Tabs this role may open, in display order. */
+function allowedAdminTabs(permissions: string[]): string[] {
+  return Object.keys(ADMIN_TAB_PERMISSIONS).filter((tab) =>
+    permissions.includes(ADMIN_TAB_PERMISSIONS[tab]),
+  );
+}
 
 /**
  * Resolve a requested tab to one the current dashboard actually renders.
- * Email CTAs deep-link to ?tab=charge (the driver booking screen) — for an
- * admin that tab doesn't exist, so land on Live ops instead of a blank panel
- * (and vice versa for admin-only tabs opened by a regular user).
+ * Email CTAs deep-link to ?tab=charge (the driver booking screen) — for staff
+ * that tab doesn't exist, so land on the first tab the role may open (and vice
+ * versa for control tabs opened by a driver).
  */
-function resolveTab(tab: string, isAdmin: boolean): string {
-  return isAdmin
-    ? ADMIN_TABS.has(tab)
-      ? tab
-      : "live"
-    : USER_TABS.has(tab)
-      ? tab
-      : "charge";
+function resolveTab(tab: string, isStaff: boolean, tabs: string[]): string {
+  if (!isStaff) return USER_TABS.has(tab) ? tab : "charge";
+  return tabs.includes(tab) ? tab : (tabs[0] ?? "live");
 }
 
 export default function Dashboard() {
@@ -73,15 +84,17 @@ export default function Dashboard() {
     }
   }, [isLoading, user, claimFirstAdmin, ensureBootstrap]);
 
-  const role = user?.role;
-  const isAdmin = role === "admin";
-  const effectiveTab = resolveTab(tab, isAdmin);
+  const role = roleOf(user?.role);
+  const permissions = permissionsFor(role);
+  const isStaff = isStaffRole(role);
+  const staffTabs = allowedAdminTabs(permissions);
+  const effectiveTab = resolveTab(tab, isStaff, staffTabs);
   // First-run provisioning is in flight; show it as a badge but never block
   // the dashboards on it. If the bootstrap mutation errors (caught below), a
   // role-less user just sees the user dashboard with a "member" badge instead
   // of hanging on "Preparing your workspace…" forever.
   const bootstrapPending =
-    !isLoading && user && !user.isAnonymous && role === undefined;
+    !isLoading && user && !user.isAnonymous && user.role === undefined;
   const displayName = user?.name?.trim() || user?.email || "";
 
   const handleTabChange = (id: string) => {
@@ -92,11 +105,11 @@ export default function Dashboard() {
 
   return (
     <DashboardShell
-      title={isAdmin ? "Pro-Code Solutions · Station control" : "Pro-Code Solutions · Charge booking"}
+      title={isStaff ? "Pro-Code Solutions · Station control" : "Pro-Code Solutions · Charge booking"}
       subtitle={
-        isAdmin
+        isStaff
           ? displayName
-            ? `${displayName} · Live guns, queue and analytics`
+            ? `${displayName} · ${ROLE_LABELS[role]} · Live guns, queue and analytics`
             : "Live guns, queue and analytics"
           : displayName
             ? `Welcome back, ${displayName}`
@@ -108,22 +121,27 @@ export default function Dashboard() {
             <Loader2 className="size-3 animate-spin" /> Setting up…
           </Badge>
         ) : (
-          <Badge variant={isAdmin ? "default" : "outline"} className="capitalize">
-            {role ?? "member"}
+          <Badge variant={isStaff ? "default" : "outline"}>
+            {ROLE_LABELS[role]}
           </Badge>
         )
       }
       activeTab={effectiveTab}
       onTabChange={handleTabChange}
-      isAdmin={isAdmin}
+      isAdmin={isStaff}
+      visibleAdminTabs={staffTabs}
     >
       {!user ? (
         <div className="space-y-4">
           <Skeleton className="h-24 w-full" />
           <Skeleton className="h-64 w-full" />
         </div>
-      ) : isAdmin ? (
-        <AdminDashboard tab={effectiveTab} onTabChange={handleTabChange} />
+      ) : isStaff ? (
+        <AdminDashboard
+          tab={effectiveTab}
+          onTabChange={handleTabChange}
+          permissions={permissions}
+        />
       ) : (
         <UserDashboard tab={effectiveTab} onTabChange={handleTabChange} />
       )}

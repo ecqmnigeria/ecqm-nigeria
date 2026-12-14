@@ -15,6 +15,7 @@ import {
   pricingFrom,
 } from "./util";
 import { getSettingsOrDefault } from "./helpers";
+import { isStaffRole } from "./rbac";
 import { chargeSessionEnergy, chargeWallet } from "./wallet";
 import {
   getQueue,
@@ -348,7 +349,11 @@ export const sweep = internalMutation({
           .query("users")
           .withIndex("by_creation_time")
           .collect()
-          .then((rows) => rows.filter((u) => u.role === "admin"));
+          // Escalations go to everyone who runs the site: admins and
+          // operators. Drivers and members never get them.
+          .then((rows) =>
+            rows.filter((u) => u.deletedAt === undefined && isStaffRole(u.role)),
+          );
 
         await ctx.db.patch(b._id, {
           escalationSentAt: now,

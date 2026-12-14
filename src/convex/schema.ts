@@ -1,18 +1,16 @@
 import { authTables } from "@convex-dev/auth/server";
 import { defineSchema, defineTable } from "convex/server";
 import { Infer, v } from "convex/values";
-
-// default user roles. can add / remove based on the project as needed
-export const ROLES = {
-  ADMIN: "admin",
-  USER: "user",
-  MEMBER: "member",
-} as const;
+// Roles and their permissions live in rbac.ts (the single source of truth).
+// Re-exported here so existing server imports keep working.
+import { ROLES } from "./rbac";
+export { ROLES };
 
 export const roleValidator = v.union(
   v.literal(ROLES.ADMIN),
-  v.literal(ROLES.USER),
+  v.literal(ROLES.OPERATOR),
   v.literal(ROLES.MEMBER),
+  v.literal(ROLES.USER),
 );
 export type Role = Infer<typeof roleValidator>;
 
