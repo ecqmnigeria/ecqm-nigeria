@@ -4,7 +4,7 @@ import {
   requirePermission,
   requireUserId,
 } from "./helpers";
-import { PERMISSIONS } from "./rbac";
+import { PERMISSIONS, roleOf } from "./rbac";
 import { ROLES } from "./schema";
 import { USER_TRASH_RETENTION_DAYS } from "./util";
 
@@ -76,7 +76,6 @@ export const setRole = mutation({
     role: v.union(
       v.literal(ROLES.ADMIN),
       v.literal(ROLES.OPERATOR),
-      v.literal(ROLES.MEMBER),
       v.literal(ROLES.USER),
     ),
   },
@@ -124,12 +123,13 @@ export const roleCounts = query({
     const counts: Record<string, number> = {
       [ROLES.ADMIN]: 0,
       [ROLES.OPERATOR]: 0,
-      [ROLES.MEMBER]: 0,
       [ROLES.USER]: 0,
     };
     for (const u of users) {
       if (u.deletedAt !== undefined) continue;
-      const role = u.role ?? ROLES.USER;
+      // roleOf folds the legacy "member" value into driver, so the numbers
+      // match the badges the panel shows.
+      const role = roleOf(u.role);
       counts[role] = (counts[role] ?? 0) + 1;
     }
     return counts;

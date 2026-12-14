@@ -9,8 +9,10 @@ export { ROLES };
 export const roleValidator = v.union(
   v.literal(ROLES.ADMIN),
   v.literal(ROLES.OPERATOR),
-  v.literal(ROLES.MEMBER),
   v.literal(ROLES.USER),
+  // Legacy value, no longer offered: it held what a driver holds. Rows that
+  // still carry it keep reading and show as drivers (see roleOf in rbac.ts).
+  v.literal("member"),
 );
 export type Role = Infer<typeof roleValidator>;
 

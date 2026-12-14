@@ -15,8 +15,6 @@ export const ROLES = {
   ADMIN: "admin",
   /** Runs the station day to day: guns, queue, walk-ins, payment proofs. */
   OPERATOR: "operator",
-  /** Staff driver. Books slots like any driver. */
-  MEMBER: "member",
   /** Driver. Books slots. */
   USER: "user",
 } as const;
@@ -57,7 +55,6 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     PERMISSIONS.REPORTS_VIEW,
     PERMISSIONS.BOOKINGS_SELF,
   ],
-  [ROLES.MEMBER]: [PERMISSIONS.BOOKINGS_SELF],
   [ROLES.USER]: [PERMISSIONS.BOOKINGS_SELF],
 };
 
@@ -65,7 +62,6 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
 export const ROLE_LABELS: Record<Role, string> = {
   [ROLES.ADMIN]: "Admin",
   [ROLES.OPERATOR]: "Operator",
-  [ROLES.MEMBER]: "Member",
   [ROLES.USER]: "Driver",
 };
 
@@ -73,24 +69,22 @@ export const ROLE_LABELS: Record<Role, string> = {
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   [ROLES.ADMIN]: "Everything, including people, roles and setup",
   [ROLES.OPERATOR]: "Runs the guns, queue, walk-ins and payment proofs",
-  [ROLES.MEMBER]: "Staff driver: books and charges",
   [ROLES.USER]: "Driver: books and charges",
 };
 
 /** Roles in display order, most powerful first. */
-export const ROLE_ORDER: Role[] = [
-  ROLES.ADMIN,
-  ROLES.OPERATOR,
-  ROLES.MEMBER,
-  ROLES.USER,
-];
+export const ROLE_ORDER: Role[] = [ROLES.ADMIN, ROLES.OPERATOR, ROLES.USER];
 
 /** Narrow an arbitrary value (a DB string, a form value) to a role. */
 export function isRole(value: unknown): value is Role {
   return ROLE_ORDER.includes(value as Role);
 }
 
-/** Role for a user row; accounts created before roles existed count as drivers. */
+/**
+ * Role for a user row. Accounts created before roles existed count as
+ * drivers, and so does the old "member" value: it held the same permissions
+ * as a driver, so keeping it as a separate choice only confused admins.
+ */
 export function roleOf(role: string | null | undefined): Role {
   return isRole(role) ? role : ROLES.USER;
 }
