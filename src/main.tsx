@@ -7,6 +7,7 @@ import { ConvexReactClient } from "convex/react";
 import React, { StrictMode, useEffect, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { CONVEX_URL } from "@/lib/convexUrl";
+import { resetStaleSession } from "@/lib/sessionReset";
 import { BrowserRouter, Route, Routes, useLocation } from "react-router";
 import "./index.css";
 
@@ -64,6 +65,10 @@ class RootErrorBoundary extends React.Component<
     return this.props.children;
   }
 }
+
+// Runs before the auth provider mounts: tokens signed by a previous deployment
+// cannot be verified here, so drop them once and let the user sign in again.
+resetStaleSession(CONVEX_URL);
 
 const convex = new ConvexReactClient(CONVEX_URL);
 
