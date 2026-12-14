@@ -6,6 +6,7 @@ import { internal } from "./_generated/api";
 import webpush from "web-push";
 import axios from "axios";
 import { sendEmail } from "./emailTransport";
+import { resolveAppUrl } from "./brandedTemplates";
 
 
 /**
@@ -229,7 +230,7 @@ export const dispatch = internalAction({
       // Base app URL for email CTA deep links, e.g.
       // {{ $json.app_url }}/dashboard?tab=charge — set APP_URL in the Keys tab
       // (prod URL, no trailing slash).
-      app_url: process.env.APP_URL ?? null,
+      app_url: resolveAppUrl(process.env.APP_URL),
       message: args.message,
       // snake_case aliases matching the Pro-Code Solutions email templates:
       grace_minutes: extra.graceMinutes,

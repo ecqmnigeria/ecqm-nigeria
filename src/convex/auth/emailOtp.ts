@@ -4,6 +4,7 @@ import { RandomReader, generateRandomString } from "@oslojs/crypto/random";
 import { ConvexError } from "convex/values";
 import { anyApi } from "convex/server";
 import { emailShell } from "../emailTemplates";
+import { resolveAppUrl } from "../brandedTemplates";
 
 // Production Convex masks EVERY thrown-error detail (plain Error and
 // ConvexError alike) for unauthenticated callers — the browser only receives
@@ -83,7 +84,7 @@ async function sendVerificationRequest(
           otp: token,
           user_email: email,
           email,
-          app_url: process.env.APP_URL ?? null,
+          app_url: resolveAppUrl(process.env.APP_URL),
           secret: process.env.N8N_WEBHOOK_SECRET,
           timestamp: new Date().toISOString(),
         },

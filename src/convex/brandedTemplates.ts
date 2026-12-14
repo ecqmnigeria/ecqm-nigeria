@@ -19,6 +19,21 @@
 
 export const APP_URL_FALLBACK = "https://evcharging.pro-codesolutions.com";
 
+/**
+ * The app URL that email buttons must use.
+ *
+ * `APP_URL` can still hold the retired hosted URL, and a saved template can
+ * carry a caller-supplied `app_url`. Both are replaced with the current
+ * domain here, so no email can send a dead link.
+ */
+export function resolveAppUrl(value?: unknown): string {
+  const raw = typeof value === "string" ? value.trim().replace(/\/+$/, "") : "";
+  if (!raw || /mtnnigeriaevqueuemanager\.freebuff\.app/i.test(raw)) {
+    return APP_URL_FALLBACK;
+  }
+  return raw;
+}
+
 /** Branded subject line per notification type. */
 export function brandedSubject(type: string): string {
   switch (type) {
@@ -429,7 +444,7 @@ export function brandedTemplate(
     typeof extra[k] === "string" && (extra[k] as string) !== ""
       ? (extra[k] as string)
       : fb;
-  const appUrl = str("app_url", APP_URL_FALLBACK);
+  const appUrl = resolveAppUrl(str("app_url"));
 
   // Hero title: prefer the type-specific brand copy; the generic fallback
   // renders the caller's title verbatim.

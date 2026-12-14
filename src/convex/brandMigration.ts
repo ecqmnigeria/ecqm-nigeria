@@ -56,6 +56,29 @@ export function hasLegacyBrand(text: string): boolean {
   return /ecqm/i.test(text) || /mtn\s+nigeria/i.test(text) || /facilities@mtn\.com/i.test(text);
 }
 
+/**
+ * The hosted URL that older saved templates used for their buttons. It is
+ * dead now, so every link must point at the app's current domain instead.
+ */
+const LEGACY_APP_URL = /https?:\/\/(?:www\.)?mtnnigeriaevqueuemanager\.freebuff\.app/gi;
+
+/** Cheap pre-check: does this text still link to the old deployment? */
+export function hasLegacyAppUrl(text: string): boolean {
+  if (!text) return false;
+  return /mtnnigeriaevqueuemanager\.freebuff\.app/i.test(text);
+}
+
+/**
+ * Point every old-deployment link (buttons, footer links, font URLs) at the
+ * app's current URL. A trailing slash on `appUrl` is removed, so a saved
+ * `.../freebuff.app` link becomes exactly the current base URL.
+ */
+export function rebrandAppLinks(text: string, appUrl: string): string {
+  if (!text) return "";
+  const base = appUrl.replace(/\/+$/, "");
+  return text.replace(LEGACY_APP_URL, base);
+}
+
 /** Rewrite every old-brand reference in a saved subject/body onto the new brand. */
 export function rebrandBrandText(text: string): string {
   if (!text) return "";

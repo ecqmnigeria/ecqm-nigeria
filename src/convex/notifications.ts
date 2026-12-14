@@ -3,8 +3,13 @@ import { internalMutation, internalQuery, mutation, query, MutationCtx, QueryCtx
 import { Id, Doc } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { emailShell, emailTemplate, interpolateTemplate } from "./emailTemplates";
-import { brandedSubject, brandedTemplate, APP_URL_FALLBACK } from "./brandedTemplates";
-import { hasLegacyBrand, rebrandBrandText } from "./brandMigration";
+import { brandedSubject, brandedTemplate, resolveAppUrl } from "./brandedTemplates";
+import {
+  hasLegacyAppUrl,
+  hasLegacyBrand,
+  rebrandAppLinks,
+  rebrandBrandText,
+} from "./brandMigration";
 import {
   getSettingsOrDefault,
   requirePermission,
@@ -128,12 +133,14 @@ export const loadEmailTemplate = internalQuery({
     // Base payload: the event's extra fields plus app_url (CTA deep links).
     // A bookingId fallback lets any template get the bay/registration/fallback
     // tokens at send time.
+    const appUrl = resolveAppUrl(
+      typeof args.extra?.app_url === "string" && args.extra.app_url
+        ? args.extra.app_url
+        : process.env.APP_URL,
+    );
     let extra: Record<string, unknown> = {
       ...(args.extra ?? {}),
-      app_url:
-        typeof args.extra?.app_url === "string" && args.extra.app_url
-          ? args.extra.app_url
-          : process.env.APP_URL ?? APP_URL_FALLBACK,
+      app_url: appUrl,
     };
     const booking = args.bookingId ? await ctx.db.get(args.bookingId) : null;
     if (booking) {
@@ -159,15 +166,13 @@ export const loadEmailTemplate = internalQuery({
       .query("emailTemplates")
       .withIndex("by_type", (q) => q.eq("notificationType", args.type))
       .first();
+    // Saved templates can still carry the old hosted URL, so every subject and
+    // body is pointed at the current app URL on the way out.
+    const clean = (text: string) =>
+      rebrandAppLinks(hasLegacyBrand(text) ? rebrandBrandText(text) : text, appUrl);
     if (row && (row.subject || row.body)) {
-      const subject = interpolateTemplate(
-        hasLegacyBrand(row.subject) ? rebrandBrandText(row.subject) : row.subject,
-        extra,
-      );
-      const body = interpolateTemplate(
-        hasLegacyBrand(row.body) ? rebrandBrandText(row.body) : row.body,
-        extra,
-      );
+      const subject = clean(interpolateTemplate(row.subject, extra));
+      const body = clean(interpolateTemplate(row.body, extra));
       const isFullDoc = /^\s*(<!doctype|<html)/i.test(body);
       return { subject, body: isFullDoc ? body : emailShell(subject, body), fullHtml: isFullDoc };
     }
@@ -178,8 +183,8 @@ export const loadEmailTemplate = internalQuery({
       extra,
     );
     return {
-      subject: builtIn.subject,
-      body: emailShell(builtIn.subject, builtIn.body),
+      subject: clean(builtIn.subject),
+      body: clean(emailShell(builtIn.subject, builtIn.body)),
       fullHtml: false,
     };
   },
@@ -387,10 +392,17 @@ export const listEmailTemplates = query({
     // Show what will actually be sent: a row saved before the rebrand is
     // displayed with the Pro-Code Solutions brand, exactly as loadEmailTemplate
     // rewrites it on the way out.
+    const appUrl = resolveAppUrl(process.env.APP_URL);
     return rows.map((r) => ({
       notificationType: r.notificationType,
-      subject: hasLegacyBrand(r.subject) ? rebrandBrandText(r.subject) : r.subject,
-      body: hasLegacyBrand(r.body) ? rebrandBrandText(r.body) : r.body,
+      subject: rebrandAppLinks(
+        hasLegacyBrand(r.subject) ? rebrandBrandText(r.subject) : r.subject,
+        appUrl,
+      ),
+      body: rebrandAppLinks(
+        hasLegacyBrand(r.body) ? rebrandBrandText(r.body) : r.body,
+        appUrl,
+      ),
     }));
   },
 });
@@ -447,6 +459,7 @@ export const migrateEmailTemplateBrands = internalMutation({
   args: { clear: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const rows = await ctx.db.query("emailTemplates").collect();
+    const appUrl = resolveAppUrl(process.env.APP_URL);
     let migrated = 0;
     let removed = 0;
     let unchanged = 0;
@@ -459,13 +472,18 @@ export const migrateEmailTemplateBrands = internalMutation({
       }
       const subject = row.subject ?? "";
       const body = row.body ?? "";
-      if (!hasLegacyBrand(subject) && !hasLegacyBrand(body)) {
+      const legacy =
+        hasLegacyBrand(subject) ||
+        hasLegacyBrand(body) ||
+        hasLegacyAppUrl(subject) ||
+        hasLegacyAppUrl(body);
+      if (!legacy) {
         unchanged++;
         continue;
       }
       await ctx.db.patch(row._id, {
-        subject: rebrandBrandText(subject),
-        body: rebrandBrandText(body),
+        subject: rebrandAppLinks(rebrandBrandText(subject), appUrl),
+        body: rebrandAppLinks(rebrandBrandText(body), appUrl),
         updatedAt: Date.now(),
       });
       migrated++;
